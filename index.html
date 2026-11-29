@@ -111,8 +111,9 @@ input,textarea{user-select:text;-webkit-user-select:text}
 body.cg-desktop.play #tc,body.cg-desktop #revBtn{display:none!important}
 body.cg-touch.play #tc{display:flex!important}
 body.cg #perfHud,body.cg-touch.play #lancia-model-credit,body.cg-touch.play #rally-view-toggle,body.cg-touch.play #rally-terrain-toggle{display:none!important}
-body.cg-touch #hud #btnRow{position:fixed!important;left:50%!important;right:auto!important;top:76px!important;bottom:auto!important;transform:translateX(-50%);flex-wrap:nowrap!important;max-width:none!important}
-@media (orientation:portrait){body.cg-touch #hud #btnRow{top:200px!important}}
+/* Die Tastenleiste bleibt in der rechten HUD-Spalte – auch in Querformat/Touch.
+   Eine feste Position mitten im Bild würde dort nur über Straße und Ansagen liegen. */
+body.cg-touch #hud #btnRow{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important;justify-content:flex-start!important;flex-wrap:nowrap!important;flex-direction:column!important;align-items:flex-end!important;max-width:100%!important;min-width:0!important}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #perfHud{position:fixed;z-index:9;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);display:block;max-width:calc(100vw - 28px);padding:5px 9px;border:1px solid rgba(244,239,225,.22);border-radius:7px;background:rgba(10,14,12,.74);color:#f4efe1;font:600 10.5px/1.15 "Chakra Petch",ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);touch-action:manipulation;user-select:none;-webkit-user-select:none;appearance:none;margin:0}
 #perfHud.min{padding:4px 7px;font-size:13px;line-height:1}
@@ -156,7 +157,7 @@ body.play #ret{display:block}
 #revBtn.on{background:linear-gradient(180deg,#ffd05b,#ffb21f);color:#141d16;border-color:#fff;box-shadow:0 0 18px rgba(255,184,46,.6)}
 #revBtn.on b{color:#141d16}
 body.play #revBtn{display:block}
-#btnRow{position:absolute;left:calc(14px + var(--sal)/var(--ui));top:76px;display:flex;gap:8px;align-items:flex-start;pointer-events:none}
+#btnRow{position:absolute;left:calc(14px + var(--sal)/var(--ui));top:76px;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
 /* HUD-Seitenleisten: Flex-Spalten sorgen dafür, dass ausgeschaltete Elemente
    keinen Leerraum hinterlassen. Die Richtungsanzeige bleibt oben zentriert. */
 #hudTop{position:absolute;inset:0;pointer-events:none;z-index:4}
@@ -166,9 +167,11 @@ body.play #revBtn{display:block}
 #hudLeft>.pill,#hudRight>.pill{position:relative;inset:auto;max-width:100%;flex:none}
 #hudLeft>#researchHud{position:relative;inset:auto;width:100%;max-width:100%;box-sizing:border-box}
 #hudRight>#mm{position:relative!important;inset:auto!important;display:block;flex:none;width:130px;height:130px;margin:0;border-radius:10px}
-#hudRight>#btnRow{position:relative;inset:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start;max-width:100%;gap:8px}
+#hudRight>#btnRow{position:relative;inset:auto;display:flex;flex-direction:column;flex-wrap:nowrap;justify-content:flex-start;align-items:flex-end;max-width:100%;min-width:0;gap:8px}
 #hudRight>#ovHud{position:relative;inset:auto;width:132px;max-width:100%}
 #hudTop>#notes{position:absolute;left:50%;right:auto;top:calc(14px + var(--sat)/var(--ui));transform:translateX(-50%);display:flex;justify-content:center;flex-wrap:wrap;width:min(48vw,620px);max-width:48vw;pointer-events:none}
+/* Hochkant ist zwischen den beiden HUD-Spalten kein Platz für die Ansagen: sie wandern
+   unter die linke Spalte, statt Minikarte, Gang, Zustand und Zeit zu überdecken. */
 #hudRight>#pV{order:0}
 #hudRight>#mm{order:-1}
 @media(max-width:640px){
@@ -180,8 +183,28 @@ body.play #revBtn{display:block}
   #hudLeft>#researchHud{width:100%;font-size:10px}
   #hudTop>#notes{width:44vw;max-width:44vw;gap:4px}
 }
-#snd{pointer-events:auto;background:linear-gradient(160deg,rgba(26,40,30,.92),rgba(12,19,14,.94));color:#fff;border:1px solid var(--glass-border);border-radius:12px;padding:9px 14px;font:700 13.5px "Chakra Petch",system-ui,sans-serif;cursor:pointer;box-shadow:0 8px 18px rgba(0,0,0,.4);transition:transform .12s,border-color .15s}
-#snd:hover{border-color:rgba(255,255,255,.32);transform:translateY(-1px)}
+/* Hochkant: Ansagen bleiben oben mittig und werden so weit verkleinert, dass links und
+   rechts die HUD-Spalten Platz behalten. Die Spalten bleiben deshalb oben. */
+@media (orientation:portrait){
+  #hudTop>#notes{width:auto;max-width:none}
+  #hudRight>#mm{width:96px!important;height:96px!important}
+  #hudLeft>.pill,#hudRight>.pill{font-size:16px;padding:6px 9px;min-width:58px}
+}
+/* Querformat/flach: rechte Spalte kompakt halten, damit die gestapelten Tasten nicht
+   unten abschneiden. Die Regeln stehen einmal da, die Stufen setzen nur die Maße. */
+@media (orientation:landscape) and (max-height:560px){
+  :root{--lc-mm:92px;--lc-gap:5px;--lc-pfs:15px;--lc-ppad:5px 8px;--lc-pmin:56px;--lc-bgap:4px;--lc-bfs:11.5px;--lc-bpad:4px 9px}
+  #hudTop>#hudRight{gap:var(--lc-gap)}
+  #hudTop>#hudRight>#mm{width:var(--lc-mm)!important;height:var(--lc-mm)!important}
+  #hudTop>#hudLeft>.pill,#hudTop>#hudRight>.pill{font-size:var(--lc-pfs);padding:var(--lc-ppad);min-width:var(--lc-pmin)}
+  #hudTop>#hudRight>#btnRow{gap:var(--lc-bgap)}
+  #hudTop>#hudRight>#btnRow>button{font-size:var(--lc-bfs)!important;padding:var(--lc-bpad)!important;border-radius:7px!important}
+}
+/* Sehr flache Fenster: gleiche Regeln, kleinere Maße. */
+@media (orientation:landscape) and (max-height:330px){
+  :root{--lc-mm:74px;--lc-gap:3px;--lc-pfs:13.5px;--lc-ppad:3px 7px;--lc-pmin:50px;--lc-bgap:3px;--lc-bfs:10.5px;--lc-bpad:3px 7px}
+  #hudTop>#hudRight{top:5px}
+}
 #mm{border:1.5px solid var(--glass-border);box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 0 18px rgba(0,0,0,.45)}
 #big{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:110px;color:#fff;text-shadow:0 8px 0 #101913,0 14px 32px rgba(0,0,0,.65);opacity:0}
 #big.go{animation:pulse .9s ease-out}
@@ -195,7 +218,7 @@ body.play #revBtn{display:block}
 .card.cal-wide{width:min(calc(var(--pw)*.97),940px);padding:20px 22px}
 .mm-sec{display:flex;align-items:center;gap:9px;margin:11px 2px 2px;font:700 10.5px "Chakra Petch",sans-serif;letter-spacing:.2em;color:rgba(255,242,210,.55);text-transform:uppercase;text-align:left}
 .mm-sec:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(255,242,210,.26),rgba(255,242,210,0))}
-.mm-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mm-grid,.btngrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 /* Im Hauptmenü läuft Gameplay im Hintergrund – dafür den Weichzeichner zurücknehmen. */
 /* Kein Backdrop-Filter über der laufenden Szene: das Vollbild-Blur kostet in der
    eingebetteten Vorschau massiv Bildrate. Der Verlauf dunkelt weiterhin ab. */
@@ -344,6 +367,8 @@ body.play #ovHud.on{display:flex}
 .up:hover{background:linear-gradient(145deg,rgba(255,255,255,.11),rgba(255,255,255,.05))}
 .up>div:first-child{flex:1 1 170px;min-width:0}
 table{font-variant-numeric:tabular-nums}
+.tscroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;margin:4px 0;scrollbar-width:thin;scrollbar-color:rgba(255,184,46,.55) transparent}
+.tscroll>table{margin:0}
 table:not(.cal-grid) tr:nth-child(even) td{background:rgba(255,255,255,.035)}
 .card>table{margin:4px 0!important}
 .stat-grid,.big{margin:0!important}
@@ -351,13 +376,15 @@ table:not(.cal-grid) tr:nth-child(even) td{background:rgba(255,255,255,.035)}
 .card>.btn[onclick^="openSaveSlots"]{order:91}
 .save-bar{order:100;margin-top:6px!important}
 @media (max-width:640px){
-  .card{padding:18px 15px;border-radius:18px;box-sizing:border-box;width:min(calc((100vw - 32px) / var(--ui)),550px);max-width:calc((100vw - 32px) / var(--ui))}
+  :root{--card-fit:calc((100vw - 32px) / var(--ui))}
+  .card,.card.cal-wide{padding:18px 15px;box-sizing:border-box}
+  .card{border-radius:18px;width:min(var(--card-fit),550px)}
+  .card.cal-wide{width:min(var(--card-fit),940px)}
   .pill{font-size:18px;padding:7px 11px;min-width:70px}
   #notes{gap:5px}.n{min-width:44px;padding:4px 7px}.n.main{min-width:78px}.n .a{font-size:16px}.n.main .a{font-size:24px}
 }
 @media (max-width:480px){
-  .mm-grid{grid-template-columns:1fr}
-  #card>div[style*="display:grid;grid-template-columns:1fr 1fr;"]:not(.stat-grid){grid-template-columns:1fr!important}
+  .mm-grid,.btngrid{grid-template-columns:1fr}
 }
 
 /* Hochwertige 2D-Rallye-Fahrzeugvorschau */
@@ -416,7 +443,7 @@ html,body{background:#2b2142!important}
 .btn:active:not(:disabled){transform:translate(3px,3px)!important;box-shadow:1px 1px 0 #ffe2c6!important}
 .btn.sec{background:transparent!important;color:#ffe2c6!important}
 .chip.on{background:#ff9a62!important;color:#2b2142!important;box-shadow:none!important}
-.pill,.n,#snd,#researchHud,.up,.stat-grid,.rd{background:rgba(43,33,66,.88)!important;border:2px solid rgba(255,226,198,.5)!important;border-radius:6px!important;box-shadow:3px 3px 0 rgba(0,0,0,.35)!important}
+.pill,.n,#researchHud,.up,.stat-grid,.rd{background:rgba(43,33,66,.88)!important;border:2px solid rgba(255,226,198,.5)!important;border-radius:6px!important;box-shadow:3px 3px 0 rgba(0,0,0,.35)!important}
 #bar i{background:#ff9a62!important;box-shadow:none!important}
 #big{font-family:"Chakra Petch",sans-serif!important;font-weight:700;text-shadow:5px 5px 0 #ff7a59!important}
 .car3d-panel{background:radial-gradient(ellipse at 50% 48%,rgba(255,154,98,.3),rgba(26,16,48,.97) 75%)!important}
@@ -434,7 +461,7 @@ html,body{background:#2b2142!important}
 .btn{background:linear-gradient(135deg,#ff3e70 0%,#ff8b1f 100%)!important;color:#230d39!important;border-color:#fff0f8!important;box-shadow:4px 4px 0 #fff0f8!important}
 .btn.sec{background:linear-gradient(135deg,rgba(255,79,135,.13),rgba(132,58,255,.12))!important;color:#fff0fa!important}
 .chip.on{background:#ff4f87!important;color:#230d39!important;border-color:#fff0f8!important}
-.pill,.n,#snd,#researchHud,.up,.stat-grid,.rd{border-color:rgba(255,220,240,.68)!important}
+.pill,.n,#researchHud,.up,.stat-grid,.rd{border-color:rgba(255,220,240,.68)!important}
 #bar i{background:linear-gradient(90deg,#ff3e70,#ff9e1b,#fff05a)!important;box-shadow:0 0 14px rgba(255,79,135,.58)!important}
 #big{text-shadow:5px 5px 0 #ff3e70!important}
 .car3d-panel{background:radial-gradient(ellipse at 50% 48%,rgba(255,79,135,.34),rgba(34,13,58,.98) 75%)!important}
@@ -493,7 +520,6 @@ html,body{background:#0f1411}
 th{background:rgba(0,0,0,.25);color:var(--accent);font-weight:500;letter-spacing:.16em}
 .stat-grid,table{background:rgba(0,0,0,.22);border-color:rgba(255,255,255,.08);border-radius:8px}
 .stat-bar i{background:var(--accent)}
-#snd{background:rgba(13,17,15,.55);border:1px solid var(--glass-border);box-shadow:none;border-radius:8px;font-weight:600;letter-spacing:.06em}
 #ret{border-radius:8px;box-shadow:none}
 #mm{border-width:1px;box-shadow:none}
 #rallyIntro .ri-brand{font-family:"Chakra Petch",sans-serif;font-weight:600;letter-spacing:.42em;text-transform:none;color:#f7f2e4;text-shadow:none}
@@ -562,7 +588,6 @@ th{background:rgba(0,0,0,.25);color:var(--accent);font-weight:500;letter-spacing
   <div id="notes"></div>
   <div id="researchHud" aria-live="polite"></div>
   <div id="btnRow">
-    <button id="snd">Ansage: an</button>
     <button id="ret">🏳️ Aufgeben</button>
   </div>
   <canvas id="mm" width="130" height="130" style="position:absolute;inset:74px calc(12px + var(--sar)/var(--ui)) auto auto;width:130px;height:130px;border-radius:10px;background:rgba(20,29,22,.9)"></canvas>
@@ -590,8 +615,8 @@ const HW=68,STEP=12,START_TRACK_INDEX=22;
 let trackSlopes=null,useCustom=false,customTrack=null,slopeSm=0;
 let RD=1,VS=.6,qMul=1,frameDt=1/60,simAcc=0;
 let hudScale=1;try{hudScale=Math.max(.8,Math.min(1.3,Number(localStorage.getItem('rallyHudScale'))||1))}catch(e){}
-function applyHudScale(v){hudScale=Math.max(.8,Math.min(1.3,Number(v)||1));document.documentElement.style.setProperty('--hud-scale',hudScale.toFixed(2));try{localStorage.setItem('rallyHudScale',String(hudScale))}catch(e){}}
-const HUD_PARTS=[['bar','Streckenfortschritt'],['pT','Zeit'],['pV','Geschwindigkeit'],['pG','Ganganzeige'],['pD','Fahrzeugzustand'],['pF','Tankanzeige'],['notes','Hinweise & Ansagen'],['researchHud','Forschungs-Telemetrie'],['btnRow','Ansage-Schaltfläche'],['mm','Minikarte'],['ovHud','Zusatzanzeigen']];
+function applyHudScale(v){hudScale=Math.max(.8,Math.min(1.3,Number(v)||1));document.documentElement.style.setProperty('--hud-scale',hudScale.toFixed(2));try{localStorage.setItem('rallyHudScale',String(hudScale))}catch(e){}try{fitHudNotesSoon(0);fitHudNotesSoon(120)}catch(e){}}
+const HUD_PARTS=[['bar','Streckenfortschritt'],['pT','Zeit'],['pV','Geschwindigkeit'],['pG','Ganganzeige'],['pD','Fahrzeugzustand'],['pF','Tankanzeige'],['notes','Hinweise & Ansagen'],['researchHud','Forschungs-Telemetrie'],['btnRow','Tasten (Aufgeben/Pause)'],['mm','Minikarte'],['ovHud','Zusatzanzeigen']];
 let hudVisibility={};
 try{const saved=JSON.parse(localStorage.getItem('rallyHudVisibility')||'{}');HUD_PARTS.forEach(([id])=>hudVisibility[id]=saved[id]!==false)}catch(e){HUD_PARTS.forEach(([id])=>hudVisibility[id]=true)}
 function ensureHudTopLayout(){
@@ -606,14 +631,65 @@ function ensureHudTopLayout(){
   ['mm','pG','pV','btnRow','ovHud'].forEach(id=>{const el=$(id);if(el)right.appendChild(el)});
   const notes=$('notes');if(notes)top.appendChild(notes);
   hud.appendChild(top);
+  trackHudNotes();
 }
+/* Richtungsansagen bleiben oben mittig. In Hochkant schrumpfen sie so weit, dass links
+   und rechts die HUD-Spalten Platz behalten – auch wenn mehrere Ansagen anstehen. */
+function trackHudNotes(){
+  const notes=$('notes');
+  if(!notes)return;
+  if(!window.__hudNotesRO&&typeof ResizeObserver!=='undefined'){
+    window.__hudNotesRO=new ResizeObserver(()=>{try{fitHudNotes()}catch(e){}});
+    ['notes','hudLeft','hudRight','hudTop'].forEach(id=>{const el=$(id);if(el)window.__hudNotesRO.observe(el)});
+  }
+  fitHudNotes();
+}
+function fitHudNotes(){
+  const hud=$('hud'),notes=$('notes'),left=$('hudLeft'),right=$('hudRight');
+  if(!notes)return;
+  // Querformat/Desktop: keine Inline-Maße, die Ansagen nutzen ihre normale Breite.
+  if(!hud||!left||!right||innerWidth>=innerHeight){
+    if(notes.dataset.fit){notes.style.cssText='';delete notes.dataset.fit}
+    return;
+  }
+  const z=parseFloat(getComputedStyle(hud).zoom)||1;
+  const box=e=>e.getBoundingClientRect();
+  const nb=box(notes);
+  // Nur die HUD-Teile auf Höhe der Ansagen (z. B. Zustand und Minimap) engen den Platz ein.
+  const bandEnd=nb.top+Math.max(nb.height,140);
+  const inBand=c=>{const r=box(c);return r.width>.5&&r.top<bandEnd&&r.bottom>nb.top};
+  const edge=(col,side)=>{const v=[...col.children].filter(inBand).map(c=>box(c)[side]);return v.length?(side==='right'?Math.max(...v):Math.min(...v)):null};
+  const lr=edge(left,'right')??0, rl=edge(right,'left')??innerWidth;
+  const free=Math.max(56,rl-lr-8);
+  // Naturbreite an einer unsichtbaren Kopie messen, damit die Ansagen nicht pendeln.
+  const ghost=notes.cloneNode(true);ghost.removeAttribute('id');
+  ghost.style.cssText='position:fixed;left:-9999px;top:0;zoom:1;display:flex;flex-wrap:nowrap;visibility:hidden';
+  notes.parentElement.appendChild(ghost);
+  const widest=Math.max(1,...[...ghost.children].map(c=>box(c).width/z));
+  ghost.remove();
+  /* Maßgeblich ist die breiteste Einzelansage, der Rest darf umbrechen:
+     s = Skalierung (höchstens 100 %), w = Breite in eigenen px, off = Versatz in die
+     Mitte der Lücke, weil die HUD-Spalten unterschiedlich breit sind. */
+  const s=Math.min(1,Math.max(.5,free/(widest*z)));
+  const w=Math.max(widest,free/(s*z));
+  const off=((lr+rl)/2-innerWidth/2)/(s*z);
+  const s0=parseFloat(notes.style.zoom)||1,w0=parseFloat(notes.style.width)||0,o0=parseFloat(notes.style.marginLeft)||0;
+  if(Math.abs(s0-s)>.005||Math.abs(w0-w)>.6||Math.abs(o0-off)>.6){
+    notes.style.cssText='zoom:'+(+s.toFixed(3))+';width:'+w.toFixed(1)+'px;max-width:'+w.toFixed(1)+'px;margin-left:'+off.toFixed(1)+'px';
+    notes.dataset.fit='1';
+  }
+}
+// Nach einem Resize erst messen, wenn die HUD-Spalten neu vermessen sind.
+const fitHudNotesTimers={};
+const fitHudNotesSoon=d=>{clearTimeout(fitHudNotesTimers[d]);fitHudNotesTimers[d]=setTimeout(()=>{try{fitHudNotes()}catch(e){}},d)};
+addEventListener('resize',()=>[0,250,800].forEach(fitHudNotesSoon),{passive:true});
 function applyHudVisibility(){
   ensureHudTopLayout();
   HUD_PARTS.forEach(([id])=>{
     const el=$(id);if(!el)return;
     if(id==='btnRow'){
-      // Der Ansage-Schalter ist optional; der Aufgeben-Knopf bleibt immer erreichbar.
-      el.style.display='flex';const snd=$('snd');if(snd)snd.style.display=hudVisibility[id]===false?'none':'';
+      // Aufgeben und Pause bleiben immer erreichbar, egal was in der HUD-Auswahl steht.
+      el.style.display='flex';
     }else el.style.display=(hudVisibility[id]===false||(id==='pF'&&typeof arcadeRun==='function'&&arcadeRun()))?'none':'';
   });
   const giveUp=$('ret');if(giveUp)giveUp.style.display='';
@@ -695,8 +771,9 @@ function applyUiFont(){
   st.textContent='#card .btn,#ov .btn{font-size:'+Math.round(13*uiFontScale)+'px!important}'+
     '.card p{font-size:'+Math.round(15*uiFontScale)+'px}'+
     '.card small{font-size:'+Math.round(12*uiFontScale)+'px}'+
-    '.card h1{font-size:'+Math.round(29*uiFontScale)+'px!important}'+
     '.card h2{font-size:'+Math.round(21*uiFontScale)+'px!important}';
+  document.documentElement.style.setProperty('--h1-size',Math.round(29*uiFontScale)+'px');
+  document.documentElement.style.setProperty('--ui-font',uiFontScale);
 }
 window.setUiFont=function(mode){
   if(mode==='toggle')uiFontScale=uiFontScale>=1.25?0.9:Math.min(1.3,Math.round((uiFontScale+0.1)*100)/100);
@@ -801,7 +878,7 @@ window.setPauseCard=function(){
     '<p style="margin:0 0 6px">'+BI.ic+' '+BI.n+' · '+lObj.name+' · <b>'+fmt(t+pen)+'</b></p>'+
     '<small style="display:block;margin-bottom:12px">Schwierigkeit '+d.ic+' '+d.n+' · Fahrhilfen '+((assistBrake||assistLine)?'an':'aus')+'</small>'+
     '<button class="btn" onclick="window.togglePause(false)">▶ Weiterfahren</button>'+
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">'+
+    '<div class="btngrid" style="margin-top:8px">'+
       '<button class="btn sec" onclick="window.pauseRestart()">🔄 Neu starten</button>'+
       '<button class="btn sec" onclick="window.pauseSettings()">⚙️ Einstellungen</button>'+
     '</div>'+
@@ -1348,15 +1425,16 @@ if(revBtnEl)revBtnEl.addEventListener('click',e=>{e.preventDefault();toggleRever
 
 /* Ansage */
 let voice=true;
-function toggleVoice(){voice=!voice;$('snd').textContent='Ansage: '+(voice?'an':'aus');if(!voice&&window.speechSynthesis)speechSynthesis.cancel();saveGame();}
+/* Sprachansagen lassen sich nicht mehr im HUD, sondern in den Gameplay-Einstellungen umschalten. */
+function setVoiceFlag(on){voice=!!on;if(!voice&&window.speechSynthesis)speechSynthesis.cancel();saveGame();}
+function toggleVoice(){setVoiceFlag(!voice)}
+window.setVoice=function(on){setVoiceFlag(on);if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();};
 const NOTE_DETAILS=[
   {id:0,n:'Knapp',ic:'🔈',desc:'Nur die Richtung – „Rechts“. Länge und Stärke bleiben weg.'},
   {id:1,n:'Normal',ic:'🗣️',desc:'Richtung und Länge, wie bisher – „Rechts“, „Links lang“.'},
   {id:2,n:'Sehr genau',ic:'🎙️',desc:'Zusätzlich Stärke und Linie – „Rechts eng, innen halten“ oder „Links, weit ausholen“. Auf Englisch „tight inside“ und „go wide“.'}
 ];
 function noteDetailInfo(){return NOTE_DETAILS[noteDetail]||NOTE_DETAILS[1]}
-$('snd').onclick=toggleVoice;
-let retArm=0,retTimer=null;
 $('ret').onclick=()=>{
   if(state!=='play'&&state!=='count')return;
   if(!retArm){
@@ -1872,7 +1950,6 @@ function applySavePayload(d){
   carCondition = Number.isFinite(Number(d.carCondition)) ? Math.max(20,Math.min(100,Number(d.carCondition))) : 100;
   if(typeof d.voice === 'boolean'){
     voice = d.voice;
-    $('snd').textContent = 'Ansage: ' + (voice ? 'an' : 'aus');
   }
 
   if(typeof d.mapSel === 'number') mapSel = d.mapSel;
@@ -5164,11 +5241,14 @@ function guidedTourPosition(){
   const step=guidedTourActive.steps[guidedTourIndex],found=guidedTourTargetRect(step);
   if(found){
     const {el,r}=found,pad=5;
+    /* Breite/Höhe werden bereits begrenzt; die Position muss mitwandern, sonst ragt der
+       Rahmen bei breiten Zielen im Hochformat über den rechten bzw. unteren Rand hinaus. */
+    const rw=Math.max(24,Math.min(innerWidth-6,r.width+pad*2)),rh=Math.max(24,Math.min(innerHeight-6,r.height+pad*2));
     guidedTourRing.style.display='block';
-    guidedTourRing.style.left=Math.max(3,r.left-pad)+'px';
-    guidedTourRing.style.top=Math.max(3,r.top-pad)+'px';
-    guidedTourRing.style.width=Math.max(24,Math.min(innerWidth-6,r.width+pad*2))+'px';
-    guidedTourRing.style.height=Math.max(24,Math.min(innerHeight-6,r.height+pad*2))+'px';
+    guidedTourRing.style.left=Math.max(3,Math.min(innerWidth-3-rw,r.left-pad))+'px';
+    guidedTourRing.style.top=Math.max(3,Math.min(innerHeight-3-rh,r.top-pad))+'px';
+    guidedTourRing.style.width=rw+'px';
+    guidedTourRing.style.height=rh+'px';
   }else guidedTourRing.style.display='none';
   const pr=guidedTourPanel.getBoundingClientRect(),h=pr.height||170;
   let top=found?(found.r.bottom<innerHeight*.54?innerHeight-h-14:14):Math.max(14,(innerHeight-h)/2);
@@ -5243,6 +5323,9 @@ function tutCss(){
 #tut.out{opacity:0}
 #tut .tp{position:absolute;left:50%;bottom:calc(9vh + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.22);padding:calc(var(--u)*.3) calc(var(--u)*.55) calc(var(--u)*.34);border-radius:calc(var(--u)*.32);background:rgba(13,17,15,.78);border:1px solid rgba(244,239,225,.22);box-shadow:0 10px 40px rgba(0,0,0,.35);transition:background .25s,border-color .25s,transform .25s;max-width:92vw}
 #tut.touch .tp{bottom:auto;top:calc(118px + env(safe-area-inset-top,0px))}
+/* Hochkant liegt oben kein freier Platz mehr: die Leiste überdeckt sonst Ansagen-Feld,
+   Minikarte und die linken/rechten HUD-Pillen. Sie sitzt dort knapp über den Touch-Tasten. */
+@media (orientation:portrait){#tut.touch .tp{top:auto;bottom:calc(134px + env(safe-area-inset-bottom,0px))}}
 #tut .tp.ok{background:rgba(32,96,56,.88);border-color:#7ee9a2;transform:translateX(-50%) scale(1.06)}
 #tut .tdots{display:flex;gap:6px}
 #tut .tdots i{width:calc(var(--u)*.5);height:4px;border-radius:2px;background:rgba(244,239,225,.22);transition:background .3s}
@@ -5264,6 +5347,8 @@ function tutCss(){
 #tut .tcall span{padding:.35em .8em;border-radius:9px;background:#ffb82e;color:#151a16;box-shadow:0 6px 20px rgba(0,0,0,.35)}
 #tut .tcall small{display:block;font-size:.75em;font-weight:600;opacity:.75}
 #tut .tcall:before{content:"▲";color:#ffb82e;animation:tutBob .8s ease-in-out infinite}
+#tut .tcall.above{flex-direction:column-reverse}
+#tut .tcall.above:before{content:"▼"}
 #tut .tring{position:absolute;display:none;border:3px solid #ffb82e;border-radius:12px;box-shadow:0 0 0 4px rgba(255,184,46,.25),0 0 24px rgba(255,184,46,.5);animation:tutRing 1.2s ease-in-out infinite}
 body.tut-on #tc button.tut-hl{position:relative}
 body.tut-on #tc button.tut-hl:after,body.tut-on #tc .wheel.tut-hl:after{content:"";position:absolute;inset:-5px;border-radius:30px;border:3px solid #ffb82e;animation:htRing 1.1s ease-out infinite;pointer-events:none}
@@ -5377,10 +5462,22 @@ function tutPlaceCall(){
   if(!el||state!=='play'){ring.style.display=call.style.display='none';return}
   const r=el.getBoundingClientRect();
   if(r.width<4||r.height<2){ring.style.display=call.style.display='none';return}
-  ring.style.display='block';ring.style.left=(r.left-6)+'px';ring.style.top=(r.top-6)+'px';ring.style.width=(r.width+12)+'px';ring.style.height=(r.height+12)+'px';
+  /* Rahmen bleibt komplett im Bild – auf schmalen Hochkant-Displays sind HUD-Elemente
+     (z. B. der Fortschrittsbalken) sonst breiter als der Viewport und der Rahmen wird abgeschnitten. */
+  const pad=6,rw=Math.min(r.width+pad*2,innerWidth-pad*2),rh=Math.min(r.height+pad*2,innerHeight-pad*2);
+  ring.style.display='block';
+  ring.style.left=Math.max(pad,Math.min(innerWidth-pad-rw,r.left-pad))+'px';
+  ring.style.top=Math.max(pad,Math.min(innerHeight-pad-rh,r.top-pad))+'px';
+  ring.style.width=rw+'px';ring.style.height=rh+'px';
   const lab=which==='notes'?tutL('Kurve · Richtung · Abstand','Corner · direction · distance'):which==='dmg'?tutL('Zustand deines Autos','Your car\'s condition'):tutL('Fortschritt bis zum Ziel','Progress to the finish');
   if(call._lab!==lab){call._lab=lab;call.innerHTML='<span>'+lab+'</span>'}
-  call.style.display='flex';const hw=(call.offsetWidth||180)/2+8;call.style.left=Math.max(hw,Math.min(innerWidth-hw,r.left+r.width/2))+'px';call.style.top=(r.bottom+10)+'px';
+  call.style.display='flex';
+  const cw=call.offsetWidth||180,ch=call.offsetHeight||34,hw=cw/2+8;
+  call.style.left=Math.max(hw,Math.min(innerWidth-hw,r.left+r.width/2))+'px';
+  /* Unter dem Ziel ist im Hochformat oft kein Platz mehr: dann oberhalb mit Pfeil nach unten. */
+  const above=r.bottom+10+ch>innerHeight-8&&r.top-10-ch>8;
+  call.classList.toggle('above',above);
+  call.style.top=(above?r.top-10-ch:Math.min(innerHeight-8-ch,r.bottom+10))+'px';
 }
 function tutAdvance(){
   if(tutDoneFx>0)return;
@@ -5724,6 +5821,7 @@ window.openGameplaySettings=function(){
     '</div>'+
     '<label style="'+lab+'">🎙️ Ansagen-Genauigkeit</label>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+      '<button class="btn sm '+(voice?'':'sec')+'" onclick="window.setVoice('+(!voice)+')">'+(voice?'🔊':'🔇')+' Sprachansagen</button>'+
       NOTE_DETAILS.map(d=>'<button class="btn sm '+(noteDetail===d.id?'':'sec')+'" style="flex:1 1 110px" onclick="window.setNoteDetail('+d.id+')">'+d.ic+' '+d.n+'</button>').join('')+
     '</div>'+
     '<p style="font-size:12px;opacity:.7;text-align:left;margin:6px 4px 0">'+noteDetailInfo().desc+'</p>'+
@@ -6784,11 +6882,11 @@ window.loadAltStage=function(){
     '</div>'+
     (fuelLoad<getTankCapacity()?'<button class="btn sec" style="border:2px solid #5fd68a;color:#5fd68a" onclick="fillTank100()">⛽ Tank jetzt auf '+getTankCapacity()+' L füllen</button>':'')+
     '<button data-guide-target="endurance-start" class="btn" onclick="requestStart()">🏁 Etappenrennen starten (Langstrecken-Quest wählen)</button>'+
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+    '<div class="btngrid">'+
       '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
       '<button class="btn sec" onclick="openResearch()">🔬 Forschung ('+researchPoints+' FP)</button>'+
     '</div>'+
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+    '<div class="btngrid">'+
       '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
       '<button class="btn sec" onclick="cancelAltEvent()">↩️ Zurück zur Auswahl</button>'+
     '</div>';
@@ -6875,7 +6973,7 @@ window.loadWMStage=function(){
     });
 
     h+='<button class="btn sec" onclick="skipFreeWeekend()">⏭️ Freies Wochenende auslassen & direkt zu WM-Lauf '+(wmStage+2)+'</button>'+
-       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+       '<div class="btngrid">'+
          '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
          (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach (⭐ '+rep+')</button>':'')+
        '</div>'+
@@ -6936,12 +7034,12 @@ window.loadWMStage=function(){
     '<button data-guide-target="weekend-start" class="btn" onclick="requestStart()">'+dObj.ic+' '+dObj.day+': '+dObj.name+' starten'+(!wmIsFreeWeekend&&wmDay===2?'':' (Quest wählen)')+'</button>'+
     (wmDay<2?'<button class="btn sec" onclick="skipWMTest()">⏭️ '+dObj.name+' überspringen</button>':'')+
     '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+    '<div class="btngrid">'+
     '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
     '<button class="btn sec" onclick="openResearch()">🔬 Forschung ('+researchPoints+' FP)</button>'+
     '</div>'+
     (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach (⭐ '+rep+')</button>':'')+
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+    '<div class="btngrid">'+
     '<button class="btn sec" onclick="showWMStandingsTab()">📊 WM-Gesamtwertung</button>'+
     '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>'+
     '</div>');
@@ -6970,6 +7068,7 @@ function showCard(h, wide=false){
   const c=$('card');
   c.className = wide ? 'card cal-wide' : 'card';
   c.innerHTML=tr(h);
+  c.querySelectorAll('table:not(.cal-grid)').forEach(t=>{if(t.parentElement&&t.parentElement.classList.contains('tscroll'))return;const w=document.createElement('div');w.className='tscroll';t.parentNode.insertBefore(w,t);w.appendChild(t)});
   $('ov').classList.remove('off');
   document.body.classList.remove('play');
   const garagePreviewHost=c.querySelector('#garageCarPreviewHost');
@@ -7405,7 +7504,7 @@ function triggerDNF(reason){
     let h=(retired?'<h1>🏳️ Testfahrt beendet</h1><div class="big" style="color:#ffb21f">ABGEBROCHEN</div>':'<h1>💥 Testfahrt · Ausfall!</h1><div class="big" style="color:#ff4d3d">TOTALSCHADEN</div>')+
           '<p>Ursache: <b>'+reason+'</b><br><small>Im Einzelrennen-Testmodus gibt es keine Gegner oder Abzüge.</small></p>'+
           '<button class="btn" onclick="requestStart()">🔄 Sofort neu starten</button>'+
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+          '<div class="btngrid">'+
             '<button class="btn sec" onclick="openSingleSetup()">⚙️ Strecken-Setup</button>'+
             '<button class="btn sec" onclick="openGarage()">🔧 Garage</button>'+
           '</div>'+
@@ -7429,7 +7528,7 @@ function triggerDNF(reason){
     let h=(retired?'<h1>🏳️ '+evTitle+' aufgegeben</h1>':'<h1>💥 Ausfall in '+evTitle+' (Etappe '+failStage+')</h1>')+
       '<p>Ursache: <b>'+reason+'</b><br>Das Etappenrennen und dieses freie Wochenende sind damit beendet (<b>0 € Preisgeld</b>). Deine Crew transportiert das Auto zurück, um es für das kommende WM-Wochenende vorzubereiten.</p>'+
       '<button class="btn" onclick="'+(wmStage<wmLen?'loadWMStage()':'showWMFinal()')+'">➡️ Weiter zu WM-Lauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+      '<div class="btngrid">'+
         '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
         '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
       '</div>';
@@ -7765,7 +7864,7 @@ function finish(){
       });
       h+='</table>'+
          '<button class="btn" onclick="finishFreeWeekend()">➡️ Weiter zu WM-Lauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
-         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+         '<div class="btngrid">'+
            '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
            '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
          '</div>';
@@ -7812,7 +7911,7 @@ function finish(){
     });
     h+='</table>'+
        '<button class="btn" onclick="loadWMStage()">➡️ Weiter zu '+nextObj.day+' ('+nextObj.name+')</button>'+
-       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+       '<div class="btngrid">'+
        '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
        '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
        '</div>';
@@ -7893,7 +7992,7 @@ function finish(){
     }
   }else{
     saveGame();
-    h+='<button class="btn" onclick="start()">🔄 Nochmal fahren</button><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+(mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach</button>':'')+'</div><button class="btn sec" onclick="menuCard()">Hauptmenü</button>';
+    h+='<button class="btn" onclick="start()">🔄 Nochmal fahren</button><div class="btngrid"><button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+(mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach</button>':'')+'</div><button class="btn sec" onclick="menuCard()">Hauptmenü</button>';
   }
   showCard(h);
   say('Ziel! Platz '+myRank);
@@ -12690,7 +12789,10 @@ function clearGrassChunks(){
 function streamGrass(px,pz){
   if(!grass3||!grassGeoShared||!grassMat||!(GRR>0))return;
   const lim=GRR+210;
-  for(const [key,e] of grassCells)if(Math.hypot(e.x-px,e.z-pz)-e.r>GRR+90){
+  /* Löschen erst eine Zelle hinter dem Laderadius: vorher wurde bei GRR+90 entfernt,
+     aber bis GRR+210 geladen – der Ring dazwischen wurde jedes Frame abgerissen und
+     neu aufgebaut (kostete ~3 ms pro Frame). */
+  for(const [key,e] of grassCells)if(Math.hypot(e.x-px,e.z-pz)>lim+GCELL){
     if(e.m){grass3.remove(e.m);if(e.m.dispose)e.m.dispose()}
     grassCells.delete(key);
   }
@@ -16223,7 +16325,7 @@ const nightStars=new T.Points(nightStarGeo,new T.PointsMaterial({color:'#dce7ff'
 const caveSkyColor=new T.Color('#171d23'),caveHemisphereColor=new T.Color('#8f989b'),caveGroundColor=new T.Color('#34383b');
 /* Perf: Farb-Cache und Wiederverwendung von Vektoren statt pro Frame neu anzulegen (kein sichtbarer Unterschied, weniger GC-Ruckler) */
 const _ccM=new Map(),cc=s=>{let c=_ccM.get(s);if(!c){c=new T.Color(s);_ccM.set(s,c)}return c};
-const _lD=new T.Vector3(),_lR=new T.Vector3(),_lU=new T.Vector3(),_lTp=new T.Vector3(),_smSunDir=new T.Vector3(.5,.8,.35),_targetSunPos=new T.Vector3(),_targetSkyTop=new T.Color(),_targetSkyHor=new T.Color(),_targetBg=new T.Color();
+const _lD=new T.Vector3(),_lR=new T.Vector3(),_lU=new T.Vector3(),_lTp=new T.Vector3(),_smSunDir=new T.Vector3(.5,.8,.35),_targetSunPos=new T.Vector3(),_targetSkyTop=new T.Color(),_targetSkyHor=new T.Color(),_targetBg=new T.Color(),_tunnelSky=new T.Color('#171d23');
 let lightingReady=false;
 /* ===== v48 Visuelle Extras (alle per FXC einzeln schaltbar) ===== */
 const _fxSd=new T.Vector3(),_fxCd=new T.Vector3(),_fxP=new T.Vector3(),_fxFogT=new T.Color(),_fxBlue=new T.Color('#a9c6e6');
@@ -16579,8 +16681,9 @@ function render3d(){
   // Nachts im Cockpit auch Himmel und Nebel deutlich mitabdunkeln.
   const skyEgo=1-.62*egoDark;
   skyU.top.value.lerp(_targetSkyTop.set(pal[0]).multiplyScalar(skyEgo),skyBlend);skyU.hor.value.lerp(_targetSkyHor.set(pal[1]).multiplyScalar(skyEgo),skyBlend);
-  const ic=caveBlendAt(idx),baseSky=cc(sky).clone().multiplyScalar(skyEgo),tunnelSky=cc('#171d23');
-  _targetBg.copy(baseSky).lerp(tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=tod===2&&weather===0&&ic<.9;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):S.background,skyBlend);
+  /* Keine neuen Color-Objekte pro Frame: Ziel-Farbe direkt im Scratch-Objekt aufbauen. */
+  const ic=caveBlendAt(idx);
+  _targetBg.set(sky).multiplyScalar(skyEgo).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=tod===2&&weather===0&&ic<.9;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):S.background,skyBlend);
   let outdoorFogFar=(weather===2)?980:(weather===4||weather===5?1450:wx?1750:2450);if(BI.n==='Küste')outdoorFogFar=Math.min(outdoorFogFar,weather===0?1850:1320);if(BI.n==='Herbstwald')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2050:1450);if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2250:1500);
   if(FXC.sun&&weather===0)outdoorFogFar*=fxHaze(y);outdoorFogFar*=gfxViewDist;
   const fogNearTarget=300-235*ic,fogFarTarget=outdoorFogFar+(760-outdoorFogFar)*ic,fogBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(gfxAdvancedLighting?1.85:5.5));
@@ -17756,8 +17859,7 @@ html,body{background:#101512!important}
 #hud{font-family:"Chakra Petch",system-ui,sans-serif!important;font-weight:600!important}
 #ov{background:radial-gradient(circle at 50% 34%,rgba(24,30,26,.40),rgba(8,11,9,.86))!important;backdrop-filter:blur(5px)!important;-webkit-backdrop-filter:blur(5px)!important}
 .card{background:rgba(17,21,19,.9)!important;border:1px solid rgba(244,239,225,.2)!important;border-radius:10px!important;box-shadow:0 20px 60px rgba(0,0,0,.5)!important;color:#f4efe1!important}
-.card h1{font-family:"Chakra Petch",sans-serif!important;font-weight:600!important;font-size:29px!important;letter-spacing:.2em!important;text-transform:none!important;background:none!important;-webkit-text-fill-color:#f6f1e2!important;color:#f6f1e2!important;filter:none!important;transform:none!important;text-shadow:none!important}
-@media (max-width:480px){.card h1{font-size:clamp(17px,4.4vw,22px)!important;letter-spacing:.06em!important;overflow-wrap:anywhere!important}}
+.card h1{font-family:"Chakra Petch",sans-serif!important;font-weight:600!important;font-size:clamp(17px,calc(4.4vw * var(--ui-font,1)),var(--h1-size,29px));letter-spacing:clamp(.06em,.5vw,.2em);text-transform:none!important;background:none!important;-webkit-text-fill-color:#f6f1e2!important;color:#f6f1e2!important;filter:none!important;transform:none!important;text-shadow:none!important;overflow-wrap:anywhere}
 .card p{color:rgba(244,239,225,.74)!important}
 .btn{font-family:"Chakra Petch",sans-serif!important;font-weight:600!important;font-size:13px!important;letter-spacing:.16em!important;text-transform:uppercase!important;background:#ece2c8!important;color:#151a16!important;border:0!important;border-radius:6px!important;box-shadow:none!important;min-height:44px!important}
 .btn:hover:not(:disabled){background:#f6efdf!important;transform:none!important;filter:none!important;box-shadow:none!important}
@@ -17774,13 +17876,16 @@ html,body{background:#101512!important}
 .pill{background:rgba(13,17,15,.55)!important;border:1px solid rgba(244,239,225,.18)!important;border-radius:8px!important;box-shadow:none!important;color:#f4efe1!important;font-weight:600!important}
 .pill small{color:rgba(244,239,225,.55)!important;letter-spacing:.22em!important;font-weight:500!important}
 .n{background:rgba(13,17,15,.5)!important;border:1px solid rgba(244,239,225,.18)!important;border-radius:8px!important;box-shadow:none!important}
-.n.main{border-width:1px!important;box-shadow:none!important}
+/* Aktuelle Ansage bleibt die einzige mit Akzentrahmen; die folgenden sind Vorschau. */
+#notes .n.main{border:2px solid var(--c,#fff)!important;background:rgba(21,28,23,.9)!important;box-shadow:0 0 0 1px rgba(0,0,0,.45),0 6px 18px rgba(0,0,0,.45),0 0 16px -4px var(--c,#fff)!important}
+#notes .n.main .d{color:#fff!important;font-weight:700!important}
+#notes .n:not(.main){opacity:.6;border-color:rgba(244,239,225,.12)!important}
+#notes .n:not(.main) .a{color:rgba(244,239,225,.78)}
 .n .d{color:rgba(244,239,225,.6)!important}
 #bar i{background:#e8d7a4!important;box-shadow:none!important}
 #big,.big{font-family:"Chakra Petch",sans-serif!important;font-weight:600!important;color:#f4efe1!important;text-shadow:0 2px 18px rgba(0,0,0,.45)!important}
 #toast{background:rgba(13,17,15,.62)!important;color:#f4efe1!important;border-color:rgba(244,239,225,.18)!important;box-shadow:none!important;text-shadow:none!important}
 th{background:rgba(0,0,0,.25)!important;color:#e8d7a4!important;font-weight:500!important}
-#snd{background:rgba(13,17,15,.55)!important;border:1px solid rgba(244,239,225,.18)!important;box-shadow:none!important}
 #rallyIntro .ri-brand{font-family:"Chakra Petch",sans-serif!important;font-weight:600!important;letter-spacing:.42em!important;text-transform:none!important;color:#f7f2e4!important;text-shadow:none!important}
 #rallyIntro .ri-count{font-family:"Chakra Petch",sans-serif!important;font-weight:500!important}
 </style>
