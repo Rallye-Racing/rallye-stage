@@ -19078,9 +19078,7 @@ window.installPwa=async function(){
   try{await deferredInstall.userChoice}catch(e){}
   deferredInstall=null;return true;
 };
-/* Kein Service Worker: Es gibt keine sw.js im Projekt. Eine Registrierung lief
-   frueher ins Leere (404) und haette auf eigener Hosting-URL ausserdem alte
-   Builds aus dem Cache serviert. Der Portal-Upload braucht keinen SW. */
+/* Kein Service Worker: ohne sw.js im Projekt lief die Registrierung nur ins Leere (404). */
 </script>
 </body>
 </html>
