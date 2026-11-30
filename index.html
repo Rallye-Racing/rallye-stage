@@ -699,7 +699,17 @@ let motorVolume=1,ambientVolume=1,musicVolume=.55;
 try{
   motorVolume=Math.max(0,Math.min(1.5,Number(localStorage.getItem('rallyMotorVolume')??1)));
   ambientVolume=Math.max(0,Math.min(1.5,Number(localStorage.getItem('rallyAmbientVolume')??1)));
-  musicVolume=Math.max(0,Math.min(1,Number(localStorage.getItem('rallyMusicVolume')??.55)));
+  const musicRaw=localStorage.getItem('rallyMusicVolume');
+  musicVolume=musicRaw===null?NaN:Number(musicRaw);
+  musicVolume=Number.isFinite(musicVolume)?Math.max(0,Math.min(1,musicVolume)):.55;
+  /* Bis v132 gab es keine Musik, gespeichert war dort immer 0. Beim ersten Start nach
+     dem Update laeuft die Titelmusik deshalb mit Standardwert an; ein danach bewusst
+     auf 0 gedrehter Regler bleibt erhalten, weil der Marker dann schon gesetzt ist. */
+  if(localStorage.getItem('rallyMusicMigrated')!=='1'){
+    if(!(musicVolume>0))musicVolume=.55;
+    localStorage.setItem('rallyMusicMigrated','1');
+    localStorage.setItem('rallyMusicVolume',String(musicVolume));
+  }
 }catch(e){}
 let gfxShadowRes=2048,gfxShadowDist=220,gfxGrassDist=960,gfxGrassDensity=100,camDistScale=1;
 let egoShake=1; // Kamerawackeln in der Ego-Ansicht (0 = aus, 1 = Standard, 1.5 = stark)
