@@ -1188,7 +1188,12 @@ const MUSIC_FILE='Apex_Pursuit.mp3';
 let musicEl=null,musicNode=null,musicBus=null,musicPauseAt=0,musicTickAt=0;
 /* Laeuft gerade eine Fahrt? Nur dann duerfen Motor, Reifen und Wind klingen. */
 function raceLive(){
-  return (state==='play'||state==='count')&&!paused&&document.body.classList.contains('play');
+  if(state!=='play'&&state!=='count')return false;
+  if(paused||!document.body.classList.contains('play'))return false;
+  /* Offene Menuekarte (Overlay #ov) zaehlt als Menue – auch mitten im Rennen. */
+  const ov=document.getElementById('ov');
+  if(ov&&!ov.classList.contains('off'))return false;
+  return true;
 }
 /* Verlaesst man die Fahrt, ruft niemand mehr sfx() auf – die Dauer-Pegel wuerden auf
    ihrem letzten Wert stehen bleiben und der Motor liefe im Menue weiter. */
@@ -5804,10 +5809,6 @@ function renderMenuCardUI(){
   normalizeActiveSponsors();
   const hasCareer=!!activeSaveSlot;
   const team=teamInfo();
-  const hasSavedWM = (wmData.length > 0 && wmStage < wmLen);
-  const wmResumeBtn = hasSavedWM
-    ? '<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">🏆 Laufende Meisterschaft fortsetzen (Lauf '+(wmStage+1)+'/'+wmLen+')</button>'
-    : '';
   const transferBtn = pendingSeasonTransition
     ? '<button class="btn" onclick="openMail()">📬 Teamangebote für Saison '+(careerSeason+1)+' im Postfach ansehen</button>'
     : '';
@@ -5830,8 +5831,6 @@ function renderMenuCardUI(){
     teamHtml+
     transferBtn+
     '<button class="btn" onclick="openCareerHub()">🏆 '+(LANG==='de'?'Karriere':'Career')+'</button>'+
-    wmResumeBtn+
-    (hasSavedWM?window.globeBannerHTML():'')+
     '<button class="btn sec" onclick="openSingleSetup()">🏁 '+(LANG==='de'?'Einzelrennen (Schnellstart)':'Single race (quick start)')+'</button>'+
     '<button class="btn sec" onclick="openSchool()">🎓 '+(LANG==='de'?'Training':'Training')+' ('+schoolDoneCount()+'/'+SCHOOL_LESSONS.length+')</button>'+
     '<button class="btn sec" onclick="window.mmToggleMore()">'+(menuMore?'▴ '+(LANG==='de'?'Weniger':'Less'):'▾ '+(LANG==='de'?'Mehr':'More'))+'</button>'+
