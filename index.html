@@ -2675,7 +2675,6 @@ function resWeekMenu(wkNum){
     '<button class="btn" onclick="openResearchDay()">🔬 Forschungstag starten (Testfahrten)</button>'+
     (resV('sim_rig')?'<button class="btn" onclick="runSimulator()">🖥️ Fahrsimulator: +'+resSimYield().tp+' TP · +'+resSimYield().fp+' FP ohne Fahren</button>':'')+
     '<button class="btn sec" onclick="skipResearchDay()">⏭️ Überspringen & weiter zum Wochenende</button>'+
-    window.globeBannerHTML()+
     '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
     '<button class="btn sec" onclick="openResearch()">🔬 Forschungsbaum</button>'+
     '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>');
@@ -7065,18 +7064,7 @@ window.loadWMStage=function(){
       '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
       '<button class="btn sec" onclick="window.openBriefing(\'endurance\',\'loadWMStage()\')">ℹ️ '+uiT('So läuft ein Etappenrennen','How a stage rally works')+'</button>';
 
-    st.altOptions.forEach((ev, idxOpt)=>{
-      if(ev.globe)return;
-      const p1=getAltPrizeForRank(ev.firstPrize,1), p2=getAltPrizeForRank(ev.firstPrize,2), p3=getAltPrizeForRank(ev.firstPrize,3);
-      const stDesc=ev.stages.map((s,idxS)=>{
-        return 'E'+(idxS+1)+': '+s.biome.ic+' '+s.biome.n+' (~90 L)';
-      }).join(' · ');
-      h+='<div class="up" style="border-left:4px solid var(--accent)">'+
-         '<div><b>'+ev.ic+' '+ev.title+'</b> · <span style="color:#4fd8ff">'+ev.stages.length+' Etappen (Fast 100% Tank je Etappe · Durchlaufender Timer)</span><br>'+
-         '<small>'+stDesc+'</small><br>'+
-         '<small style="color:var(--accent)">💰 1. Platz: <b>'+p1+' €</b> · 2. Platz: '+p2+' € · 3. Platz: '+p3+' € (absteigend) · 🔒 Keine Auto-Konfig zwischen Etappen</small></div>'+
-         '<div><button class="btn sm" onclick="selectAltEvent('+idxOpt+')">Teilnehmen</button></div></div>';
-    });
+    /* Die Events werden nur noch auf dem Globus gewählt – keine Kartenliste mehr. */
 
     h+='<button class="btn sec" onclick="skipFreeWeekend()">⏭️ Freies Wochenende auslassen & direkt zu Meisterschaftslauf '+(wmStage+2)+'</button>'+
        '<div class="btngrid">'+
