@@ -1435,6 +1435,8 @@ const NOTE_DETAILS=[
   {id:2,n:'Sehr genau',ic:'🎙️',desc:'Zusätzlich Stärke und Linie – „Rechts eng, innen halten“ oder „Links, weit ausholen“. Auf Englisch „tight inside“ und „go wide“.'}
 ];
 function noteDetailInfo(){return NOTE_DETAILS[noteDetail]||NOTE_DETAILS[1]}
+/* Zustand der Aufgeben-Rückfrage (erster Klick fragt nach, zweiter gibt auf). */
+let retArm=0,retTimer=null;
 $('ret').onclick=()=>{
   if(state!=='play'&&state!=='count')return;
   if(!retArm){
@@ -6533,7 +6535,10 @@ window.openGarage=function(cat){
       const mode=v<=3?'Crash-orientiert · steckt harte Einschläge besser weg':(v<=7?'Ausgewogen · neutrales Verhalten':'Kurven-orientiert · mehr Seitenführung in Kurven');
       tunePanel='<div class="tune-panel"><b>🛡️ Crash-Schadensreduktion & Kurvenstabilität · Stufe '+v+'/10</b><input type="range" min="1" max="10" step="1" value="'+v+'" oninput="setVehicleTune(\'composite\',this.value)" style="width:100%;accent-color:var(--accent)"><div class="tune-ends"><span>1 · Crash-Schutz</span><span>5–6 · Ausgewogen</span><span>10 · Kurvenstabil</span></div><small>'+mode+' · Crash-Schadensreduktion '+(dmgRed>=0?'+':'')+dmgRed+'% · Kurvenstabilität '+(stab>=0?'+':'')+stab+'%. Tankkapazität bleibt bei 100 L.</small></div>';
     }
-    h+='<div class="up'+stCls+'"><div style="flex:1;min-width:170px"><b>'+p.n+'</b>'+badge+' · <span style="color:var(--accent)">Stufe '+lv+'/'+maxLv+'</span><div class="stat-bar" style="max-width:220px;margin:5px 0"><i style="width:'+Math.min(100,lv/maxLv*100)+'%"></i></div><small>'+p.desc+'</small>'+tunePanel+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">';
+    /* Balken unter dem Teil: Was bringt es gegenüber dem aktuellen Setup – und beim
+       ausgerüsteten Teil, was die nächste Upgradestufe tatsächlich verändert. */
+    const impactPanel=(isOwn&&isEq&&lv>=maxLv)?'':partImpactHtml(garCat,i,isOwn&&isEq);
+    h+='<div class="up'+stCls+'"><div style="flex:1;min-width:170px"><b>'+p.n+'</b>'+badge+' · <span style="color:var(--accent)">Stufe '+lv+'/'+maxLv+'</span><div class="stat-bar" style="max-width:220px;margin:5px 0"><i style="width:'+Math.min(100,lv/maxLv*100)+'%"></i></div><small>'+p.desc+'</small>'+impactPanel+tunePanel+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">';
     if(!isOwn){
       h+='<button class="btn sm" onclick="buyPart(\''+garCat+'\','+i+')"'+(coins<partBuyCost(garCat,i)?' disabled':'')+'>Kaufen '+partBuyCost(garCat,i).toLocaleString(LANGSP())+' €</button>';
       h+=partGainText(garCat,i);
