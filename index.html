@@ -7581,16 +7581,7 @@ function stepFlight(){
   U.yaw=F.yaw0+(F.target.yaw-F.yaw0)*gk;
   U.pitch=F.pitch0+(F.target.pitch-F.pitch0)*gk;
   U.zoom=F.zoom0+(F.target.zoom-F.zoom0)*gk;
-  const gq=new THREE.Quaternion().setFromEuler(new THREE.Euler(U.pitch,U.yaw,0,'XYZ'));
-  const wPos=pos.clone().applyQuaternion(gq),wFwd=fwd.clone().applyQuaternion(gq),wUp=up.clone().applyQuaternion(gq);
-  /* Kamera bleibt aussen, taucht am Ziel aber in die Wolkendecke ein. */
-  const chase=wPos.clone().addScaledVector(wFwd,-.24).addScaledVector(wUp,.075);
-  const dip=easeIO(clamp((F.t-.74)/.26,0,1));
-  const rMin=1.30-.17*dip;
-  const chaseLen=chase.length();
-  if(chaseLen<rMin)chase.multiplyScalar(rMin/chaseLen);
-  G.camera.position.copy(chase);
-  G.camera.lookAt(wPos);
+  /* Die Kamera bleibt fest auf der Erde – nur das Flugzeug bewegt sich. */
   G.clouds.userData.mat.opacity=.95*Math.min(1,Math.sin(Math.PI*clamp(F.t*1.02,0,1)));
   setWipe(easeIO(clamp((F.t-.70)/.26,0,1)).toFixed(3));
   if(F.t>=1)endFlight();
@@ -7663,12 +7654,10 @@ function loop(){
       if(!U.touched&&!U.sel)U.yaw+=.0016;
     }
   }
-  if(!U.flight){
-    /* Abstand so wählen, dass Erde samt Nadeln auch im Hochformat ganz ins Bild passt. */
-    const half=Math.tan(G.camera.fov*Math.PI/360)*Math.min(1,G.camera.aspect);
-    const dist=1.2/Math.sin(Math.atan(half));
-    G.camera.position.set(0,0,1.1+(dist-1.1)/U.zoom);G.camera.lookAt(0,0,0);
-  }
+  /* Abstand so wählen, dass Erde samt Nadeln auch im Hochformat ganz ins Bild passt. */
+  const half=Math.tan(G.camera.fov*Math.PI/360)*Math.min(1,G.camera.aspect);
+  const dist=1.2/Math.sin(Math.atan(half));
+  G.camera.position.set(0,0,1.1+(dist-1.1)/U.zoom);G.camera.lookAt(0,0,0);
   G.globe.rotation.set(U.pitch,U.yaw,0,'XYZ');
   const now=performance.now(),base=1/Math.pow(U.zoom,.65)*(U.items.length>16?.9:1.15);
   for(const it of U.items){
