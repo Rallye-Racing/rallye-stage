@@ -7409,8 +7409,10 @@ function initScene(){
     ringMat:new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide,transparent:true,opacity:.95})
   };
   const ring=new THREE.Mesh(shared.ring,shared.ringMat);ring.visible=false;globe.add(ring);
+  const plane=buildPlane();plane.visible=false;globe.add(plane);
+  const clouds=buildClouds();clouds.visible=false;globe.add(clouds);
   bindPointer(canvas);
-  return G={canvas,renderer,scene,camera,globe,pins,ring,shared,headMats:{},labelTex:{}};
+  return G={canvas,renderer,scene,camera,globe,pins,ring,plane,clouds,shared,headMats:{},labelTex:{}};
 }
 function headMat(col){return G.headMats[col]||(G.headMats[col]=new THREE.MeshLambertMaterial({color:col,emissive:col,emissiveIntensity:.35,flatShading:true}))}
 function labelTexture(txt){
@@ -7444,6 +7446,124 @@ function focusOn(it,zoomIn){
   yaw=U.yaw+Math.atan2(Math.sin(yaw-U.yaw),Math.cos(yaw-U.yaw));
   U.goal={yaw,pitch:clamp(l[3]*Math.PI/180-.36,-1.2,1.2),zoom:zoomIn?Math.max(U.zoom,1.35):U.zoom};
   U.vy=U.vp=0;
+}
+/* ---------- Flug von Nadel zu Nadel ----------
+   Beim Auswaehlen eines Meisterschaftslaufs oder eines Endurance-Rennens startet ein
+   Kleinflugzeug am letzten Standpunkt, zieht im Bogen ueber die Erde, und die Kamera
+   fliegt hinterher. Die Wolkendecke liefert die Ueberblende zum neuen Ziel. */
+const easeIO=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+function frameFor(it,zoomIn){
+  let yaw=-it.lon*Math.PI/180;
+  yaw=U.yaw+Math.atan2(Math.sin(yaw-U.yaw),Math.cos(yaw-U.yaw));
+  return {yaw,pitch:clamp(it.lat*Math.PI/180-.36,-1.2,1.2),zoom:zoomIn?Math.max(1.35,U.zoom):U.zoom};
+}
+function buildPlane(){
+  const g=new THREE.Group();
+  const body=new THREE.MeshLambertMaterial({color:0xf4f7fb,flatShading:true});
+  const accent=new THREE.MeshLambertMaterial({color:0xff5a4d,flatShading:true});
+  const dark=new THREE.MeshLambertMaterial({color:0x2b3440,flatShading:true});
+  const fus=new THREE.Mesh(new THREE.CylinderGeometry(.011,.017,.13,8),body);fus.rotation.x=Math.PI/2;g.add(fus);
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(.017,.045,8),accent);nose.rotation.x=Math.PI/2;nose.position.z=.086;g.add(nose);
+  const wing=new THREE.Mesh(new THREE.BoxGeometry(.19,.005,.048),body);wing.position.z=.004;g.add(wing);
+  const wingAcc=new THREE.Mesh(new THREE.BoxGeometry(.19,.006,.012),accent);wingAcc.position.set(0,0,.026);g.add(wingAcc);
+  const tail=new THREE.Mesh(new THREE.BoxGeometry(.07,.005,.024),body);tail.position.z=-.058;g.add(tail);
+  const fin=new THREE.Mesh(new THREE.BoxGeometry(.004,.036,.026),accent);fin.position.set(0,.018,-.058);g.add(fin);
+  const cockpit=new THREE.Mesh(new THREE.BoxGeometry(.016,.012,.028),dark);cockpit.position.set(0,.013,.03);g.add(cockpit);
+  const glow=new THREE.Mesh(new THREE.IcosahedronGeometry(.014,0),new THREE.MeshBasicMaterial({color:0xffe9a8,transparent:true,opacity:.9}));
+  glow.position.set(0,0,-.072);g.add(glow);g.userData.glow=glow;
+  return g;
+}
+function buildClouds(){
+  const grp=new THREE.Group();
+  const mat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:0,flatShading:true,depthWrite:false});
+  const geo=new THREE.IcosahedronGeometry(1,1);
+  for(let i=0;i<44;i++){
+    const lat=(Math.random()*2-1)*78,lon=Math.random()*360-180;
+    const p=vec(lat,lon,1.09+Math.random()*.06);
+    const puff=new THREE.Group();
+    const k=2+Math.floor(Math.random()*3);
+    for(let j=0;j<k;j++){
+      const m=new THREE.Mesh(geo,mat),sz=.022+Math.random()*.026;
+      m.scale.set(sz*(1+Math.random()*.7),sz*.6,sz*(1+Math.random()*.7));
+      m.position.set((Math.random()-.5)*.05,(Math.random()-.5)*.012,(Math.random()-.5)*.05);
+      m.rotation.y=Math.random()*Math.PI;
+      puff.add(m);
+    }
+    puff.position.copy(p);
+    puff.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),p.clone().normalize());
+    grp.add(puff);
+  }
+  grp.userData.mat=mat;
+  return grp;
+}
+function stillMotion(){return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)}
+/* Letzter Standpunkt: die zuletzt gewaehlte Nadel, sonst der aktuelle Lauf, sonst die Heimat. */
+function originItem(to){
+  if(U.sel&&Number.isFinite(U.sel.lat))return U.sel;
+  try{const wm=wmItems().find(x=>x.cur);if(wm&&Number.isFinite(wm.lat))return wm}catch(e){}
+  const home=homeBaseItem();if(home&&Number.isFinite(home.lat))return home;
+  return U.items.find(x=>x!==to&&Number.isFinite(x.lat))||null;
+}
+function startFlight(to,zoomIn){
+  if(!G||!U||U.flight||!to||stillMotion())return false;
+  const from=originItem(to);
+  if(!from||!Number.isFinite(from.lat)||!Number.isFinite(to.lat))return false;
+  if(from.lat===to.lat&&from.lon===to.lon)return false;
+  const v0=vec(from.lat,from.lon,1).normalize(),v1=vec(to.lat,to.lon,1).normalize();
+  const ang=v0.angleTo(v1);
+  if(ang<.05)return false;
+  U.flight={t:0,dur:clamp(950+ang*1150,950,2200),v0,v1,target:frameFor(to,zoomIn),to,
+    yaw0:U.yaw,pitch0:U.pitch,zoom0:U.zoom,prev:performance.now(),fwd:null};
+  U.goal=null;U.vy=U.vp=0;
+  G.plane.visible=true;G.clouds.visible=true;G.clouds.userData.mat.opacity=0;
+  if(U.flash)U.flash.style.opacity=0;
+  return true;
+}
+function endFlight(){
+  const F=U.flight;if(!F)return;
+  G.plane.visible=false;G.clouds.visible=false;G.clouds.userData.mat.opacity=0;
+  if(U.flash)U.flash.style.opacity=0;
+  U.yaw=F.target.yaw;U.pitch=F.target.pitch;U.zoom=F.target.zoom;U.goal=null;
+  U.flight=null;
+}
+function stepFlight(){
+  const F=U.flight,now=performance.now();
+  F.t=Math.min(1,F.t+Math.min(70,Math.max(0,now-F.prev))/F.dur);F.prev=now;
+  const q=new THREE.Quaternion().setFromUnitVectors(F.v0,F.v1);
+  const at=t=>F.v0.clone().applyQuaternion(new THREE.Quaternion().slerp(q,t)).normalize();
+  const dir=at(F.t),dir2=at(Math.min(1,F.t+.02));
+  const rad=t=>1.03+.30*Math.sin(Math.PI*t);
+  const pos=dir.clone().multiplyScalar(rad(F.t));
+  const pos2=dir2.clone().multiplyScalar(rad(Math.min(1,F.t+.02)));
+  const fwd=pos2.clone().sub(pos);
+  if(fwd.lengthSq()>1e-10){fwd.normalize();F.fwd=fwd.clone()}else if(F.fwd)fwd.copy(F.fwd);else fwd.copy(dir2);
+  const right=new THREE.Vector3().crossVectors(dir,fwd);
+  if(right.lengthSq()<1e-8)right.crossVectors(new THREE.Vector3(0,1,0),fwd);
+  right.normalize();
+  const up=new THREE.Vector3().crossVectors(fwd,right).normalize();
+  G.plane.position.copy(pos);
+  G.plane.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right,up,fwd));
+  G.plane.rotateZ(-.5*Math.sin(Math.PI*F.t));
+  /* Die Erde dreht erst spaet auf die Zielansicht, damit der Flug ruhig bleibt. */
+  const gk=easeIO(clamp((F.t-.55)/.45,0,1));
+  U.yaw=F.yaw0+(F.target.yaw-F.yaw0)*gk;
+  U.pitch=F.pitch0+(F.target.pitch-F.pitch0)*gk;
+  U.zoom=F.zoom0+(F.target.zoom-F.zoom0)*gk;
+  const gq=new THREE.Quaternion().setFromEuler(new THREE.Euler(U.pitch,U.yaw,0,'XYZ'));
+  const wPos=pos.clone().applyQuaternion(gq),wFwd=fwd.clone().applyQuaternion(gq),wUp=up.clone().applyQuaternion(gq);
+  const half=Math.tan(G.camera.fov*Math.PI/360)*Math.min(1,G.camera.aspect);
+  const dist=1.2/Math.sin(Math.atan(half));
+  const home=new THREE.Vector3(0,0,1.1+(dist-1.1)/U.zoom);
+  const k=easeIO(clamp((F.t-.66)/.34,0,1));
+  const chase=wPos.clone().addScaledVector(wFwd,-.36).addScaledVector(wUp,.14);
+  /* Nie in die Erde eintauchen: die Kamera bleibt ueber der Wolkendecke. */
+  const chaseLen=chase.length(),rMin=1.32;
+  if(chaseLen<rMin)chase.multiplyScalar(rMin/chaseLen);
+  G.camera.position.copy(chase.lerp(home,k));
+  G.camera.lookAt(wPos.clone().addScaledVector(wFwd,.10).lerp(new THREE.Vector3(0,0,0),k));
+  G.clouds.userData.mat.opacity=.8*Math.min(1,Math.sin(Math.PI*clamp(F.t*1.05,0,1)));
+  if(U.flash)U.flash.style.opacity=(Math.max(0,1-Math.abs(F.t-.9)/.09)*.72).toFixed(3);
+  if(F.t>=1)endFlight();
 }
 function screenPos(it){
   const w=new THREE.Vector3(0,.12,0);it.obj.localToWorld(w);
@@ -7502,17 +7622,23 @@ function loop(){
   U.raf=requestAnimationFrame(loop);
   const w=U.view.clientWidth,h=U.view.clientHeight;if(!w||!h)return;
   if(w!==U.w||h!==U.h){U.w=w;U.h=h;G.sizedFor=0;G.renderer.setSize(w,h,false);G.camera.aspect=w/h;G.camera.updateProjectionMatrix()}
-  if(U.goal){
-    const q=U.goal;U.yaw+=(q.yaw-U.yaw)*.12;U.pitch+=(q.pitch-U.pitch)*.12;U.zoom+=(q.zoom-U.zoom)*.12;
-    if(Math.abs(q.yaw-U.yaw)+Math.abs(q.pitch-U.pitch)+Math.abs(q.zoom-U.zoom)<.003)U.goal=null;
-  }else if(!G.canvas.classList.contains('drag')){
-    U.yaw+=U.vy;U.pitch=clamp(U.pitch+U.vp,-1.3,1.3);U.vy*=.93;U.vp*=.93;
-    if(!U.touched&&!U.sel)U.yaw+=.0016;
+  if(U.flight){
+    stepFlight();
+  }else{
+    if(U.goal){
+      const q=U.goal;U.yaw+=(q.yaw-U.yaw)*.12;U.pitch+=(q.pitch-U.pitch)*.12;U.zoom+=(q.zoom-U.zoom)*.12;
+      if(Math.abs(q.yaw-U.yaw)+Math.abs(q.pitch-U.pitch)+Math.abs(q.zoom-U.zoom)<.003)U.goal=null;
+    }else if(!G.canvas.classList.contains('drag')){
+      U.yaw+=U.vy;U.pitch=clamp(U.pitch+U.vp,-1.3,1.3);U.vy*=.93;U.vp*=.93;
+      if(!U.touched&&!U.sel)U.yaw+=.0016;
+    }
   }
-  /* Abstand so wählen, dass Erde samt Nadeln auch im Hochformat ganz ins Bild passt. */
-  const half=Math.tan(G.camera.fov*Math.PI/360)*Math.min(1,G.camera.aspect);
-  const dist=1.2/Math.sin(Math.atan(half));
-  G.camera.position.set(0,0,1.1+(dist-1.1)/U.zoom);G.camera.lookAt(0,0,0);
+  if(!U.flight){
+    /* Abstand so wählen, dass Erde samt Nadeln auch im Hochformat ganz ins Bild passt. */
+    const half=Math.tan(G.camera.fov*Math.PI/360)*Math.min(1,G.camera.aspect);
+    const dist=1.2/Math.sin(Math.atan(half));
+    G.camera.position.set(0,0,1.1+(dist-1.1)/U.zoom);G.camera.lookAt(0,0,0);
+  }
   G.globe.rotation.set(U.pitch,U.yaw,0,'XYZ');
   const now=performance.now(),base=1/Math.pow(U.zoom,.65)*(U.items.length>16?.9:1.15);
   for(const it of U.items){
@@ -7655,7 +7781,11 @@ function renderPanel(){
   p.scrollTop=0;
 }
 function select(it,zoomIn){
-  U.sel=it;focusOn(it,zoomIn);renderPanel();
+  if(U.flight)endFlight();
+  const flew=startFlight(it,zoomIn);
+  U.sel=it;
+  if(!flew)focusOn(it,zoomIn);
+  renderPanel();
   U.chips.querySelectorAll('.wg-chip').forEach(c=>{
     const on=c.dataset.k===it.key;c.classList.toggle('on',on);
     if(on)U.chips.scrollTo({left:c.offsetLeft-U.chips.offsetLeft-(U.chips.clientWidth-c.offsetWidth)/2,behavior:'smooth'});
@@ -7701,6 +7831,7 @@ window.openWMGlobe=function(opts){
   const here=mode==='home'?(hb||[0,0,0,30,10]):opts.intro&&hb?hb:LOCS[wmLocations()[Math.min(wmStage,wmData.length-1)]];
   U={mode,root,view:q('.wg-view'),panel:q('.wg-panel'),chips:q('.wg-chips'),legend:q('.wg-legend'),tip:q('.wg-tip'),
     yaw:-here[4]*Math.PI/180,pitch:clamp(here[3]*Math.PI/180,-1,1)*.7,zoom:1,vy:0,vp:0,items:[],sel:null,hover:null,goal:null,touched:false,w:0,h:0,raf:0};
+  const flash=document.createElement('div');flash.className='wg-flash';U.view.appendChild(flash);U.flash=flash;
   q('.wg-close').onclick=mode==='home'?()=>{window.closeWMGlobe();homeNext=null;window.pickCareerTeam()}:window.closeWMGlobe;
   root.querySelectorAll('.wg-tab').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
   root.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{U.goal=null;U.zoom=clamp(U.zoom*Number(b.dataset.z),.75,2.6)});
@@ -18716,6 +18847,7 @@ else bootRallyStage();
 .wg-view{position:relative;flex:1;min-height:0;overflow:hidden}
 .wg-view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 .wg-view canvas.drag{cursor:grabbing}
+.wg-flash{position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 46%,#fff 0%,#f4f9ff 42%,#d9e9f7 100%)}
 .wg-view canvas.hot{cursor:pointer}
 .wg-tip{position:absolute;display:none;pointer-events:none;transform:translate(-50%,-135%);white-space:nowrap;font-size:12px;background:rgba(8,12,10,.9);border:1px solid rgba(244,239,225,.3);border-radius:6px;padding:4px 8px}
 .wg-legend{position:absolute;left:12px;top:10px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;pointer-events:none;color:rgba(244,239,225,.82)}
