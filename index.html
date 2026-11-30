@@ -724,7 +724,7 @@ try{
 }catch(e){}
 const DIFFICULTIES=[
   {id:'rookie',n:'Rookie',ic:'🌱',scale:.84,desc:'Gegner fahren rund 16 % langsamer. Für die ersten Rennen gedacht.'},
-  {id:'adaptive',n:'Adaptiv',ic:'🤝',scale:null,desc:'Die Gegner passen sich deinem Tempo an (Standard).'},
+  {id:'adaptive',n:'Liga',ic:'🤝',scale:null,desc:'Gegner sind je Liga fest eingestuft (Standard) - dein Auto entscheidet, wie weit du vorne mitfährst.'},
   {id:'pro',n:'Profi',ic:'🏎️',scale:1.0,desc:'Festes, faires Gegnertempo – kein verstecktes Nachjustieren.'},
   {id:'legend',n:'Legende',ic:'🔥',scale:1.16,desc:'Gegner fahren rund 16 % schneller. Nur für Könner.'}
 ];
@@ -742,7 +742,7 @@ function persistAssistSettings(){
 window.setDifficulty=function(id){
   gameDifficulty=DIFFICULTIES.some(d=>d.id===id)?id:'adaptive';
   try{localStorage.setItem('rallyDifficulty',gameDifficulty)}catch(e){}
-  if(gameDifficulty!=='adaptive'){const s=diffScaleValue();if(s)aiScale=s}
+  applyTierAiScale();
   if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
 };
 window.setAssist=function(kind,on){
@@ -1951,7 +1951,7 @@ function applySavePayload(d){
   if(typeof d.researchPoints === 'number') researchPoints = d.researchPoints;
   if(typeof d.telemetryPoints === 'number') telemetryPoints = d.telemetryPoints;
   if(d.resTestDone && typeof d.resTestDone === 'object') resTestDone = d.resTestDone;
-  if(typeof d.aiScale === 'number') aiScale = (d.aiScale>=0.95 ? 2 : d.aiScale);
+
   bestTimes = (d.bestTimes && typeof d.bestTimes === 'object') ? d.bestTimes : {};
   schoolMedals = (d.schoolMedals && typeof d.schoolMedals === 'object') ? d.schoolMedals : {};
   setupPresets = (d.setupPresets && typeof d.setupPresets === 'object') ? d.setupPresets : {};
@@ -2200,7 +2200,7 @@ async function loadGame(){
 window.openSaveSlots=async function(){
   const noCareer=awaitingFirstCareer&&!activeSaveSlot;
   let html=noCareer
-    ?'<h1>🏁 Willkommen bei Rallye Stage!</h1><p>Du hast noch keinen Spielstand. Wähle unten bei <b>Slot 1</b> die <b>➕ Neue Karriere</b> – das ist der normale Einstieg. Mit <b>📥 Import</b> lädst du stattdessen einen bestehenden Spielstand.</p>'+'<button class="btn guide" onclick="openBeginnerGuide(openSaveSlots)">🎓 Erst das Tutorial ansehen (Steuerung, Garage & WM)</button>'+'<div class="mm-sec"><span>Spielstand wählen</span></div>'
+    ?'<h1>🏁 Willkommen bei Rallye Stage!</h1><p>Du hast noch keinen Spielstand. Wähle unten bei <b>Slot 1</b> die <b>➕ Neue Karriere</b> – das ist der normale Einstieg. Mit <b>📥 Import</b> lädst du stattdessen einen bestehenden Spielstand.</p>'+'<button class="btn guide" onclick="openBeginnerGuide(openSaveSlots)">🎓 Erst das Tutorial ansehen (Steuerung, Garage & Meisterschaft)</button>'+'<div class="mm-sec"><span>Spielstand wählen</span></div>'
     :'<h1>💾 Spielstände</h1><p>Jede Karriere wird separat in einem der fünf Slots gespeichert. Laden überschreibt deinen aktuellen Fortschritt im aktiven Spiel, nicht die Slots. Mit 📤 Export / 📥 Import kannst du Spielstände sichern oder auf ein anderes Gerät übertragen.</p>';
   const db=await openBrowserDB();
   let records=[];
@@ -2263,21 +2263,21 @@ window.loadFromSlot=async function(slot){
 };
 let newCareerTutorialStep=0, tutorialBackFn=null, tutorialWM=false;
 const NEW_CAREER_TUTORIAL=[
-  {icon:'🏁',title:'Willkommen bei Rallye Stage!',body:'Du startest eine neue Karriere. Dieses Tutorial führt dich einmal komplett durch das Spiel: Steuerung, Anzeigen, Garage mit Kaufempfehlungen, das <b>Training</b> zum Üben und deine erste <b>Weltmeisterschaft (WM)</b>. Am Ende startest du direkt deinen ersten WM-Lauf – jederzeit kannst du auch überspringen.'},
+  {icon:'🏁',title:'Willkommen bei Rallye Stage!',body:'Du startest eine neue Karriere. Dieses Tutorial führt dich einmal komplett durch das Spiel: Steuerung, Anzeigen, Garage mit Kaufempfehlungen, das <b>Training</b> zum Üben und deine erste <b>Meisterschaft</b>. Am Ende startest du direkt deinen ersten Meisterschaftslauf – jederzeit kannst du auch überspringen.'},
   {icon:'🎮',title:'So steuerst du dein Rallyeauto',body:'<b>W / ↑</b> Gas geben &nbsp;·&nbsp; <b>S / ↓</b> Bremsen (hält an) &nbsp;·&nbsp; <b>B</b> oder der Rückwärts-Button = Rückwärtsgang<br><b>A / D</b> oder <b>← / →</b> lenken<br><b>Leertaste</b> Handbremse – in engen Kehren kurz antippen, dann zieht das Heck herum<br><b>E / Shift</b> Overboost, sofern freigeschaltet<br><b>C</b> Kamera durchschalten · <b>M</b> Ansage an/aus · <b>R</b> Neustart<br><small>Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.</small>'},
   {icon:'📟',title:'Die Anzeigen im Rennen',body:'<b>„◀ Kehre 200 m“</b> = Kurve in 200 m, der Pfeil zeigt die Richtung.<br><b>🛠️ Zustand</b> = wie heil dein Auto ist. Unter etwa 35 % verliert es Leistung – dann lieber Tempo raus.<br><b>⛽ Tank</b> = Sprit. Leer bedeutet Notlauf, vor langen Etappen mehr tanken.<br><b>🏁 Balken oben</b> = wie viel Etappe noch vor dir liegt.'},
   {icon:'🔧',title:'Garage: Reifen, Motor, Chassis & Aero',body:'In der <b>Garage</b> kaufst und verbesserst du deine Bauteile. Zum Start sind die <b>Reifen</b> freigeschaltet; mit jedem abgeschlossenen Rennwochenende kommt eine Kategorie dazu (Motor → Chassis → Aero). Über der Liste findest du direkt die <b>Forschung</b> und einen Knopf, der die beste Ausrüstung aus deinem Besitz für Strecke und Wetter wählt. Der Tankregler entscheidet, wie weit du kommst: lange Etappen brauchen mehr Liter.'},
   {icon:'🔬',title:'Forschung & Entwicklung',body:'Mit Forschungspunkten (FP) schaltest du Upgrades und neue Teile frei, etwa die zweite Fertigungsstufe für höhere Teile-Level. Testläufe und Rennen bringen Telemetriepunkte (TP). Schau regelmäßig in die Forschung – dort liegt dein langfristiger Tempogewinn.'},
-  {icon:'🎓',title:'Training: erst üben, dann WM',school:true,body:'Im <b>Training</b> übst du die wichtigsten Mechaniken in sechs kurzen Übungen gegen die Uhr: Bremspunkt, Handbremse in der Kehre, Sprit einteilen, sauber bleiben, Zustand halten und ohne Radverlust fahren. Während der Fahrt siehst du live, welche Medaille (🥇 Gold, 🥈 Silber, 🥉 Bronze) du gerade verdienst – sie richtet sich nach deiner Fahrweise, nicht nach dem Platz.<br><small>Jede Übung ist ein echtes Rennen auf der passenden Strecke. Öffnen kannst du das Training jederzeit im Menü unter „🎓 Training“ – die Medaillen bleiben gespeichert.</small>'},
-  {icon:'🏆',title:'Weltmeisterschaft: so läuft ein Wochenende',body:'Jeder WM-Lauf ist ein Wochenende:<br><b>Freitag & Samstag</b> = Testläufe. Sie bringen Telemetrie, du darfst sie mit „überspringen“ auslassen.<br><b>Sonntag</b> = das Rennen. Nur hier gibt es WM-Punkte, Preisgeld und Trophäen.<br>Im WM-Menü wählst du vorher die Anzahl der Läufe (3, 5 oder 8). Jeder Lauf hat eigene Karte, Wetter und Streckenlänge – prüfe vorher kurz die Setup-Analyse in der Garage.'},
-  {icon:'💶',title:'Budget, Sponsoren & Spielstände',body:'Dein Budget bezahlt Teile und Upgrades, gute Ergebnisse bringen Preisgeld und Ruf. Sponsoren-Angebote landen im <b>Postfach</b>. Über <b>Spielstände</b> verwaltest du bis zu fünf Karrieren; gespeichert wird automatisch im Browser.<br><br><b>Bereit?</b> Der nächste Klick startet deine erste WM.'}
+  {icon:'🎓',title:'Training: erst üben, dann Meisterschaft',school:true,body:'Im <b>Training</b> übst du die wichtigsten Mechaniken in sechs kurzen Übungen gegen die Uhr: Bremspunkt, Handbremse in der Kehre, Sprit einteilen, sauber bleiben, Zustand halten und ohne Radverlust fahren. Während der Fahrt siehst du live, welche Medaille (🥇 Gold, 🥈 Silber, 🥉 Bronze) du gerade verdienst – sie richtet sich nach deiner Fahrweise, nicht nach dem Platz.<br><small>Jede Übung ist ein echtes Rennen auf der passenden Strecke. Öffnen kannst du das Training jederzeit im Menü unter „🎓 Training“ – die Medaillen bleiben gespeichert.</small>'},
+  {icon:'🏆',title:'Meisterschaft: so läuft ein Wochenende',body:'Jeder Meisterschaftslauf ist ein Wochenende:<br><b>Freitag & Samstag</b> = Testläufe. Sie bringen Telemetrie, du darfst sie mit „überspringen“ auslassen.<br><b>Sonntag</b> = das Rennen. Nur hier gibt es Meisterschaftspunkte, Preisgeld und Trophäen.<br>Im Meisterschaftsmenü wählst du vorher die Anzahl der Läufe (3, 5 oder 8). Jeder Lauf hat eigene Karte, Wetter und Streckenlänge – prüfe vorher kurz die Setup-Analyse in der Garage.'},
+  {icon:'💶',title:'Budget, Sponsoren & Spielstände',body:'Dein Budget bezahlt Teile und Upgrades, gute Ergebnisse bringen Preisgeld und Ruf. Sponsoren-Angebote landen im <b>Postfach</b>. Über <b>Spielstände</b> verwaltest du bis zu fünf Karrieren; gespeichert wird automatisch im Browser.<br><br><b>Bereit?</b> Der nächste Klick startet deine erste Meisterschaft.'}
 ];
 window.showNewCareerTutorial=function(step){
   newCareerTutorialStep=Math.max(0,Math.min(NEW_CAREER_TUTORIAL.length-1,Number(step)||0));
   const t=NEW_CAREER_TUTORIAL[newCareerTutorialStep],last=newCareerTutorialStep===NEW_CAREER_TUTORIAL.length-1;
   const dots=NEW_CAREER_TUTORIAL.map((_,i)=>'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 3px;background:'+(i===newCareerTutorialStep?'var(--accent)':'rgba(255,255,255,.25)')+'"></span>').join('');
   const nextBtn=last
-    ? '<button class="btn" onclick="finishNewCareerTutorial(true)">🏆 Erste WM starten</button><button class="btn sec" onclick="finishNewCareerTutorial(false,true)">🏁 Einzelrennen (Übungsfahrt)</button>'
+    ? '<button class="btn" onclick="finishNewCareerTutorial(true)">🏆 Erste Meisterschaft starten</button><button class="btn sec" onclick="finishNewCareerTutorial(false,true)">🏁 Einzelrennen (Übungsfahrt)</button>'
     : '<button class="btn" onclick="showNewCareerTutorial('+(newCareerTutorialStep+1)+')">Weiter →</button>';
   const schoolBtn=t.school?'<button class="btn sec" style="margin-top:10px" onclick="window.openSchoolTutorial()">🎓 Training öffnen</button>':'';
   showCard('<div style="font-size:34px;margin:4px">'+t.icon+'</div><h1>Tutorial · '+(newCareerTutorialStep+1)+'/'+NEW_CAREER_TUTORIAL.length+'</h1><div style="margin:8px 0 14px">'+dots+'</div><h2 style="color:var(--accent)">'+t.title+'</h2><p style="text-align:left;line-height:1.65">'+t.body+'</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px">'+(newCareerTutorialStep?'<button class="btn sec" onclick="showNewCareerTutorial('+(newCareerTutorialStep-1)+')">← Zurück</button>':'')+nextBtn+'</div>'+(newCareerTutorialStep===0&&tutorialBackFn?'<button class="btn sec" style="margin-top:10px" onclick="window.tutorialBack()">← Zurück</button>':'')+(last?'':'<button class="btn sec" style="margin-top:10px" onclick="finishNewCareerTutorial()">Tutorial überspringen</button>')+schoolBtn);
@@ -2618,7 +2618,7 @@ RESEARCH.push(
  {br:2,t:3,x:100,y:500,id:'pit_crew',ic:'👷',n:'Boxencrew Pro',cost:16,tp:2,req:'fastpit',pen:'d',desc:'Endurance-Stopp 0,6 s schneller und +6 % Zustand zusätzlich pro Stopp.'},
  {br:2,t:5,x:95,y:738,id:'lightweight2',ic:'🔧',n:'Nano-Werkstatt',cost:46,tp:7,req:'aero2|drs',sp:1,desc:'Selbstheilende Karosserie: Nach 5 s ohne Aufprall repariert sich das Auto bis 90 % Zustand. Nach rund 9 s ruhiger Fahrt wird außerdem ein abgerissenes Rad per Ersatzrad-Katapult wieder montiert.'},
  {br:3,t:2,x:675,y:738,id:'fp_archive',ic:'🗄️',n:'Datenarchiv',cost:10,tp:1,req:'logger',desc:'Der Forschungstag bringt +2 zusätzliche FP.'},
- {br:3,t:3,x:1140,y:500,id:'sim_rig',ic:'🖥️',n:'Fahrsimulator',cost:20,tp:3,req:'jumpsens|pr_analytics',np:1,sp:1,desc:'Am Forschungstag kannst du statt der Testfahrt den Simulator starten. Du bekommst FP und TP, ohne zu fahren (4 TP und 11 FP plus Team- und Archiv-Boni), und Prototypen reifen aus. Zusätzlich +1 TP pro WM-Testlauf (Fr/Sa).'},
+ {br:3,t:3,x:1140,y:500,id:'sim_rig',ic:'🖥️',n:'Fahrsimulator',cost:20,tp:3,req:'jumpsens|pr_analytics',np:1,sp:1,desc:'Am Forschungstag kannst du statt der Testfahrt den Simulator starten. Du bekommst FP und TP, ohne zu fahren (4 TP und 11 FP plus Team- und Archiv-Boni), und Prototypen reifen aus. Zusätzlich +1 TP pro Testlauf (Fr/Sa).'},
  {br:3,t:5,x:1145,y:738,id:'prize_nego',ic:'🎙️',n:'Race Engineer',cost:46,tp:7,req:'grip_hud|codriver',sp:1,desc:'Dein Renningenieur funkt live mit. Corner Cutting: Statt sofort 3 s Strafe bekommst du 3 s Zeit, zurück auf die Linie zu gehen. Gelingt das, entfällt die Strafe. Push-Call: Einmal pro Lauf 5 s lang +20 % Beschleunigung und +10 % Grip. Er kommt automatisch bei 75 % der Strecke oder sofort mit Taste Q. Dazu +10 % Preisgeld und +8 % Sponsorzahlungen.'}
 );
 /* Langsamerer Forschungsfortschritt: Knoten kosten ca. doppelt so viele FP und 1,5× TP */
@@ -3078,7 +3078,7 @@ window.swapResearch=function(id){
   if(!devMode)researchPoints-=10;researched[id]=researched[r.ex];researched[r.ex]=0;applyProTireResearch();resSel=id;saveGame();
   say('🔁 Umgepolt: '+resById(r.ex).n+' → '+r.n);window.openResearch();
 };
-/* Prototypen reifen nach Rennen / WM-Testlauf (Fr/Sa: +1 TP) zur Serienreife */
+/* Prototypen reifen nach Rennen / Testlauf (Fr/Sa: +1 TP) zur Serienreife */
 function resOnFinish(){
   const msg=[], k=wmStage+'-'+(typeof wmDay==='number'?wmDay:'x');
   if(wmActive&&!wmIsFreeWeekend&&typeof wmDay==='number'&&wmDay<2&&!resTestDone[k]){resTestDone[k]=1;const tpGain=1+Math.round(resV('sim_rig'));telemetryPoints+=tpGain;msg.push('📡 Testlauf: +'+tpGain+' TP')}
@@ -3487,9 +3487,9 @@ function mergeTeamPackage(team){
 }
 
 const WM_DAYS=[
-  {id:0, day:'Freitag', name:'1. Testlauf', ic:'🔧', isRace:false, desc:'Streckenbesichtigung & Shakedown (ohne WM-Risiko)'},
+  {id:0, day:'Freitag', name:'1. Testlauf', ic:'🔧', isRace:false, desc:'Streckenbesichtigung & Shakedown (ohne Risiko)'},
   {id:1, day:'Samstag', name:'2. Testlauf', ic:'⏱️', isRace:false, desc:'Qualifying-Training & letzte Abstimmung für das Rennen'},
-  {id:2, day:'Sonntag', name:'Hauptrennen', ic:'🏁', isRace:true, desc:'Das echte Wertungsrennen um WM-Punkte & Sponsorenprämien!'}
+  {id:2, day:'Sonntag', name:'Hauptrennen', ic:'🏁', isRace:true, desc:'Das echte Wertungsrennen um Meisterschaftspunkte & Sponsorenprämien!'}
 ];
 
 let wmActive=false, wmLen=5, wmStage=0, wmDay=0, wmTrackStage=-1, wmData=[];
@@ -3521,7 +3521,18 @@ const AI_DRIVERS=[
 ];
 let wmStandings=[];
 let wmTrophies=[];
-let aiScale=2; // 2 = noch nicht kalibriert (wird beim ersten Lauf auf das Tempo des Spielers gesetzt)
+let aiScale=2; // wird vor jedem Lauf aus Liga + Schwierigkeit neu gesetzt
+/* Feldstärke der KI: hier und nur hier steht, wie schnell die Gegner fahren.
+   AI_BASE_RELAX dämpft das ganze Feld, AI_TIER_SCALE staffelt es nach Liga (0 Landes-,
+   1 Kontinental-, 2 Weltmeisterschaft), diffScaleValue() nach der Schwierigkeitsstufe.
+   aiPace()/aiFieldPace() versorgen sowohl die Rennzeit als auch die erwartete Platzierung,
+   damit das Feld nicht auf das Spielertempo nachzieht, aber beide Rechnungen gleich bleiben. */
+const AI_BASE_RELAX=0.90; // KI fährt insgesamt etwas langsamer als das Referenztempo
+const AI_TIER_SCALE=[0.90,1.05,1.15];
+function tierAiScale(){return AI_TIER_SCALE[Math.max(0,Math.min(2,champTier()))]||1}
+function aiPace(){const d=diffScaleValue();return (typeof d==='number'?d:1)*AI_BASE_RELAX*tierAiScale()}
+function aiFieldPace(){const f=aiPace();return f*Math.pow(f/0.7,-0.12)} // Tempo-Faktor des Feldes (wie in aiTime)
+function applyTierAiScale(){aiScale=aiPace()}
 const AI_K=.9,AI_PREF=80,AI_OFF=1; // AI_K: Gewicht der Autoleistung (höher = Auto entscheidet stärker über die Platzierung)
 const AI_AVG_SKILL=AI_DRIVERS.reduce((a,d)=>a+d.skill,0)/AI_DRIVERS.length;
 // Jeder Fahrer besitzt einen Fahrstil: manche sind stark in den Bergen, andere bei Regen,
@@ -3555,7 +3566,6 @@ function aiStagePaceMod(ai){
   const rec=rivalryRecord(ai.name);factor*=1-Math.max(-1,Math.min(1,rec.form))*.009;
   return Math.max(.955,Math.min(1.045,factor));
 }
-function aiSkillNow(){return aiScale>=1.55?0.7:aiScale}
 function conditionAdjustedStats(st,bObj=BI,wId=weather,tType=trackType){
   const wObj=WEATHERS[wId]||WEATHERS[0];
   const weatherGrip=Math.min(1.05,(wObj.gr||1)*(st.tireMatch&&st.tireMatch.weatherComp||1));
@@ -3620,16 +3630,12 @@ function teamRating(i){
 }
 function fieldRatings(){let mn=999,mx=1;for(let i=0;i<TEAMS.length;i++){const v=teamRating(i).total;mn=Math.min(mn,v);mx=Math.max(mx,v)}return{min:mn,max:mx}}
 function aiTime(ai){
-  const teamPace=(TEAMS[ai.team]&&TEAMS[ai.team].pace)||1;
-  // Etwas entspanntere KI: Teamleistung zählt, aber weniger stark; ein gutes Rennen
-  // mit schwachem Team soll trotzdem einen Platz im hinteren Mittelfeld ermöglichen.
-  const effectiveTeamPace=Math.pow(teamPace,1.45);
-  const relaxedAI=0.90; // KI fährt insgesamt etwas langsamer
-  return Math.max(15,(trackLen/(390*aiSkillNow()*Math.pow(aiSkillNow()/0.7,-0.12)*(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai)/AI_PREF,AI_K)*AI_OFF))*aiStagePaceMod(ai)*(0.97+Math.random()*0.06)*(wmActive?[1.05,1.025,1][champTier()]:1));
+  // Tempo kommt ausschließlich aus aiFieldPace() (Liga + Schwierigkeit + Grunddämpfung).
+  return Math.max(15,(trackLen/(390*aiFieldPace()*(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai)/AI_PREF,AI_K)*AI_OFF))*aiStagePaceMod(ai)*(0.97+Math.random()*0.06));
 }
 /* Endurance Races = Einheitsklasse (Balance of Performance): Alle Autos liegen ungefähr auf dem Level deines
    Fahrzeugs (±5 %). Dadurch sind bei guter Fahrleistung vordere Plätze und Top 3 realistisch erreichbar,
-   unabhängig davon, welches Team die Gegner im normalen WM-Lauf stellen. */
+   unabhängig davon, welches Team die Gegner im normalen Meisterschaftslauf stellen. */
 function isEnduranceField(){return !!(wmActive&&wmIsFreeWeekend&&altEventActive)}
 function enduranceCarRating(ai){
   const i=Math.max(0,AI_DRIVERS.indexOf(ai));
@@ -3643,10 +3649,13 @@ function aiCarRating(ai,endurance){
    Erwartete Position = Platz, den dein Auto gegen das Feld bei durchschnittlicher Fahrerleistung belegen würde
    (Autostärke inkl. Fahrer-Skill, gleiche Formel wie die Rennzeit der KI). */
 function expectedPosition(endurance){
+  // Das Feld fährt nur mit aiFieldPace(); seine Stärke zählt deshalb nur anteilig.
+  // Sonst stünde die Erwartung trotz gedämpfter KI im hinteren Feld.
+  const fieldPace=aiFieldPace();
   const me=Math.pow(playerRating().total/AI_PREF,AI_K);
   let better=0;
   AI_DRIVERS.forEach(ai=>{
-    const str=(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai,endurance)/AI_PREF,AI_K);
+    const str=(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai,endurance)/AI_PREF,AI_K)*fieldPace;
     if(str>me)better++;
   });
   return better+1;
@@ -3665,13 +3674,10 @@ function repLine(actual,expected){
   return 'Erwartet: Platz '+expected+' → Erreicht: Platz '+actual+' ('+(d>0?'+'+d+' über Erwartung':d<0?d+' unter Erwartung':'wie erwartet')+')';
 }
 function adaptAI(total){
-  if(!(total>0)||!(trackLen>0))return;
-  if(gameDifficulty!=='adaptive'){const fixed=diffScaleValue();if(fixed)aiScale=fixed;return}
-  const ratio=trackLen/(390*total);
-  const avg=AI_DRIVERS.reduce((a,d)=>a+d.skill*Math.pow((TEAMS[d.team]&&TEAMS[d.team].pace)||1,1.45)*0.90,0)/AI_DRIVERS.length;
-  const target=Math.max(0.2,Math.min(1.5,ratio/Math.pow(playerRating().total/AI_PREF,AI_K)));
-  // Die KI passt sich langsamer und mit niedrigerem Maximum an das Fahrtempo an.
-  aiScale=aiScale>=1.55?target:aiScale+(target-aiScale)*0.6;
+  /* Vorher wurde die KI hier auf das gefahrene Tempo kalibriert - dadurch blieb der Fahrer
+     fuer immer im Mittelfeld, egal wie stark das Auto war. Jetzt steht die Feldstaerke fest
+     (Liga + Schwierigkeit), damit Upgrades echte Fortschritte bringen. */
+  applyTierAiScale();
 }
 function aiLine(){
   const fr=fieldRatings();
@@ -3712,13 +3718,13 @@ function championshipDramaHtml(before){
   if(!player||!leader)return '';
   const gap=leader.pts-player.pts,delta=oldPos?oldPos-newPos:0;
   let title='Der Titelkampf nimmt Fahrt auf',story='Noch ist die Meisterschaft offen. Jeder Punkt kann am Saisonende entscheidend sein.';
-  if(newPos===1){title='👑 Du übernimmst die WM-Führung!';story='Du stehst jetzt an der Spitze der Gesamtwertung. Die Verfolger müssen antworten.';}
+  if(newPos===1){title='👑 Du übernimmst die Meisterschaftsführung!';story='Du stehst jetzt an der Spitze der Gesamtwertung. Die Verfolger müssen antworten.';}
   else if(gap<=5){title='🔥 Titelkampf auf Messers Schneide';story='Nur '+gap+' Punkte trennen dich von der Spitze. Ein einziger starker Lauf kann die Führung drehen.';}
   else if(delta>0){title='📈 Aufholjagd!';story='Du verbesserst dich um '+delta+' Position'+(delta===1?'':'en')+' in der Meisterschaft.';}
   else if(delta<0){title='⚠️ Die Konkurrenz zieht vorbei';story='Du verlierst '+(-delta)+' Position'+(delta===1?'':'en')+'. Im nächsten Lauf ist eine Antwort gefragt.';}
   const next=now[Math.max(0,newPos-2)];
   if(newPos>1&&next)story+=' Vor dir liegt '+next.name+' mit '+Math.max(0,next.pts-player.pts)+' Punkten Vorsprung.';
-  return '<div class="up" style="display:block;border-left:4px solid #e8c96f;text-align:left"><b>'+title+'</b><br><small>'+story+'</small><br><small>WM-Platz '+newPos+' · Rückstand zur Spitze: '+gap+' Punkte · '+Math.max(0,wmLen-wmStage-1)+' Hauptrennen verbleibend</small></div>';
+  return '<div class="up" style="display:block;border-left:4px solid #e8c96f;text-align:left"><b>'+title+'</b><br><small>'+story+'</small><br><small>Meisterschaftsplatz '+newPos+' · Rückstand zur Spitze: '+gap+' Punkte · '+Math.max(0,wmLen-wmStage-1)+' Hauptrennen verbleibend</small></div>';
 }
 function rivalryStandingsHtml(){
   const rows=AI_DRIVERS.map(ai=>({ai,r:rivalryRecord(ai.name)})).filter(x=>x.r.duels>0).sort((a,b)=>b.r.duels-a.r.duels||b.r.rivalWins-a.r.rivalWins).slice(0,6);
@@ -4922,7 +4928,7 @@ function getQuestLiveStatus(){
     }
   }
 
-  // Einzelrennen & WM-Etappen Quests
+  // Einzelrennen & Meisterschaftsetappen Quests
   const wheelsOk = car.wheels.filter(Boolean).length;
   if(q.id === 'clean') return pen === 0 ? {state:'done', badge:'✅ AUF KURS (0s)', detail:'Keine Strafen bisher', pct:100} : {state:'fail', badge:'❌ +' + pen + 's STRAFE', detail:'Ziel war 0s Strafe', pct:0};
   if(q.id === 'healthy') return car.hp >= 85 ? {state:'done', badge:'✅ ZUSTAND ' + car.hp + '%', detail:'Mindestens 85% halten', pct:100} : {state:'fail', badge:'❌ ZUSTAND ' + car.hp + '% (<85%)', detail:'Unter 85% gefallen', pct:0};
@@ -5227,7 +5233,7 @@ function guidedTourText(pair){return LANG==='de'?pair[0]:pair[1]}
 function guidedTourCss(){
   if(document.getElementById('guidedTourCss'))return;
   const st=document.createElement('style');st.id='guidedTourCss';
-  st.textContent=`#guidedTourShield{position:fixed;inset:0;z-index:19990;background:transparent;pointer-events:auto}
+  st.textContent=`#guidedTourShield{position:fixed;inset:0;z-index:19990;background:transparent;pointer-events:none}
 #guidedTourRing{position:fixed;z-index:19991;border:3px solid #ffc34d;border-radius:13px;box-shadow:0 0 0 9999px rgba(3,8,5,.76),0 0 24px 5px rgba(255,190,57,.7),inset 0 0 15px rgba(255,190,57,.16);pointer-events:none;animation:guidedPulse 1.25s ease-in-out infinite;box-sizing:border-box}
 #guidedTourPanel{position:fixed;z-index:19992;width:min(410px,calc(100vw - 28px));box-sizing:border-box;padding:14px 15px 12px;border:1px solid rgba(255,205,105,.65);border-radius:16px;background:linear-gradient(155deg,rgba(24,37,28,.98),rgba(8,15,11,.99));color:#f4f1e6;box-shadow:0 16px 48px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.12);font:600 13px/1.45 'Chakra Petch',system-ui,sans-serif;pointer-events:auto}
 #guidedTourPanel .gt-kicker{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#ffca58;font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;margin-bottom:5px}
@@ -5329,7 +5335,15 @@ function guidedTourPosition(){
 }
 function guidedTourRender(){
   if(!guidedTourActive||!guidedTourPanel)return;
-  const steps=guidedTourActive.steps,step=steps[guidedTourIndex],last=guidedTourIndex===steps.length-1;
+  const steps=guidedTourActive.steps;
+  /* Fehlt das Ziel eines Schritts (Karte neu aufgebaut, Bereich gerade nicht sichtbar),
+     springt die Tour auf den nächsten Schritt mit sichtbarem Ziel statt ins Leere zu zeigen. */
+  if(!guidedTourTargetRect(steps[guidedTourIndex])){
+    for(let i=guidedTourIndex+1;i<steps.length;i++){
+      if(guidedTourTargetRect(steps[i])){guidedTourIndex=i;break}
+    }
+  }
+  const step=steps[guidedTourIndex],last=guidedTourIndex===steps.length-1;
   // Bei jedem Schritt das jeweilige Ziel in den sichtbaren Bereich holen (auch auf Mobilgeräten).
   const reveal=guidedTourTargetRect(step);
   if(reveal){const r=reveal.r;if(r.top<12||r.bottom>innerHeight-12)reveal.el.scrollIntoView({block:'center',inline:'nearest'});}
@@ -5575,7 +5589,7 @@ window.tutSetDiff=function(id){
   if(!DIFFICULTIES.some(d=>d.id===id))return;
   gameDifficulty=id;
   try{localStorage.setItem('rallyDifficulty',id)}catch(e){}
-  if(id!=='adaptive'){const sc=diffScaleValue();if(sc)aiScale=sc}
+  applyTierAiScale();
   saveGame();
   document.querySelectorAll('.tut-diff .chip').forEach(b=>b.classList.toggle('on',b.dataset.diff===id));
   const dd=document.querySelector('.tut-diffd');if(dd)dd.textContent=difficultyInfo().desc;
@@ -5591,8 +5605,8 @@ function tutBanner(ok){
   const card=$('card');if(!card||card.querySelector('.tut-ban'))return;
   const b=document.createElement('div');b.className='up tut-ban';
   b.style.cssText='display:block;border-left:4px solid '+(ok?'#7ee9a2':'#e8d7a4')+';background:linear-gradient(110deg,'+(ok?'rgba(95,214,138,.16)':'rgba(232,215,164,.12)')+',rgba(255,255,255,.03))!important;text-align:center';
-      b.innerHTML=(ok?'<b style="color:#7ee9a2;font-size:17px">🎓 '+tutL('Tutorial geschafft!','Tutorial complete!')+'</b><br><small>'+tutL('Weiter geht es ins Hauptmenü – deine erste WM startest du dort unter „Karriere“.','Next stop: the main menu – start your first championship there under “Career”.')+'</small>'
-                :'<b style="color:#e8d7a4;font-size:15px">🏁 '+tutL('Erste Fahrt beendet','First run finished')+'</b><br><small>'+tutL('Im Hauptmenü kannst du das Tutorial wiederholen oder deine erste WM starten.','In the main menu you can repeat the tutorial or start your first championship.')+'</small>')+
+      b.innerHTML=(ok?'<b style="color:#7ee9a2;font-size:17px">🎓 '+tutL('Tutorial geschafft!','Tutorial complete!')+'</b><br><small>'+tutL('Weiter geht es ins Hauptmenü – deine erste Meisterschaft startest du dort unter „Karriere“.','Next stop: the main menu – start your first championship there under “Career”.')+'</small>'
+                :'<b style="color:#e8d7a4;font-size:15px">🏁 '+tutL('Erste Fahrt beendet','First run finished')+'</b><br><small>'+tutL('Im Hauptmenü kannst du das Tutorial wiederholen oder deine erste Meisterschaft starten.','In the main menu you can repeat the tutorial or start your first championship.')+'</small>')+
     '<div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;justify-content:center"><button class="btn" style="flex:1 1 180px" onclick="window.tutToMenu()">🏠 '+tutL('Weiter zum Hauptmenü','Continue to main menu')+'</button></div>';
   const h1=card.querySelector('h1');
   if(h1&&h1.nextSibling)card.insertBefore(b,h1.nextSibling.nextSibling||null);else card.prepend(b);
@@ -5601,7 +5615,7 @@ window.tutToMenu=function(){tutJustDone=false;tutDiffAsk=false;menuCard();};
 /* Nach Team- und Schwierigkeitswahl einer neuen Karriere: direkt fahren statt Textseiten. */
 window.afterCareerSetup=function(){
   if(!tutDone){window.startDriveTutorial();return}
-  // Team und Schwierigkeit sind bestätigt – die erste WM startet direkt.
+  // Team und Schwierigkeit sind bestätigt – die erste Meisterschaft startet direkt.
   tutorialWM=true;
   if(typeof window.openWMSetup==='function'){window.openWMSetup();return;}
   renderMenuCardUI();
@@ -5716,7 +5730,7 @@ function renderMenuCardUI(){
   const team=teamInfo();
   const hasSavedWM = (wmData.length > 0 && wmStage < wmLen);
   const wmResumeBtn = hasSavedWM
-    ? '<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">🏆 Laufende WM fortsetzen (Lauf '+(wmStage+1)+'/'+wmLen+')</button>'
+    ? '<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">🏆 Laufende Meisterschaft fortsetzen (Lauf '+(wmStage+1)+'/'+wmLen+')</button>'
     : '';
   const transferBtn = pendingSeasonTransition
     ? '<button class="btn" onclick="openMail()">📬 Teamangebote für Saison '+(careerSeason+1)+' im Postfach ansehen</button>'
@@ -5734,8 +5748,8 @@ function renderMenuCardUI(){
       '<div class="save-bar"><span>💾 <b>Automatisch gespeichert</b></span></div>'
     : '<div class="save-bar"><span>💾 '+(hasCareer?uiT('Automatisch gespeichert','Saved automatically'):uiT('Noch kein Spielstand angelegt','No save created yet'))+'</span></div>';
   const teamHtml=hasCareer
-    ? '<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · Karriere-Saison <b>'+careerSeason+'</b><br><small>Team-Performance: +'+Math.round(((team.pace||1)-1)*100)+' % · WM-Rennbudget: +'+team.budgetBonus.toLocaleString(LANGSP())+' € · Upgrade-Rabatt: '+Math.round(team.upgradeDiscount*100)+' %</small><br>🤝 Sponsoren: <b>'+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</b> · ⭐ Ruf: <b>'+rep+'</b></div>'
-    : '<div class="up" style="display:block;border-left:4px solid #7ee9a2"><b style="color:#8debb0">👋 '+uiT('Willkommen bei Rallye Stage','Welcome to Rallye Stage')+'</b><br><small>'+uiT('Deine erste WM startest du unter <b>Karriere</b>. Zum Üben gibt es ein Einzelrennen und das Training.','Start your first championship under <b>Career</b>. Use a single race or Training to practise first.')+'</small></div>';
+    ? '<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · Karriere-Saison <b>'+careerSeason+'</b><br><small>Team-Performance: +'+Math.round(((team.pace||1)-1)*100)+' % · Rennbudget: +'+team.budgetBonus.toLocaleString(LANGSP())+' € · Upgrade-Rabatt: '+Math.round(team.upgradeDiscount*100)+' %</small><br>🤝 Sponsoren: <b>'+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</b> · ⭐ Ruf: <b>'+rep+'</b></div>'
+    : '<div class="up" style="display:block;border-left:4px solid #7ee9a2"><b style="color:#8debb0">👋 '+uiT('Willkommen bei Rallye Stage','Welcome to Rallye Stage')+'</b><br><small>'+uiT('Deine erste Meisterschaft startest du unter <b>Karriere</b>. Zum Üben gibt es ein Einzelrennen und das Training.','Start your first championship under <b>Career</b>. Use a single race or Training to practise first.')+'</small></div>';
   showCard('<h1>Rallye Stage</h1><p>'+uiT('Wähle dein nächstes Rennen.','Choose your next race.')+'</p>'+
     teamHtml+
     transferBtn+
@@ -5749,7 +5763,7 @@ function renderMenuCardUI(){
   $('card').classList.add('mm');
 }
 function uiT(de,en){return LANG==='de'?de:en}
-/* Zentrales Karriere-/WM-Menü: bündelt WM-Start, Garage, Forschung, Postfach
+/* Zentrales Karriere-/Meisterschaftsmenü: bündelt WM-Start, Garage, Forschung, Postfach
    und Verwaltung an einer Stelle. */
 window.openCareerHub=function(){
   normalizeActiveSponsors();
@@ -5758,13 +5772,13 @@ window.openCareerHub=function(){
   const hasCareer=!!activeSaveSlot;
   let h='<h1>🏆 '+uiT('Karriere','Career')+'</h1>';
   if(hasCareer)h+='<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block;text-align:left"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · '+uiT('Saison','Season')+' <b>'+careerSeason+'</b><br><small>'+uiT('Sponsoren','Sponsors')+': <b>'+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</b> · ⭐ '+uiT('Ruf','Reputation')+': <b>'+rep+'</b> · 🔬 <b>'+researchPoints+' FP</b></small></div>';
-  h+='<div class="up" style="display:block;text-align:left;border-left:4px solid var(--accent)"><b>🌍 '+uiT('Weltmeisterschaft','World Championship')+'</b><br><small>'+uiT('Ein Wochenende besteht aus Freitag (Testlauf), Samstag (Testlauf) und Sonntag (Hauptrennen). Nur der Sonntag zählt für die WM.','A weekend consists of Friday (test), Saturday (test) and Sunday (main race). Only Sunday counts for the championship.')+'</small><br><button class="btn sm sec" style="margin-top:6px" onclick="window.openBriefing(\'weekend\')">ℹ️ '+uiT('Ablauf im Detail','How it works')+'</button></div>';
+  h+='<div class="up" style="display:block;text-align:left;border-left:4px solid var(--accent)"><b>🌍 '+(window.champName?window.champName():uiT('Meisterschaft','Championship'))+'</b><br><small>'+uiT('Ein Wochenende besteht aus Freitag (Testlauf), Samstag (Testlauf) und Sonntag (Hauptrennen). Nur der Sonntag zählt für die Meisterschaft.','A weekend consists of Friday (test), Saturday (test) and Sunday (main race). Only Sunday counts for the championship.')+'</small><br><button class="btn sm sec" style="margin-top:6px" onclick="window.openBriefing(\'weekend\')">ℹ️ '+uiT('Ablauf im Detail','How it works')+'</button></div>';
   if(!hasCareer){
-    h+='<button class="btn" onclick="openSaveSlots()">🏆 '+uiT('Erste WM starten','Start first championship')+'</button>'+
-       '<p><small>'+uiT('Lege zuerst eine Karriere an: Team wählen, Schwierigkeit bestätigen – danach startet die erste WM.','First create a career: pick a team and confirm the difficulty – then your first championship begins.')+'</small></p>';
+    h+='<button class="btn" onclick="openSaveSlots()">🏆 '+uiT('Erste Meisterschaft starten','Start first championship')+'</button>'+
+       '<p><small>'+uiT('Lege zuerst eine Karriere an: Team wählen, Schwierigkeit bestätigen – danach startet die erste Meisterschaft.','First create a career: pick a team and confirm the difficulty – then your first championship begins.')+'</small></p>';
   }else{
-    if(hasSavedWM)h+='<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">🏆 '+uiT('Laufende WM fortsetzen','Resume championship')+' ('+(wmStage+1)+'/'+wmLen+')</button>';
-    h+='<button class="btn" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>🏆 '+(hasSavedWM?uiT('Neue Meisterschaft','New championship'):(careerHome>=0?window.champName()+uiT(' starten',' – start'):uiT('Erste WM starten','Start first championship')))+'</button>';
+    if(hasSavedWM)h+='<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">🏆 '+uiT('Laufende Meisterschaft fortsetzen','Resume championship')+' ('+(wmStage+1)+'/'+wmLen+')</button>';
+    h+='<button class="btn" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>🏆 '+(hasSavedWM?uiT('Neue Meisterschaft','New championship'):(careerHome>=0?window.champName()+uiT(' starten',' – start'):uiT('Erste Meisterschaft starten','Start first championship')))+'</button>';
     if(pendingSeasonTransition)h+='<button class="btn" onclick="openMail()">📬 '+uiT('Teamangebote für die nächste Saison','Team offers for next season')+'</button>';
     if(wmData.length)h+=window.globeBannerHTML();
     else if(careerHome>=0)h+='<div class="up" style="display:block;text-align:left;border-left:4px solid #ffc53d"><b>'+uiT('Nächste Saison: ','Next season: ')+window.champName()+'</b>'+window.champLadderHTML()+'</div>';
@@ -5788,11 +5802,11 @@ window.openCareerHub=function(){
 window.openBriefing=function(kind,back){
   const K={
     weekend:{
-      t:uiT('So läuft ein WM-Wochenende','How a championship weekend works'),
-      body:uiT('<b>Freitag – 1. Testlauf:</b> Strecke kennenlernen, Abstimmung prüfen. Kein WM-Risiko, keine Punkte.<br><b>Samstag – 2. Testlauf:</b> Letzte Anpassung von Reifen und Setup für das Rennen.<br><b>Sonntag – Hauptrennen:</b> Das Wertungsrennen. Hier gibt es WM-Punkte, Preisgeld und Trophäen.<br><br><b>Vor jedem Lauf:</b> Quest wählen (eine pro Lauf) → starten → nach dem Ziel zurück ins WM-Menü. Testläufe kannst du jederzeit überspringen.','<b>Friday – test 1:</b> learn the stage and check your setup. No championship risk, no points.<br><b>Saturday – test 2:</b> final tyre and setup changes for the race.<br><b>Sunday – main race:</b> the scoring race with championship points, prize money and trophies.<br><br><b>Before every run:</b> pick one quest → start → return to the championship menu at the finish. Test days can be skipped.')},
+      t:uiT('So läuft ein Meisterschafts-Wochenende','How a championship weekend works'),
+      body:uiT('<b>Freitag – 1. Testlauf:</b> Strecke kennenlernen, Abstimmung prüfen. Kein Risiko, keine Punkte.<br><b>Samstag – 2. Testlauf:</b> Letzte Anpassung von Reifen und Setup für das Rennen.<br><b>Sonntag – Hauptrennen:</b> Das Wertungsrennen. Hier gibt es Meisterschaftspunkte, Preisgeld und Trophäen.<br><br><b>Vor jedem Lauf:</b> Quest wählen (eine pro Lauf) → starten → nach dem Ziel zurück ins Meisterschaftsmenü. Testläufe kannst du jederzeit überspringen.','<b>Friday – test 1:</b> learn the stage and check your setup. No championship risk, no points.<br><b>Saturday – test 2:</b> final tyre and setup changes for the race.<br><b>Sunday – main race:</b> the scoring race with championship points, prize money and trophies.<br><br><b>Before every run:</b> pick one quest → start → return to the championship menu at the finish. Test days can be skipped.')},
     research:{
       t:uiT('So läuft ein Forschungstag','How a research day works'),
-      body:uiT('<b>Wann:</b> Dienstag im freien Wochenende zwischen zwei WM-Läufen.<br><b>Ablauf:</b> Du wählst eines von drei Programmen und fährst eine kurze Teststrecke mit Mess-Toren.<br><b>Belohnung:</b> Forschungspunkte (FP), Telemetriepunkte (TP) oder beides – je nach Programm. Saubere Fahrten und Treffer erhöhen den Ertrag.<br><b>Wichtig:</b> Es zählt genau ein Programm pro Forschungstag. Prototypen reifen mit jedem Lauf weiter.','<b>When:</b> Tuesday of the free weekend between two championship rounds.<br><b>What:</b> choose one of three programmes and drive a short test stage with measuring gates.<br><b>Reward:</b> research points (FP), telemetry points (TP) or both, depending on the programme. Clean driving and hits increase the yield.<br><b>Note:</b> exactly one programme per research day. Prototypes mature with each run.')},
+      body:uiT('<b>Wann:</b> Dienstag im freien Wochenende zwischen zwei Meisterschaftsläufen.<br><b>Ablauf:</b> Du wählst eines von drei Programmen und fährst eine kurze Teststrecke mit Mess-Toren.<br><b>Belohnung:</b> Forschungspunkte (FP), Telemetriepunkte (TP) oder beides – je nach Programm. Saubere Fahrten und Treffer erhöhen den Ertrag.<br><b>Wichtig:</b> Es zählt genau ein Programm pro Forschungstag. Prototypen reifen mit jedem Lauf weiter.','<b>When:</b> Tuesday of the free weekend between two championship rounds.<br><b>What:</b> choose one of three programmes and drive a short test stage with measuring gates.<br><b>Reward:</b> research points (FP), telemetry points (TP) or both, depending on the programme. Clean driving and hits increase the yield.<br><b>Note:</b> exactly one programme per research day. Prototypes mature with each run.')},
     endurance:{
       t:uiT('So läuft ein Etappenrennen','How a stage rally works'),
       body:uiT('<b>Format:</b> Ein Langstrecken-Event aus 2–4 Etappen auf unterschiedlichen Untergründen.<br><b>Wertung:</b> Die Etappenzeiten werden addiert; die Gesamtzeit entscheidet über den Platz.<br><b>Quests:</b> Du wählst vor Etappe 1 eine große Quest, die über das ganze Event gilt.<br><b>Zwischen den Etappen:</b> Tanken und den Zustand prüfen. Das Setup ist ab Etappe 2 gesperrt (Parc Fermé).','<b>Format:</b> an endurance event of 2–4 stages on different surfaces.<br><b>Scoring:</b> stage times are added up; total time decides the final position.<br><b>Quests:</b> choose one major quest before stage 1; it applies to the whole event.<br><b>Between stages:</b> refuel and check the car. The setup is locked from stage 2 (parc fermé).')}
@@ -5804,7 +5818,7 @@ window.openBriefing=function(kind,back){
 
 window.openTrophyHall=function(){
   const rows=wmTrophies.map((t,i)=>'<div class="up" style="display:flex;align-items:center;gap:12px;text-align:left;border-left:4px solid #d8b45a"><div style="font-size:30px">🏆</div><div><b>'+t.track+'</b><br><small>'+t.length+' · '+t.type+' · Saison '+t.season+'</small><br><small style="color:#e8c96f">Trophäe #'+(i+1)+'</small></div></div>').join('');
-  showCard('<h1>🏆 WM-Trophy-Hall</h1><p>Für jeden WM-Streckensieg erhältst du eine eigene Trophäe. Mehrfachsiege auf derselben Strecke werden separat gesammelt.</p><div class="up"><b>Gesammelte Trophäen: '+wmTrophies.length+'</b></div>'+(rows||'<p>Noch keine Trophäen. Gewinne ein WM-Hauptrennen auf Platz 1, um deine erste Trophäe zu erhalten.</p>')+'<button class="btn sec" onclick="menuCard()">Zurück</button>');
+  showCard('<h1>🏆 Trophy-Hall</h1><p>Für jeden Streckensieg erhältst du eine eigene Trophäe. Mehrfachsiege auf derselben Strecke werden separat gesammelt.</p><div class="up"><b>Gesammelte Trophäen: '+wmTrophies.length+'</b></div>'+(rows||'<p>Noch keine Trophäen. Gewinne ein Hauptrennen auf Platz 1, um deine erste Trophäe zu erhalten.</p>')+'<button class="btn sec" onclick="menuCard()">Zurück</button>');
 };
 window.openSettings=function(){
   const backRace=paused?'<button class="btn" onclick="window.resumeFromPause()">▶ Zurück ins Rennen</button>':'';
@@ -6381,7 +6395,7 @@ window.openTeamMail=function(id){
   m.read=true;saveGame();
   const tm=TEAMS[m.teamId];if(!tm){window.openMail();return;}
   if(m.teamId===teamId&&teamContractSeasons>0){
-    showCard('<h1>🏁 Vertragsverlängerung</h1><p><b style="color:'+tm.col+'">'+tm.ic+' '+tm.n+'</b> möchte dich für Saison '+m.season+' im Team behalten.</p><div class="up" style="display:block;text-align:left"><b>Dein bestehender Vertrag</b><br><small>Es sind noch '+teamContractSeasons+' Saison'+(teamContractSeasons>1?'s':'')+' vertraglich vereinbart. Bei Erfüllung erhältst du das Rennbudget von '+fmtEur(tm.budgetBonus)+' pro WM-Hauptrennen.</small></div><button class="btn" onclick="continueTeamContract()">✅ Vertrag erfüllen · Rennbudget je WM-Lauf</button><button class="btn sec" onclick="openMail()">Zurück zum Postfach</button>');
+    showCard('<h1>🏁 Vertragsverlängerung</h1><p><b style="color:'+tm.col+'">'+tm.ic+' '+tm.n+'</b> möchte dich für Saison '+m.season+' im Team behalten.</p><div class="up" style="display:block;text-align:left"><b>Dein bestehender Vertrag</b><br><small>Es sind noch '+teamContractSeasons+' Saison'+(teamContractSeasons>1?'s':'')+' vertraglich vereinbart. Bei Erfüllung erhältst du das Rennbudget von '+fmtEur(tm.budgetBonus)+' pro Hauptrennen.</small></div><button class="btn" onclick="continueTeamContract()">✅ Vertrag erfüllen · Rennbudget je Meisterschaftslauf</button><button class="btn sec" onclick="openMail()">Zurück zum Postfach</button>');
   }else{
     window.openTeamDeal(m.teamId);
   }
@@ -6504,7 +6518,7 @@ window.openGarage=function(cat){
     const lObj=TRACK_LENGTHS.find(x=>x.id===stW.tLen)||TRACK_LENGTHS[1];
     trackBanner='<div class="up" style="display:block;margin:6px 0;padding:8px 12px;border-left:4px solid var(--accent);font-size:12px">'+
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px">'+
-        '<b style="color:var(--accent)">📍 Streckeninfo · WM-Lauf '+(wmStage+1)+'</b>'+
+        '<b style="color:var(--accent)">📍 Streckeninfo · Meisterschaftslauf '+(wmStage+1)+'</b>'+
         '<small style="color:#a9b8a8">'+(TIMES[stW.tod]||TIMES[0]).ic+' '+(TIMES[stW.tod]||TIMES[0]).n+'</small>'+
       '</div>'+
       '<span>'+bObj.ic+' <b>'+bObj.n+'</b> ('+surf+') · '+lObj.name+' ('+(lenFuelMap[lObj.id]||'~32 L')+') · '+tObj.name+' · '+wObj.ic+' <b>'+wObj.n+'</b></span>'+
@@ -6519,7 +6533,7 @@ window.openGarage=function(cat){
       const lObj=TRACK_LENGTHS.find(x=>x.id===nextWM.tLen)||TRACK_LENGTHS[1];
       trackBanner='<div class="up" style="display:block;margin:6px 0;padding:8px 12px;border-left:4px solid #4fd8ff;font-size:12px">'+
         '<b style="color:#4fd8ff">📍 Freies Wochenende (Noch kein Event gewählt)</b><br>'+
-        '<small style="color:#d3dccf">Nächster WM-Lauf '+(wmStage+2)+': '+bObj.ic+' '+bObj.n+' ('+surf+') · '+lObj.name+' ('+(lenFuelMap[lObj.id]||'~32 L')+') · '+tObj.name+' · '+wObj.ic+' '+wObj.n+'</small>'+
+        '<small style="color:#d3dccf">Nächster Meisterschaftslauf '+(wmStage+2)+': '+bObj.ic+' '+bObj.n+' ('+surf+') · '+lObj.name+' ('+(lenFuelMap[lObj.id]||'~32 L')+') · '+tObj.name+' · '+wObj.ic+' '+wObj.n+'</small>'+
       '</div>';
     }
   }else{
@@ -6716,19 +6730,19 @@ window.openWMSetup=function(){
   /* Neue Karriere ohne Heimatland: erst auf dem Globus das Startland wählen. */
   if(careerHome<0&&careerTier===0&&typeof window.pickCareerHome==='function'){window.pickCareerHome(()=>window.openWMSetup());return;}
   const team=teamInfo();
-  showCard('<h1>'+window.champName()+'</h1>'+window.champLadderHTML()+'<p style="color:'+team.col+';font-weight:700">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p><p>Jedes Meisterschafts-Wochenende besteht aus <b>Freitag (1. Testlauf)</b>, <b>Samstag (2. Testlauf)</b> und dem <b>Sonntags-Rennen</b>.<br>Auf jedes WM-Wochenende folgt ein freies Wochenende mit alternativen Langstrecken-Etappenrennen!</p>'+
-    '<button class="btn sm sec" onclick="window.openBriefing(\'weekend\',\'openWMSetup()\')">ℹ️ '+uiT('Ablauf des WM-Wochenendes','Weekend schedule explained')+'</button>'+
+  showCard('<h1>'+window.champName()+'</h1>'+window.champLadderHTML()+'<p style="color:'+team.col+';font-weight:700">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p><p>Jedes Meisterschafts-Wochenende besteht aus <b>Freitag (1. Testlauf)</b>, <b>Samstag (2. Testlauf)</b> und dem <b>Sonntags-Rennen</b>.<br>Auf jedes Meisterschafts-Wochenende folgt ein freies Wochenende mit alternativen Langstrecken-Etappenrennen!</p>'+
+    '<button class="btn sm sec" onclick="window.openBriefing(\'weekend\',\'openWMSetup()\')">ℹ️ '+uiT('Ablauf des Meisterschafts-Wochenendes','Weekend schedule explained')+'</button>'+
     '<div style="display:flex;gap:12px;justify-content:center;align-items:center;margin:14px 0">'+
-    '<button class="btn sm" onclick="changeWMLen(-1)">−</button><span class="big" id="wmlTxt">'+wmLen+' WM-Läufe</span><button class="btn sm" onclick="changeWMLen(1)">+</button></div>'+
+    '<button class="btn sm" onclick="changeWMLen(-1)">−</button><span class="big" id="wmlTxt">'+wmLen+' Meisterschaftsläufe</span><button class="btn sm" onclick="changeWMLen(1)">+</button></div>'+
     '<div class="maps"><button class="chip" onclick="setWMCount(3)">3 Läufe</button><button class="chip" onclick="setWMCount(5)">5 Läufe</button><button class="chip" onclick="setWMCount(8)">8 Läufe</button></div>'+
     '<button class="btn" onclick="startWM()">🏆 '+window.champName()+uiT(' starten',' – start')+'</button><button class="btn sec" onclick="menuCard()">Zurück</button>');
 };
-window.changeWMLen=function(d){wmLen=Math.max(2,Math.min(12,wmLen+d));$('wmlTxt').textContent=wmLen+' WM-Läufe'};
+window.changeWMLen=function(d){wmLen=Math.max(2,Math.min(12,wmLen+d));$('wmlTxt').textContent=wmLen+' Meisterschaftsläufe'};
 window.setWMCount=function(n){wmLen=n;window.startWM()};
 
 /* Endurance-Preisgeld wächst mit Team-Stufe (+30 % je Team) und Saison (+8 % je Saison, bis Saison 11), damit sich Langstrecken auch im Lategame lohnen. */
 function altPrizeScale(){return 1+0.30*Math.max(0,teamId|0)+0.08*Math.min(10,Math.max(0,(careerSeason|0)-1));}
-/* Ein Etappenrennen erzeugen (auch für die Globus-Rennen der WM-Übersicht). */
+/* Ein Etappenrennen erzeugen (auch für die Globus-Rennen der Meisterschaftsübersicht). */
 function makeAltEvent(id,title,mainBiome,numStages){
   const firstPrize = numStages===2
     ? (30000 + Math.floor(Math.random()*6000))
@@ -6841,14 +6855,14 @@ window.openWMCalendar=function(){
     const soDone = isDoneWM;
 
     h+='<tr>'+
-       '<td class="wk-col"><b style="color:var(--accent)">Woche '+wkWM+'</b><br><small>🏆 WM-Lauf '+(i+1)+'<br>'+st.biome.ic+' '+st.biome.n+'</small></td>'+
+       '<td class="wk-col"><b style="color:var(--accent)">Woche '+wkWM+'</b><br><small>🏆 Meisterschaftslauf '+(i+1)+'<br>'+st.biome.ic+' '+st.biome.n+'</small></td>'+
        '<td><small style="color:#a9b8a8">'+fmtCalDate(wkIdx,0)+'</small><br>✈️ Anreise<br><small>'+st.biome.n+'</small></td>'+
        '<td><small style="color:#a9b8a8">'+fmtCalDate(wkIdx,1)+'</small><br>🔧 Aufbau<br><small>Servicepark</small></td>'+
        '<td><small style="color:#a9b8a8">'+fmtCalDate(wkIdx,2)+'</small><br>🛞 Setup<br><small>'+wObj.ic+' '+wObj.n+'</small></td>'+
        '<td><small style="color:#a9b8a8">'+fmtCalDate(wkIdx,3)+'</small><br>📋 Trackwalk<br><small>'+lObj.name.replace('📏 ','')+'</small></td>'+
        '<td class="'+(frCur?'cal-cur':frDone?'cal-done':'')+'">'+(frCur?'<span class="cal-badge">📍 HEUTE</span><br>':'')+'<small style="color:#a9b8a8">'+fmtCalDate(wkIdx,4)+'</small><br><b>🔧 1. Training</b><br><small style="color:var(--accent)">'+(st.frTime||(frCur?'Jetzt dran':'Geplant'))+'</small></td>'+
        '<td class="'+(saCur?'cal-cur':saDone?'cal-done':'')+'">'+(saCur?'<span class="cal-badge">📍 HEUTE</span><br>':'')+'<small style="color:#a9b8a8">'+fmtCalDate(wkIdx,5)+'</small><br><b>⏱️ 2. Training</b><br><small style="color:var(--accent)">'+(st.saTime||(saCur?'Jetzt dran':'Geplant'))+'</small></td>'+
-       '<td class="'+(soCur?'cal-cur':soDone?'cal-done':'')+'">'+(soCur?'<span class="cal-badge">📍 HEUTE</span><br>':'')+'<small style="color:#a9b8a8">'+fmtCalDate(wkIdx,6)+'</small><br><b>🏁 Hauptrennen</b><br><small style="color:var(--accent)">'+(soDone?(st.raceRank==='DNF'?'💥 Ausfall':'🏆 Platz '+st.raceRank+' ('+st.raceTime+')'):(soCur?'Jetzt starten!':'WM-Punkte'))+'</small></td>'+
+       '<td class="'+(soCur?'cal-cur':soDone?'cal-done':'')+'">'+(soCur?'<span class="cal-badge">📍 HEUTE</span><br>':'')+'<small style="color:#a9b8a8">'+fmtCalDate(wkIdx,6)+'</small><br><b>🏁 Hauptrennen</b><br><small style="color:var(--accent)">'+(soDone?(st.raceRank==='DNF'?'💥 Ausfall':'🏆 Platz '+st.raceRank+' ('+st.raceTime+')'):(soCur?'Jetzt starten!':'Meisterschaftspunkte'))+'</small></td>'+
        '</tr>';
 
     if(i < wmLen - 1){
@@ -6858,7 +6872,7 @@ window.openWMCalendar=function(){
       const isDoneFree = (i < wmStage);
       const opts = st.altOptions || [];
       const moreCnt = opts.filter(o=>o.globe).length;
-      const optNames = opts.filter(o=>!o.globe).map(o=>o.ic+' '+o.title+' ('+o.stages.length+' Et., 1. Platz '+o.firstPrize+' €)').join('<br>• ')+(moreCnt?'<br>• '+uiT('+ '+moreCnt+' weitere in der WM-Übersicht','+ '+moreCnt+' more on the championship map'):'');
+      const optNames = opts.filter(o=>!o.globe).map(o=>o.ic+' '+o.title+' ('+o.stages.length+' Et., 1. Platz '+o.firstPrize+' €)').join('<br>• ')+(moreCnt?'<br>• '+uiT('+ '+moreCnt+' weitere in der Meisterschaftsübersicht','+ '+moreCnt+' more on the championship map'):'');
 
       let freeCellTitle = '<b>🌍 Freiwillige Langstrecken-Rallyes (2–4 Etappen · ~100% Tank je Etappe)</b>';
       let freeSub = '• '+optNames;
@@ -7045,7 +7059,7 @@ window.loadWMStage=function(){
     if(!st.resDone&&!st.resSkip){resWeekMenu(wkNum);return;}
     window.ensureGlobeEvents();
     let h='<h1>📅 Woche '+wkNum+' · Freies Wochenende</h1>'+
-      '<p>Zwischen den WM-Läufen hast du Zeit für freiwillige, extrem lange Langstrecken-Rallyes mit mehreren Etappen und fetten Preisgeldern (1. Platz 30.000 € – 50.000 €).<br>'+
+      '<p>Zwischen den Meisterschaftsläufen hast du Zeit für freiwillige, extrem lange Langstrecken-Rallyes mit mehreren Etappen und fetten Preisgeldern (1. Platz 30.000 € – 50.000 €).<br>'+
       '<b>Wähle ein Event oder ruhe dich aus:</b></p>'+
       window.globeBannerHTML('🏁 '+st.altOptions.length+uiT(' Endurance-Rennen weltweit – wähle auf der Karte',' endurance races worldwide – pick on the map'))+
       '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
@@ -7064,12 +7078,12 @@ window.loadWMStage=function(){
          '<div><button class="btn sm" onclick="selectAltEvent('+idxOpt+')">Teilnehmen</button></div></div>';
     });
 
-    h+='<button class="btn sec" onclick="skipFreeWeekend()">⏭️ Freies Wochenende auslassen & direkt zu WM-Lauf '+(wmStage+2)+'</button>'+
+    h+='<button class="btn sec" onclick="skipFreeWeekend()">⏭️ Freies Wochenende auslassen & direkt zu Meisterschaftslauf '+(wmStage+2)+'</button>'+
        '<div class="btngrid">'+
          '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
          (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach (⭐ '+rep+')</button>':'')+
        '</div>'+
-       '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü (WM pausieren & speichern)</button>';
+       '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü (pausieren & speichern)</button>';
     showCard(h);
     return;
   }
@@ -7090,7 +7104,7 @@ window.loadWMStage=function(){
   const schedHtml='<div data-guide-target="weekend-schedule" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:8px 0;font-size:12px">'+
     '<div style="background:rgba(255,255,255,'+(wmDay===0?'.18':'.06')+');border:2px solid '+(wmDay===0?'var(--accent)':'transparent')+';border-radius:10px;padding:6px"><b>🔧 Freitag</b><br>1. Testlauf<br><small style="color:var(--accent)">'+(st.frTime||(wmDay===0?'Jetzt dran':'Offen'))+'</small></div>'+
     '<div style="background:rgba(255,255,255,'+(wmDay===1?'.18':'.06')+');border:2px solid '+(wmDay===1?'var(--accent)':'transparent')+';border-radius:10px;padding:6px"><b>⏱️ Samstag</b><br>2. Testlauf<br><small style="color:var(--accent)">'+(st.saTime||(wmDay===1?'Jetzt dran':'Offen'))+'</small></div>'+
-    '<div style="background:rgba(255,255,255,'+(wmDay===2?'.18':'.06')+');border:2px solid '+(wmDay===2?'var(--accent)':'transparent')+';border-radius:10px;padding:6px"><b>🏁 Sonntag</b><br>Rennen<br><small style="color:var(--accent)">'+(wmDay===2?'Jetzt dran!':'WM-Lauf')+'</small></div>'+
+    '<div style="background:rgba(255,255,255,'+(wmDay===2?'.18':'.06')+');border:2px solid '+(wmDay===2?'var(--accent)':'transparent')+';border-radius:10px;padding:6px"><b>🏁 Sonntag</b><br>Rennen<br><small style="color:var(--accent)">'+(wmDay===2?'Jetzt dran!':'Meisterschaftslauf')+'</small></div>'+
     '</div>';
 
   const forecastHtml=(()=>{
@@ -7114,7 +7128,7 @@ window.loadWMStage=function(){
       fitControl+
       '</div>';
   })();
-  const tutorialHintHtml=(tutorialWM&&wmStage===0)?'<div class="up" style="display:block;border-left:4px solid #5fd68a;background:linear-gradient(110deg,rgba(95,214,138,.13),rgba(255,255,255,.025))"><b style="color:#8debb0">🎓 Deine erste WM</b><br><small>Freitag & Samstag sind <b>Testläufe</b> – du darfst sie mit „überspringen“ auslassen. Zählen tut der <b>Sonntag</b>: dort gibt es WM-Punkte und Preisgeld. Tipp: Vorher in der Garage die 🧠 Setup-Analyse ansehen und die Empfehlung ausrüsten.</small></div>':'';
+  const tutorialHintHtml=(tutorialWM&&wmStage===0)?'<div class="up" style="display:block;border-left:4px solid #5fd68a;background:linear-gradient(110deg,rgba(95,214,138,.13),rgba(255,255,255,.025))"><b style="color:#8debb0">🎓 Deine erste Meisterschaft</b><br><small>Freitag & Samstag sind <b>Testläufe</b> – du darfst sie mit „überspringen“ auslassen. Zählen tut der <b>Sonntag</b>: dort gibt es Meisterschaftspunkte und Preisgeld. Tipp: Vorher in der Garage die 🧠 Setup-Analyse ansehen und die Empfehlung ausrüsten.</small></div>':'';
   showCard('<h1>🏆 '+uiT('Lauf ','Round ')+(wmStage+1)+' / '+wmLen+'</h1>'+
     window.globeBannerHTML()+
     '<p style="color:'+team.col+';font-weight:700;margin:2px 0">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p>'+
@@ -7133,12 +7147,12 @@ window.loadWMStage=function(){
     '</div>'+
     (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach (⭐ '+rep+')</button>':'')+
     '<div class="btngrid">'+
-    '<button class="btn sec" onclick="showWMStandingsTab()">📊 WM-Gesamtwertung</button>'+
+    '<button class="btn sec" onclick="showWMStandingsTab()">📊 Meisterschaftswertung</button>'+
     '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>'+
     '</div>');
   if(wmStage===0&&wmDay===0&&!guidedTours.weekend){
     startGuidedTour('weekend',['🏁 Erstes Rallye-Wochenende','First rally weekend'],[
-      {target:'[data-guide-target="weekend-schedule"]',title:['Der Wochenend-Ablauf','Weekend structure'],body:['Freitag und Samstag sind Testläufe zum Kennenlernen und Abstimmen. Am Sonntag folgt das Hauptrennen – nur dort gibt es WM-Punkte, Preisgeld und Trophäen.','Friday and Saturday are shakedown and setup runs. Sunday is the main event – only that race awards championship points, prize money and trophies.']},
+      {target:'[data-guide-target="weekend-schedule"]',title:['Der Wochenend-Ablauf','Weekend structure'],body:['Freitag und Samstag sind Testläufe zum Kennenlernen und Abstimmen. Am Sonntag folgt das Hauptrennen – nur dort gibt es Meisterschaftspunkte, Preisgeld und Trophäen.','Friday and Saturday are shakedown and setup runs. Sunday is the main event – only that race awards championship points, prize money and trophies.']},
       {target:'[data-guide-target="weekend-forecast"]',title:['Wetter & Reifenplan','Weather & tyre plan'],body:['Die Prognose zeigt das Wetter für alle drei Tage und empfiehlt passende Reifen. Mit „Reifen für heute montieren“ rüstest du die Empfehlung für den aktuellen Tag aus.','The forecast shows conditions for all three days and recommends suitable tyres. Use “Fit tyres for today” to equip the recommendation for the current day.']},
       {target:'[data-guide-target="weekend-garage"]',title:['Garage & Fahrzeug-Setup','Garage and car setup'],body:['Öffne vor dem ersten Start die Garage. Dort lernst du im nächsten interaktiven Tutorial Showroom, Fahrzeugwerte, Tankfüllung, Teile und Setup-Empfehlungen kennen.','Open car configuration before your first start. The next interactive tutorial will explain the showroom, car stats, fuel load, parts and setup recommendations.']},
       {target:'[data-guide-target="weekend-start"]',title:['Ersten Lauf starten','Start the first run'],body:['Starte den Testlauf oder später das Sonntagsrennen. Vor jeder Fahrt wählst du eine Quest; die Testtage kannst du bei Bedarf überspringen.','Start the shakedown or, later, the Sunday race. Before each drive you choose a quest; you can skip the test days when needed.']}
@@ -7149,7 +7163,7 @@ window.loadWMStage=function(){
 window.showWMStandingsTab=function(fromEnd=false){
   wmStandings.sort((a,b)=>b.pts-a.pts||a.totalTime-b.totalTime);
   const team=teamInfo();
-  let h='<h1>WM-Gesamtwertung</h1><p style="color:'+team.col+';font-weight:700">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p><table><tr><th>#</th><th>Fahrer</th><th>Team</th><th>Pkte</th><th>Gesamtzeit</th></tr>';
+  let h='<h1>Meisterschaftswertung</h1><p style="color:'+team.col+';font-weight:700">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p><table><tr><th>#</th><th>Fahrer</th><th>Team</th><th>Pkte</th><th>Gesamtzeit</th></tr>';
   wmStandings.forEach((s,i)=>{
     h+='<tr'+(s.isPlayer?' style="color:var(--accent);font-weight:700"':'')+'><td>'+(i+1)+'.</td><td>'+s.name+'</td><td>'+(s.team||'—')+'</td><td><b>'+s.pts+'</b></td><td>'+fmt(s.totalTime)+'</td></tr>';
   });
@@ -7157,7 +7171,7 @@ window.showWMStandingsTab=function(fromEnd=false){
   showCard(h);
 };
 
-/* ===== WM-Übersicht: drehbare Low-Poly-Erde mit Stecknadeln =====
+/* ===== Meisterschaftsübersicht: drehbare Low-Poly-Erde mit Stecknadeln =====
    Alles wird zur Laufzeit erzeugt (keine externen Karten oder Texturen). */
 (function(){
 /* [Name DE, Name EN, Flagge, Breite, Länge, Biom] */
@@ -7574,7 +7588,7 @@ function wmPanel(it){
   const len=TRACK_LENGTHS.find(x=>x.id===st.tLen)||TRACK_LENGTHS[1];
   const dayW=d=>(Array.isArray(st.dayWeather)&&Number.isFinite(st.dayWeather[d]))?st.dayWeather[d]:st.weather;
   const status=it.done?uiT('✅ Abgeschlossen','✅ Completed'):it.cur?uiT('📍 Dieses Wochenende','📍 This weekend'):uiT('🗓️ Kommt noch','🗓️ Upcoming');
-  let h='<h3>'+l[2]+' '+locName(l)+'</h3><div class="wg-sub">'+uiT('WM-Lauf ','Round ')+(i+1)+' / '+wmLen+' · '+uiT('Woche ','Week ')+(wk+1)+' · '+status+'</div>'+
+  let h='<h3>'+l[2]+' '+locName(l)+'</h3><div class="wg-sub">'+uiT('Meisterschaftslauf ','Round ')+(i+1)+' / '+wmLen+' · '+uiT('Woche ','Week ')+(wk+1)+' · '+status+'</div>'+
     '<div class="wg-box">'+row(uiT('Landschaft','Terrain'),b.ic+' '+b.n)+row(uiT('Untergrund','Surface'),biomeSurfaceLabel(b))+
     row(uiT('Strecke','Track'),trackName(st.tType))+row(uiT('Länge','Length'),len.name.replace('📏 ',''))+row(uiT('Tageszeit','Time of day'),todName(st.tod))+'</div><div class="wg-days">';
   const names=[uiT('Freitag','Friday'),uiT('Samstag','Saturday'),uiT('Sonntag','Sunday')],what=[uiT('1. Testlauf','Test 1'),uiT('2. Testlauf','Test 2'),uiT('Hauptrennen','Main race')];
@@ -7582,7 +7596,7 @@ function wmPanel(it){
     const w=WEATHERS[dayW(d)]||WEATHERS[0];
     let res;
     if(d<2)res=(d===0?st.frTime:st.saTime)||(it.done?'—':it.cur&&wmDay===d?uiT('Jetzt dran','Up now'):uiT('Offen','Open'));
-    else res=it.done?(st.raceRank==='DNF'?uiT('💥 Ausfall','💥 DNF'):st.raceRank?uiT('🏆 Platz ','🏆 P')+st.raceRank+(st.raceTime?'<br>'+st.raceTime:''):'—'):it.cur&&wmDay===2?uiT('Jetzt dran','Up now'):uiT('WM-Punkte','Points');
+    else res=it.done?(st.raceRank==='DNF'?uiT('💥 Ausfall','💥 DNF'):st.raceRank?uiT('🏆 Platz ','🏆 P')+st.raceRank+(st.raceTime?'<br>'+st.raceTime:''):'—'):it.cur&&wmDay===2?uiT('Jetzt dran','Up now'):uiT('Meisterschaftspunkte','Points');
     h+='<div class="'+(it.cur&&wmDay===d?'on':'')+'"><b>'+names[d]+'</b><br><small>'+fmtCalDate(wk,4+d)+'</small><br>'+what[d]+'<br>'+w.ic+' '+w.n+'<br><b style="color:#e8d7a4">'+res+'</b></div>';
   }
   h+='</div>';
@@ -7688,7 +7702,7 @@ window.openWMGlobe=function(opts){
   root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');
   root.innerHTML='<div class="wg-head"><h2>🌍 '+(mode==='home'?uiT('Heimatland wählen','Choose home country'):window.champName())+'</h2>'+
     (mode==='wm'?window.champLadderHTML():'')+
-    (mode==='wm'&&hasEndurance()?'<div class="wg-tabs"><button class="wg-tab" data-t="end">🌍 Endurance</button><button class="wg-tab" data-t="wm">🏆 '+uiT('WM-Etappen','Rounds')+'</button></div>':'')+
+    (mode==='wm'&&hasEndurance()?'<div class="wg-tabs"><button class="wg-tab" data-t="end">🌍 Endurance</button><button class="wg-tab" data-t="wm">🏆 '+uiT('Meisterschaftsetappen','Rounds')+'</button></div>':'')+
     '<button class="wg-close">'+(mode==='home'?'← '+uiT('Zurück','Back'):'✕ '+uiT('Schließen','Close'))+'</button></div>'+
     '<div class="wg-main"><div class="wg-stage"><div class="wg-view"><div class="wg-legend"></div><div class="wg-tip"></div>'+
     (opts.intro?'<div class="wg-intro"><small>'+uiT('Saison ','Season ')+careerSeason+'</small><b>'+window.champName()+'</b><span>'+wmLen+uiT(' Läufe · tippe auf eine Nadel',' rounds · tap a pin')+'</span></div>':'')+
@@ -7738,7 +7752,7 @@ window.wmGlobeJoin=function(k){
   window.selectAltEvent(k);
 };
 /* ---------- Mini-Globus in den Menüs ---------- */
-/* Großes Banner mit live drehender Erde – ersetzt den kleinen „WM-Übersicht“-Knopf. */
+/* Großes Banner mit live drehender Erde – ersetzt den kleinen „Meisterschaftsübersicht“-Knopf. */
 window.globeBannerHTML=function(sub){
   if(!wmData.length)return '';
   const i=Math.min(wmStage,wmData.length-1),fin=wmStage>=wmLen;
@@ -8106,6 +8120,7 @@ function big(m){const e=$('big');e.textContent=m;e.className='';void e.offsetWid
 
 let raceStartBusy=false;
 window.start=async function(){
+  applyTierAiScale();
   if(raceStartBusy)return;raceStartBusy=true;
   try{
   clearPauseState();
@@ -8209,6 +8224,13 @@ function detachWheel(prefSide){
 }
 
 function triggerDNF(reason){
+  /* Im Fahr-Tutorial darf ein Felsen oder ein harter Aufprall das Onboarding nicht beenden:
+     Auto wieder flicken und weiterfahren, statt den Spieler in den Ausfall-Bildschirm zu werfen. */
+  if(tutOn&&reason!=='Rennen aufgegeben'&&!/Tank/.test(reason)){
+    car.hp=Math.max(car.hp||0,55);car.vx*=.3;car.vy*=.3;
+    try{say('Kurzer Rempler - weiter geht\'s!')}catch(e){}
+    return;
+  }
   clearPauseState();
   if(resDay){resDayEnd(false);return;}
   activeQuest=null;questOffers=[];selectedQuestId=null;
@@ -8252,8 +8274,8 @@ function triggerDNF(reason){
     saveGame();
     const retired = reason === 'Rennen aufgegeben';
     let h=(retired?'<h1>🏳️ '+evTitle+' aufgegeben</h1>':'<h1>💥 Ausfall in '+evTitle+' (Etappe '+failStage+')</h1>')+
-      '<p>Ursache: <b>'+reason+'</b><br>Das Etappenrennen und dieses freie Wochenende sind damit beendet (<b>0 € Preisgeld</b>). Deine Crew transportiert das Auto zurück, um es für das kommende WM-Wochenende vorzubereiten.</p>'+
-      '<button class="btn" onclick="'+(wmStage<wmLen?'loadWMStage()':'showWMFinal()')+'">➡️ Weiter zu WM-Lauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
+      '<p>Ursache: <b>'+reason+'</b><br>Das Etappenrennen und dieses freie Wochenende sind damit beendet (<b>0 € Preisgeld</b>). Deine Crew transportiert das Auto zurück, um es für das kommende Meisterschafts-Wochenende vorzubereiten.</p>'+
+      '<button class="btn" onclick="'+(wmStage<wmLen?'loadWMStage()':'showWMFinal()')+'">➡️ Weiter zu Meisterschaftslauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
       '<div class="btngrid">'+
         '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
         '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
@@ -8272,7 +8294,7 @@ function triggerDNF(reason){
     const nextObj=WM_DAYS[wmDay];
     const retired=reason==='Rennen aufgegeben';
     let h=(retired?'<h1>🏳️ '+dObj.name+' abgebrochen</h1>':'<h1>💥 Ausfall im '+dObj.name+'</h1>')+
-      '<p>Ursache: <b>'+reason+'</b><br>Da es nur der <b>'+dObj.day+' ('+dObj.name+')</b> war, gibt es <b>keine Strafe</b> für die WM-Wertung! Deine Mechaniker machen das Auto für '+nextObj.day+' wieder startklar.</p>'+
+      '<p>Ursache: <b>'+reason+'</b><br>Da es nur der <b>'+dObj.day+' ('+dObj.name+')</b> war, gibt es <b>keine Strafe</b> für die Meisterschaftswertung! Deine Mechaniker machen das Auto für '+nextObj.day+' wieder startklar.</p>'+
       '<button class="btn" onclick="loadWMStage()">➡️ Weiter zu '+nextObj.day+' ('+nextObj.name+')</button>'+
       '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>';
     showCard(h);
@@ -8319,7 +8341,7 @@ function triggerDNF(reason){
     }else{
       wmStage++;wmIsFreeWeekend=false;
       saveGame();
-      h+='<button class="btn" onclick="showWMFinal()">🏆 WM-Endabrechnung</button>';
+      h+='<button class="btn" onclick="showWMFinal()">🏆 Meisterschafts-Endabrechnung</button>';
     }
   }else{
     saveGame();
@@ -8589,7 +8611,7 @@ function finish(){
         h+='<tr'+(s.isPlayer?' style="color:var(--accent);font-weight:700"':'')+'><td>'+(i+1)+'.</td><td>'+s.name+'</td><td>'+fmt(s.totalTime)+'</td><td>+'+pRank+' €</td></tr>';
       });
       h+='</table>'+
-         '<button class="btn" onclick="finishFreeWeekend()">➡️ Weiter zu WM-Lauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
+         '<button class="btn" onclick="finishFreeWeekend()">➡️ Weiter zu Meisterschaftslauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
          '<div class="btngrid">'+
            '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
            '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
@@ -8629,7 +8651,7 @@ function finish(){
     let h='<h1>'+dObj.ic+' '+dObj.day+' · '+dObj.name+'</h1><div class="big">'+fmt(total)+'</div>'+
           bestBanner+recapHtml+
           questResult.html+
-          '<p>Testlauf-Platzierung: <b>Platz '+myRank+'</b> · Kein Preisgeld im Testlauf · Rest-Sprit: <b>'+car.fuel.toFixed(1)+' L</b><br><small>Die Strecke bleibt für '+nextObj.day+' ('+nextObj.name+') identisch – nur das Wetter kann wechseln (Prognose im WM-Menü).</small></p>'+
+          '<p>Testlauf-Platzierung: <b>Platz '+myRank+'</b> · Kein Preisgeld im Testlauf · Rest-Sprit: <b>'+car.fuel.toFixed(1)+' L</b><br><small>Die Strecke bleibt für '+nextObj.day+' ('+nextObj.name+') identisch – nur das Wetter kann wechseln (Prognose im Meisterschaftsmenü).</small></p>'+
           aiLine()+
           '<table><tr><th>#</th><th>Fahrer</th><th>Testzeit</th><th>Status</th></tr>';
     results.forEach((r,i)=>{
@@ -8690,12 +8712,12 @@ function finish(){
     }
   }
 
-  let h='<h1>'+(wmActive?'🏁 WM-Lauf Hauptrennen':'Ziel!')+' · Platz '+myRank+'</h1><div class="big">'+fmt(total)+'</div>'+
+  let h='<h1>'+(wmActive?'🏁 Meisterschaftslauf Hauptrennen':'Ziel!')+' · Platz '+myRank+'</h1><div class="big">'+fmt(total)+'</div>'+
         bestBanner+recapHtml+
         questResult.html+
         rivalryStory+championshipStory+
-        (trophyAwarded?'<div class="up" style="border-left:4px solid #e8c96f;text-align:left"><b style="color:#e8c96f">🏆 WM-Streckentrophäe gewonnen!</b><br>'+trophyAwarded.track+' · '+trophyAwarded.length+'</div>':'')+
-        '<p>Renn-Preisgeld: <b>+'+raceEarn+' €</b>'+(wmActive?' · Team-Rennbudget: <b>+'+teamRaceBudget.toLocaleString(LANGSP())+' €</b>':'')+' · ⭐ Ruf: <b>+'+repGain+'</b>'+(wmActive?' · WM-Pkte: <b>+'+myPts+'</b>':'')+'<br><small>📈 '+repLine(myRank,expPos)+'</small></p>'+
+        (trophyAwarded?'<div class="up" style="border-left:4px solid #e8c96f;text-align:left"><b style="color:#e8c96f">🏆 Streckentrophäe gewonnen!</b><br>'+trophyAwarded.track+' · '+trophyAwarded.length+'</div>':'')+
+        '<p>Renn-Preisgeld: <b>+'+raceEarn+' €</b>'+(wmActive?' · Team-Rennbudget: <b>+'+teamRaceBudget.toLocaleString(LANGSP())+' €</b>':'')+' · ⭐ Ruf: <b>+'+repGain+'</b>'+(wmActive?' · Pkte: <b>+'+myPts+'</b>':'')+'<br><small>📈 '+repLine(myRank,expPos)+'</small></p>'+
         aiLine()+
         '<div class="up" style="display:block;border-left:4px solid var(--accent);padding:8px 12px"><b>🤝 Sponsoren-Auszahlung</b>'+sponsorRows.map(x=>'<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid rgba(255,255,255,.08);padding-top:4px;margin-top:4px"><span style="color:'+x.sp.col+'">'+x.sp.ic+' '+x.sp.n+' <small>(Ziel Platz ≤ '+x.sp.targetRank+': '+(x.goal?'erreicht':'verpasst')+')</small></span><b>+'+x.pay.toLocaleString(LANGSP())+' €</b></div>').join('')+'<div style="text-align:right;color:var(--accent);font-weight:700;margin-top:5px">Summe: +'+sponsorPay.toLocaleString(LANGSP())+' €</div></div>'+ sponsorNews+ 
         '<table><tr><th>#</th><th>Fahrer</th><th>Zeit</th><th>Pkte</th></tr>';
@@ -8714,7 +8736,7 @@ function finish(){
     }else{
       wmStage++;wmIsFreeWeekend=false;
       saveGame();
-      h+='<button class="btn" onclick="showWMFinal()">🏆 WM-Endabrechnung</button>';
+      h+='<button class="btn" onclick="showWMFinal()">🏆 Meisterschafts-Endabrechnung</button>';
     }
   }else{
     saveGame();
@@ -8752,7 +8774,7 @@ window.showWMFinal=function(){
 window.openWMTeamPerformance=function(selectedIndex=-1,fromStandings=false){
   if(!wmActive)return;
   const selectedTeam=TEAMS[selectedIndex];
-  let h='<h1>🚗 Team-Fahrzeugleistungen</h1>'+(selectedTeam?'<p style="font-weight:700;color:'+selectedTeam.col+'">Ausgewähltes Team: '+selectedTeam.ic+' '+selectedTeam.n+'</p>':'')+'<p>Leistungslevel und Pace-Bonus aller zehn WM-Teams im direkten Vergleich.</p>';
+  let h='<h1>🚗 Team-Fahrzeugleistungen</h1>'+(selectedTeam?'<p style="font-weight:700;color:'+selectedTeam.col+'">Ausgewähltes Team: '+selectedTeam.ic+' '+selectedTeam.n+'</p>':'')+'<p>Leistungslevel und Pace-Bonus aller zehn Teams im direkten Vergleich.</p>';
   const displayTeams=selectedIndex>=0&&selectedTeam?[selectedTeam,...TEAMS.filter((tm,i)=>i!==selectedIndex)]:TEAMS;
   displayTeams.forEach((tm)=>{
     const i=TEAMS.indexOf(tm);
@@ -8766,7 +8788,7 @@ window.openWMTeamPerformance=function(selectedIndex=-1,fromStandings=false){
       '<div style="height:10px;background:var(--panel2,#252a32);border-radius:8px;overflow:hidden;margin-top:5px"><i style="display:block;height:100%;width:'+performancePct+'%;background:'+tm.col+';border-radius:8px"></i></div>'+
       '<div class="stat-grid" style="margin:8px 0 4px!important;grid-template-columns:1fr 1fr">'+[['Top-Speed',rt.top],['Beschleunigung',rt.acc],['Kurven-Grip',rt.grip],['Handling & Aero',rt.hand]].map(a=>'<div>'+a[0]+' '+a[1]+'<div class="stat-bar"><i style="width:'+a[1]+'%"></i></div></div>').join('')+'</div>'+'<small>Rennbudget: '+tm.budgetBonus.toLocaleString(LANGSP())+' € · '+Math.round(tm.upgradeDiscount*100)+' % Upgrade-Rabatt</small></div>';
   });
-  h+='<button class="btn" onclick="'+(fromStandings?'showWMStandingsTab()':(wmIsFreeWeekend&&altEventActive?'loadAltStage()':'loadWMStage()'))+'">'+(fromStandings?'Zurück zur WM-Gesamtwertung':'Zurück zur laufenden WM')+'</button>';
+  h+='<button class="btn" onclick="'+(fromStandings?'showWMStandingsTab()':(wmIsFreeWeekend&&altEventActive?'loadAltStage()':'loadWMStage()'))+'">'+(fromStandings?'Zurück zur Meisterschaftswertung':'Zurück zur laufenden Meisterschaft')+'</button>';
   showCard(h,true);
 };
 
@@ -8792,9 +8814,9 @@ window.openTeamDeal=function(i){
   if(tmDeal.d===1&&!tmTerms(i,1).ok)tmDeal.d=2;
   const n=tmDeal.d,T=tmTerms(i,n),lbl=['Gering','Normal','Hoch'][T.lvl];
   showCard('<h1>'+tm.ic+' Vertragsgespräch</h1><p><b style="color:'+tm.col+'">'+tm.n+'</b></p>'+
-    '<div class="up" style="display:block;text-align:left"><b>Interesse des Teams: '+lbl+'</b><br><small>Abhängig von deinem Ruf ('+rep+' / '+tm.reqRep+')'+(lastWMPos?' und deinem WM-Gesamtplatz '+lastWMPos:'')+'. '+(T.lvl===0?'Bei geringem Interesse gibt es nur einen 2-Saison-Vertrag ohne Bonus.':T.lvl===1?'Das Team bietet dir beide Laufzeiten an.':'Das Team will dich unbedingt und zahlt den höchsten Unterschriftsbonus.')+'</small></div>'+
+    '<div class="up" style="display:block;text-align:left"><b>Interesse des Teams: '+lbl+'</b><br><small>Abhängig von deinem Ruf ('+rep+' / '+tm.reqRep+')'+(lastWMPos?' und deinem Meisterschaftsplatz '+lastWMPos:'')+'. '+(T.lvl===0?'Bei geringem Interesse gibt es nur einen 2-Saison-Vertrag ohne Bonus.':T.lvl===1?'Das Team bietet dir beide Laufzeiten an.':'Das Team will dich unbedingt und zahlt den höchsten Unterschriftsbonus.')+'</small></div>'+
     '<p style="text-align:left;font-weight:700;margin-bottom:0">Laufzeit</p><div class="maps">'+[1,2].map(k=>'<button class="chip'+(k===n?' on':'')+'" onclick="tmDealSet('+i+','+k+')" '+(tmTerms(i,k).ok?'':'disabled')+'>'+k+' Saison'+(k>1?'s':'')+'</button>').join('')+'</div>'+
-    '<div class="up" style="display:block;border-left:4px solid '+tm.col+';text-align:left"><b>📄 Vertragsentwurf</b><br>Team-Rennbudget (pro WM-Hauptrennen): <b>+'+fmtEur(tm.budgetBonus)+'</b><br>Unterschriftsbonus: <b>'+(T.bonus?'+'+fmtEur(T.bonus):'—')+'</b>'+(T.loyalty?'<br>Treuebonus: <b>+'+fmtEur(T.loyalty)+'</b>':'')+(T.buyout?'<br>Ablösesumme an dein altes Team: <b style="color:#ff8a7a">−'+fmtEur(T.buyout)+'</b>':'')+'<br><small>Während der Laufzeit ist kein Teamwechsel ohne Ablöse möglich.</small></div>'+
+    '<div class="up" style="display:block;border-left:4px solid '+tm.col+';text-align:left"><b>📄 Vertragsentwurf</b><br>Team-Rennbudget (pro Hauptrennen): <b>+'+fmtEur(tm.budgetBonus)+'</b><br>Unterschriftsbonus: <b>'+(T.bonus?'+'+fmtEur(T.bonus):'—')+'</b>'+(T.loyalty?'<br>Treuebonus: <b>+'+fmtEur(T.loyalty)+'</b>':'')+(T.buyout?'<br>Ablösesumme an dein altes Team: <b style="color:#ff8a7a">−'+fmtEur(T.buyout)+'</b>':'')+'<br><small>Während der Laufzeit ist kein Teamwechsel ohne Ablöse möglich.</small></div>'+
     '<button class="btn" onclick="signTeamContract('+i+','+n+')">✍️ Vertrag unterschreiben</button>'+(careerMail.some(m=>m.type==='team'&&m.teamId===i&&m.season===careerSeason+1&&m.status==='new')?'<button class="btn sec" onclick="declineTeamMail('+(careerMail.find(m=>m.type==='team'&&m.teamId===i&&m.season===careerSeason+1&&m.status==='new').id)+')">Angebot ablehnen</button>':'')+'<button class="btn sec" onclick="openMail()">Zurück zum Postfach</button>');
 };
 window.tmDealSet=function(i,k){tmDeal={i,d:k};window.openTeamDeal(i);};
@@ -8813,7 +8835,7 @@ window.signTeamContract=function(i,n){
 window.continueTeamContract=function(){
   if(!pendingSeasonTransition||teamContractSeasons<1)return;
   const tm=TEAMS[teamId];resolveTeamMails(teamId);
-  toast('🏁 Saison '+(careerSeason+1)+' bei '+teamInfo().n+' · Rennbudget pro WM-Lauf: '+fmtEur(tm.budgetBonus));
+  toast('🏁 Saison '+(careerSeason+1)+' bei '+teamInfo().n+' · Rennbudget pro Meisterschaftslauf: '+fmtEur(tm.budgetBonus));
   careerSeason++;pendingSeasonTransition=false;saveGame();menuCard();
 };
 
@@ -8930,12 +8952,12 @@ window.pickCareerTeam=function(){
     const i=TEAMS.indexOf(tm), pct=Math.round(((tm.pace||1)-1)*100);
     return '<button class="btn sec" style="text-align:left;align-items:flex-start;border-left:4px solid '+tm.col+';margin:5px 0" onclick="applyCareerTeam('+i+')">'+
       '<span><b style="color:'+tm.col+'">'+tm.ic+' '+tm.n+'</b> <small style="opacity:.7">· Performance +'+pct+' %</small>'+
-      '<br><small style="display:block;opacity:.8;font-weight:400">Rennbudget '+fmtEur(tm.budgetBonus)+' pro WM-Lauf · Upgrade-Rabatt '+Math.round(tm.upgradeDiscount*100)+' % · Forschung '+Math.round(tm.researchDiscount*100)+' %'+(tm.weeklyFP||tm.weeklyTP?' · '+tm.weeklyFP+' FP / '+tm.weeklyTP+' TP pro Woche':'')+'</small></span></button>';
+      '<br><small style="display:block;opacity:.8;font-weight:400">Rennbudget '+fmtEur(tm.budgetBonus)+' pro Meisterschaftslauf · Upgrade-Rabatt '+Math.round(tm.upgradeDiscount*100)+' % · Forschung '+Math.round(tm.researchDiscount*100)+' %'+(tm.weeklyFP||tm.weeklyTP?' · '+tm.weeklyFP+' FP / '+tm.weeklyTP+' TP pro Woche':'')+'</small></span></button>';
   }).join('');
   showCard('<div style="font-size:34px;margin:4px">🏁</div><h1>Team wählen</h1>'+
     '<p>'+uiT('Du startest deine Karriere in einem eigenen Rennstall. Beim Karrierestart entfällt die Ruf-Anforderung – du kannst <b>jedes</b> Team wählen. Die Liste ist vom <b>stärksten</b> zum schwächsten Team sortiert.','You start your career with your own team. At career start the reputation requirement is waived – you can choose <b>any</b> team. The list is sorted from the <b>strongest</b> to the weakest team.')+'</p>'+
     '<div style="max-height:52vh;overflow:auto;text-align:left">'+rows+'</div>'+
-    '<p><small>Das Team bestimmt Startteile, Forschung, Rabatte und dein Rennbudget pro WM-Hauptrennen. Stärkere Teams bringen mehr Leistung – und höhere Erwartungen an deine Ergebnisse.</small></p>');
+    '<p><small>Das Team bestimmt Startteile, Forschung, Rabatte und dein Rennbudget pro Hauptrennen. Stärkere Teams bringen mehr Leistung – und höhere Erwartungen an deine Ergebnisse.</small></p>');
 };
 window.applyCareerTeam=function(i){
   i=Number(i);
@@ -8984,7 +9006,7 @@ window.confirmCareerDifficulty=function(){
 window.applyCareerDifficulty=function(id){
   gameDifficulty=DIFFICULTIES.some(d=>d.id===id)?id:'adaptive';
   try{localStorage.setItem('rallyDifficulty',gameDifficulty)}catch(e){}
-  if(gameDifficulty!=='adaptive'){const sc=diffScaleValue();if(sc)aiScale=sc}
+  applyTierAiScale();
   saveGame();
   window.afterCareerSetup();
 };
@@ -9056,7 +9078,7 @@ function schoolFinish(total){
 }
 window.applyDaySetup=function(){
   const st=wmData[wmStage];
-  if(!st){toast('Kein WM-Lauf aktiv');return}
+  if(!st){toast('Kein Meisterschaftslauf aktiv');return}
   const w=(Array.isArray(st.dayWeather)&&Number.isFinite(st.dayWeather[wmDay]))?st.dayWeather[wmDay]:st.weather;
   const rec=recommendTireForConditions(st.biome,w,st.tType);
   if(!rec){toast('Für diese Bedingungen ist kein Reifen im Besitz');return}
@@ -10892,9 +10914,9 @@ const I18N={en:{
 '💾 Spielstände':'💾 Saves','Jede Karriere wird separat in einem der fünf Slots gespeichert. Laden überschreibt deinen aktuellen Fortschritt im aktiven Spiel, nicht die Slots. Mit 📤 Export / 📥 Import kannst du Spielstände sichern oder auf ein anderes Gerät übertragen.':'Each career is stored separately in one of five slots. Loading overwrites your current progress in the active game, not the slots. Use 📤 Export / 📥 Import to back up saves or move them to another device.',
 '— leer —':'— empty —','(AKTUELL)':'(CURRENT)','Gespeichert:':'Saved:','💾 Aktuellen speichern':'💾 Save current','💾 In freien Slot speichern':'💾 Save to free slot','🔒 Belegt':'🔒 Occupied','➕ Neue Karriere':'➕ New career','🔒 Nicht verfügbar':'🔒 Unavailable','📂 Laden':'📂 Load','📤 Export':'📤 Export','📥 Import':'📥 Import',
 'Neue Karriere in Slot ':'New career in slot ',' erstellt':' created','Ungültiger Slot':'Invalid slot',
-'Zurück zum Homescreen':'Back to home screen','← Zurück':'← Back','Zurück':'Back','Weiter →':'Next →','🚀 Karriere starten':'🚀 Start career','Tutorial überspringen':'Skip tutorial','🎓 Rallye-Schule öffnen':'🎓 Open Rallye School','← Zurück zum Tutorial':'← Back to tutorial','🎓 Zurück zum Tutorial':'🎓 Back to tutorial','🎓 Anfänger-Tutorial: Steuerung, Garage, Rallye-Schule & erste WM':'🎓 Beginner tutorial: controls, garage, rally school & first WC','🎓 Tutorial':'🎓 Tutorial','🎓 Schule':'🎓 School','🏅 Bestzeiten':'🏅 Best times','▾ Mehr':'▾ More','▴ Weniger':'▴ Less','▾ Mehr: Forschung, Team, Spielstände & Einstellungen':'▾ More: research, team, saves & settings','Einführung · ':'Introduction · ',
-'Teste dein Fahrzeug im freien Einzelrennen oder starte deine Karriere in der Weltmeisterschaft!':'Test your car in a free single race or start your career in the World Championship!',
-'🏷️ Teamnamen ändern':'🏷️ Rename team','💾 Spielstände verwalten (5 Slots)':'💾 Manage saves (5 slots)','⚙️ Einstellungen':'⚙️ Settings','🏁 Einzelrennen (Testfahrt)':'🏁 Single race (test drive)','Neue Weltmeisterschaft':'New World Championship','Weltmeisterschaft':'World Championship','🏆 WM-Trophy-Hall (':'🏆 Trophy Hall (','🔧 Garage (':'🔧 Car setup (','📬 Postfach':'📬 Mailbox','🔬 Forschung (':'🔬 Research (','Automatisch im Browser gespeichert':'Saved automatically in your browser','🗑️ Spielstand zurücksetzen':'🗑️ Reset save',
+'Zurück zum Homescreen':'Back to home screen','← Zurück':'← Back','Zurück':'Back','Weiter →':'Next →','🚀 Karriere starten':'🚀 Start career','Tutorial überspringen':'Skip tutorial','🎓 Rallye-Schule öffnen':'🎓 Open Rallye School','← Zurück zum Tutorial':'← Back to tutorial','🎓 Zurück zum Tutorial':'🎓 Back to tutorial','🎓 Anfänger-Tutorial: Steuerung, Garage, Rallye-Schule & erste Meisterschaft':'🎓 Beginner tutorial: controls, garage, rally school & first WC','🎓 Tutorial':'🎓 Tutorial','🎓 Schule':'🎓 School','🏅 Bestzeiten':'🏅 Best times','▾ Mehr':'▾ More','▴ Weniger':'▴ Less','▾ Mehr: Forschung, Team, Spielstände & Einstellungen':'▾ More: research, team, saves & settings','Einführung · ':'Introduction · ',
+'Teste dein Fahrzeug im freien Einzelrennen oder starte deine Karriere in der Meisterschaft!':'Test your car in a free single race or start your career in the championship!',
+'🏷️ Teamnamen ändern':'🏷️ Rename team','💾 Spielstände verwalten (5 Slots)':'💾 Manage saves (5 slots)','⚙️ Einstellungen':'⚙️ Settings','🏁 Einzelrennen (Testfahrt)':'🏁 Single race (test drive)','Neue Weltmeisterschaft':'New World Championship','Weltmeisterschaft':'World Championship','🏆 Trophy-Hall (':'🏆 Trophy Hall (','🔧 Garage (':'🔧 Car setup (','📬 Postfach':'📬 Mailbox','🔬 Forschung (':'🔬 Research (','Automatisch im Browser gespeichert':'Saved automatically in your browser','🗑️ Spielstand zurücksetzen':'🗑️ Reset save',
 'Hier kannst du Anzeige, Grafik, Gameplay, Spielsound und Sprache anpassen.':'Adjust the display, graphics, gameplay, game sound and language here.','Zurück zum Hauptmenü':'Back to main menu','🎛️ HUD-Einstellungen':'🎛️ HUD settings','🔊 Sound-Einstellungen':'🔊 Sound settings','Einzelrennen · Testfahrt':'Single race · Test drive','🏁 Testfahrt starten':'🏁 Start test drive',
 '🖥️ Grafik-Einstellungen':'🖥️ Graphics settings',
 '🎮 Gameplay-Einstellungen':'🎮 Gameplay settings',
@@ -10910,14 +10932,14 @@ const I18N={en:{
 /* nur ganze Textknoten (HUD, Ansagen) */
 exact:{'Zeit':'Time','Zustand':'Condition','⛽ Tank':'⛽ Fuel','Ansage: an':'Announcer: on','Ansage: aus':'Announcer: off','🏳️ Aufgeben':'🏳️ Give up','Sicher? Nochmal tippen':'Sure? Tap again','Rennen aufgegeben':'Race abandoned'}};
 const EN_TUT=[
-['Welcome to Rallye Stage!','You are starting a new career. This tutorial walks you through the whole game: controls, on-screen displays, the garage with buying advice, the <b>Rallye School</b> for practice and your first <b>World Championship (WC)</b>. At the end you start your first WC round – you can skip at any time.'],
+['Welcome to Rallye Stage!','You are starting a new career. This tutorial walks you through the whole game: controls, on-screen displays, the garage with buying advice, the <b>Rallye School</b> for practice and your first <b>championship</b>. At the end you start your first championship round – you can skip at any time.'],
 ['How to drive your rally car','<b>W / ↑</b> accelerate · <b>S / ↓</b> brake (car stops fully) · <b>B</b> or the reverse button = reverse gear<br><b>A / D</b> or <b>← / →</b> steer<br><b>Space</b> handbrake – tap it briefly in tight corners to swing the rear round<br><b>E / Shift</b> overboost, if unlocked<br><b>C</b> cycle camera · <b>M</b> announcer on/off · <b>R</b> restart<br><small>Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Brake before the corner, not in it – clean is faster than wild.</small>'],
 ['The on-screen displays','<b>“◀ Hairpin 200 m”</b> = corner in 200 m, the arrow shows the direction.<br><b>🛠️ Condition</b> = how intact your car is. Below about 35 % it loses power – ease off.<br><b>⛽ Fuel</b> = empty means limp mode, fill up more before long stages.<br><b>🏁 Bar at the top</b> = how much stage is still ahead.'],
 ['Garage: tyres, engine, chassis & aero','In the <b>garage</b> you buy and improve your parts. <b>Tyres</b> are unlocked from the start; every completed race weekend adds one category (engine → chassis → aero). Above the list you also find <b>research</b> and a button that picks the best equipment you own for the stage and weather. The fuel slider decides how far you get: long stages need more litres.'],
 ['Research & development','Research points (RP) unlock upgrades and new parts, such as the second manufacturing stage for higher part levels. Test runs and races give telemetry points (TP). Check research regularly – that is where your long-term pace comes from.'],
-['Rallye School: practise first, then the WC','In the <b>Rallye School</b> you practise the key mechanics in six short timed tests: braking point, handbrake in the hairpin, fuel management, staying clean, keeping condition and finishing with all four wheels. The medal (🥇 gold, 🥈 silver, 🥉 bronze) depends on how you drive, not on your position.<br><small>Every test is a real race on a matching stage. You can open the school any time from the menu under “🎓 Rallye School” – medals are saved.</small>'],
-['World Championship: how a weekend works','Each WC round is a weekend:<br><b>Friday & Saturday</b> = test runs. They give telemetry, and you may skip them.<br><b>Sunday</b> = the race. Only here do you earn WC points, prize money and trophies.<br>In the WC menu you pick the number of rounds (3, 5 or 8). Every round has its own map, weather and stage length – check the setup analysis in the garage beforehand.'],
-['Budget, sponsors & saves','Your budget pays for parts and upgrades, good results bring prize money and reputation. Sponsor offers arrive in the <b>mailbox</b>. The <b>saves</b> menu manages up to five careers; the game saves automatically in your browser.<br><br><b>Ready?</b> The next click starts your first WC.']];
+['Rallye School: practise first, then the championship','In the <b>Rallye School</b> you practise the key mechanics in six short timed tests: braking point, handbrake in the hairpin, fuel management, staying clean, keeping condition and finishing with all four wheels. The medal (🥇 gold, 🥈 silver, 🥉 bronze) depends on how you drive, not on your position.<br><small>Every test is a real race on a matching stage. You can open the school any time from the menu under “🎓 Rallye School” – medals are saved.</small>'],
+['Championship: how a weekend works','Each championship round is a weekend:<br><b>Friday & Saturday</b> = test runs. They give telemetry, and you may skip them.<br><b>Sunday</b> = the race. Only here do you earn championship points, prize money and trophies.<br>In the championship menu you pick the number of rounds (3, 5 or 8). Every round has its own map, weather and stage length – check the setup analysis in the garage beforehand.'],
+['Budget, sponsors & saves','Your budget pays for parts and upgrades, good results bring prize money and reputation. Sponsor offers arrive in the <b>mailbox</b>. The <b>saves</b> menu manages up to five careers; the game saves automatically in your browser.<br><br><b>Ready?</b> The next click starts your first championship.']];
 NEW_CAREER_TUTORIAL.forEach((t,i)=>{I18N.en[t.title]=EN_TUT[i][0];I18N.en[t.body]=EN_TUT[i][1]});
 Object.assign(I18N.exact,{'die':'select'});
 Object.assign(I18N.en,{
@@ -11016,7 +11038,7 @@ Object.assign(I18N.en,{
 "Du hast noch keinen Spielstand. Wähle unten bei": "You don't have a save yet. Below, at",
 "– das ist der normale Einstieg. Mit": "– that is the normal way to start. With",
 "lädst du stattdessen einen bestehenden Spielstand.": "you load an existing save instead.",
-"🎓 Erst das Tutorial ansehen (Steuerung, Garage & WM)": "🎓 Watch the tutorial first (controls, garage & championship)",
+"🎓 Erst das Tutorial ansehen (Steuerung, Garage & Meisterschaft)": "🎓 Watch the tutorial first (controls, garage & championship)",
 "Spielstand wählen": "Choose a save",
 "📂 Laden": "📂 Load",
 "Speichern nicht verfügbar": "Saving unavailable",
@@ -11029,7 +11051,7 @@ Object.assign(I18N.en,{
 "Willkommen bei Rallye Stage!": "Welcome to Rallye Stage!",
 "Du startest eine neue Karriere. Dieses Tutorial führt dich einmal komplett durch das Spiel: Steuerung, Anzeigen, Garage mit Kaufempfehlungen, die": "You are starting a new career. This tutorial walks you through the whole game: controls, displays, the garage with buying advice, the",
 "zum Üben und deine erste": "for practice and your first",
-". Am Ende startest du direkt deinen ersten WM-Lauf – jederzeit kannst du auch überspringen.": ". At the end you start your first championship round right away – you can skip at any time.",
+". Am Ende startest du direkt deinen ersten Meisterschaftslauf – jederzeit kannst du auch überspringen.": ". At the end you start your first championship round right away – you can skip at any time.",
 "So steuerst du dein Rallyeauto": "How to drive your rally car",
 "Bremsen (hält an)  ·": "Brake (car stops)  ·",
 "oder der Rückwärts-Button = Rückwärtsgang": "or the reverse button = reverse gear",
@@ -11047,20 +11069,20 @@ Object.assign(I18N.en,{
 "in jeder Kategorie, welches Teil aus deinem Besitz am besten zu Untergrund, Wetter und Streckentyp passt – mit einem Knopf zum direkten Ausrüsten. Nimm die Empfehlung, wenn du unsicher bist. Der Tankregler darüber entscheidet, wie weit du kommst: lange Etappen brauchen mehr Liter.": "shows for every category which part you own suits surface, weather and track type best – with a button to equip it directly. Follow the recommendation if you are unsure. The fuel slider above decides how far you get: long stages need more litres.",
 "Forschung & Entwicklung": "Research & development",
 "Mit Forschungspunkten (FP) schaltest du Upgrades und neue Teile frei, etwa die zweite Fertigungsstufe für höhere Teile-Level. Testläufe und Rennen bringen Telemetriepunkte (TP). Schau regelmäßig in die Forschung – dort liegt dein langfristiger Tempogewinn.": "Research points (RP) unlock upgrades and new parts, such as the second manufacturing stage for higher part levels. Test runs and races give telemetry points (TP). Check research regularly – that is where your long-term pace comes from.",
-"Rallye-Schule: erst üben, dann WM": "Rallye School: practise first, then the championship",
+"Rallye-Schule: erst üben, dann Meisterschaft": "Rallye School: practise first, then the championship",
 "übst du die wichtigsten Mechaniken in sechs kurzen Prüfungen gegen die Uhr: Bremspunkt, Handbremse in der Kehre, Sprit einteilen, sauber bleiben, Zustand halten und ohne Radverlust fahren. Die Medaille (🥇 Gold, 🥈 Silber, 🥉 Bronze) richtet sich nach deiner Fahrweise, nicht nach dem Platz.": "you practise the key mechanics in six short timed tests: braking point, handbrake in the hairpin, fuel management, staying clean, keeping condition and driving without losing a wheel. The medal (🥇 Gold, 🥈 Silver, 🥉 Bronze) depends on how you drive, not on your position.",
 "Jede Prüfung ist ein echtes Rennen auf der passenden Strecke. Öffnen kannst du die Schule jederzeit im Menü unter „🎓 Rallye-Schule“ – die Medaillen bleiben gespeichert.": "Every test is a real race on a matching track. You can open the school at any time in the menu under “🎓 Rallye School” – medals are kept.",
-"Weltmeisterschaft: so läuft ein Wochenende": "World Championship: how a weekend works",
-"Jeder WM-Lauf ist ein Wochenende:": "Every championship round is a weekend:",
+"Meisterschaft: so läuft ein Wochenende": "Championship: how a weekend works",
+"Jeder Meisterschaftslauf ist ein Wochenende:": "Every championship round is a weekend:",
 "= Testläufe. Sie bringen Telemetrie, du darfst sie mit „überspringen“ auslassen.": "= test runs. They give telemetry, and you may leave them out with “skip”.",
-"= das Rennen. Nur hier gibt es WM-Punkte, Preisgeld und Trophäen.": "= the race. Only here do you earn championship points, prize money and trophies.",
-"Im WM-Menü wählst du vorher die Anzahl der Läufe (3, 5 oder 8). Jeder Lauf hat eigene Karte, Wetter und Streckenlänge – prüfe vorher kurz die Setup-Analyse in der Garage.": "In the championship menu you first choose the number of rounds (3, 5 or 8). Every round has its own map, weather and stage length – check the setup analysis in the garage beforehand.",
+"= das Rennen. Nur hier gibt es Meisterschaftspunkte, Preisgeld und Trophäen.": "= the race. Only here do you earn championship points, prize money and trophies.",
+"Im Meisterschaftsmenü wählst du vorher die Anzahl der Läufe (3, 5 oder 8). Jeder Lauf hat eigene Karte, Wetter und Streckenlänge – prüfe vorher kurz die Setup-Analyse in der Garage.": "In the championship menu you first choose the number of rounds (3, 5 or 8). Every round has its own map, weather and stage length – check the setup analysis in the garage beforehand.",
 "Budget, Sponsoren & Spielstände": "Budget, sponsors & saves",
 "Dein Budget bezahlt Teile und Upgrades, gute Ergebnisse bringen Preisgeld und Ruf. Sponsoren-Angebote landen im": "Your budget pays for parts and upgrades, good results bring prize money and reputation. Sponsor offers arrive in the",
 ". Über": ". In",
 "Spielstände": "Saves",
 "verwaltest du bis zu fünf Karrieren; gespeichert wird automatisch im Browser.": "you manage up to five careers; the game saves automatically in your browser.",
-"Der nächste Klick startet deine erste WM.": "The next click starts your first championship.",
+"Der nächste Klick startet deine erste Meisterschaft.": "The next click starts your first championship.",
 "🏁 Einzelrennen (Übungsfahrt)": "🏁 Single race (practice drive)",
 "Ungültiger Speicherplatz.": "Invalid save slot.",
 "Ungültiger Speicherplatz": "Invalid save slot",
@@ -11143,7 +11165,7 @@ Object.assign(I18N.en,{
 "Nano-Werkstatt": "Nano workshop",
 "Selbstheilende Karosserie: Nach 5 s ohne Aufprall repariert sich das Auto bis 90 % Zustand. Nach rund 9 s ruhiger Fahrt wird außerdem ein abgerissenes Rad per Ersatzrad-Katapult wieder montiert.": "Self-healing bodywork: after 5 s without impact the car repairs itself up to 90 % condition. After about 9 s of calm driving a lost wheel is also refitted by spare wheel catapult.",
 "Der Forschungstag bringt +2 zusätzliche FP.": "The research day gives +2 extra RP.",
-"Am Forschungstag kannst du statt der Testfahrt den Simulator starten. Du bekommst FP und TP, ohne zu fahren (4 TP und 11 FP plus Team- und Archiv-Boni), und Prototypen reifen aus. Zusätzlich +1 TP pro WM-Testlauf (Fr/Sa).": "On research day you can run the simulator instead of the test drive. You get RP and TP without driving (4 TP and 11 RP plus team and archive bonuses), and prototypes mature. Also +1 TP per championship test run (Fri/Sat).",
+"Am Forschungstag kannst du statt der Testfahrt den Simulator starten. Du bekommst FP und TP, ohne zu fahren (4 TP und 11 FP plus Team- und Archiv-Boni), und Prototypen reifen aus. Zusätzlich +1 TP pro Testlauf (Fr/Sa).": "On research day you can run the simulator instead of the test drive. You get RP and TP without driving (4 TP and 11 RP plus team and archive bonuses), and prototypes mature. Also +1 TP per championship test run (Fri/Sat).",
 "Dein Renningenieur funkt live mit. Corner Cutting: Statt sofort 3 s Strafe bekommst du 3 s Zeit, zurück auf die Linie zu gehen. Gelingt das, entfällt die Strafe. Push-Call: Einmal pro Lauf 5 s lang +20 % Beschleunigung und +10 % Grip. Er kommt automatisch bei 75 % der Strecke oder sofort mit Taste Q. Dazu +10 % Preisgeld und +8 % Sponsorzahlungen.": "Your race engineer talks to you live. Corner cutting: instead of an instant 3 s penalty you get 3 s to return to the line. Succeed and the penalty is dropped. Push call: once per run, 5 s of +20 % acceleration and +10 % grip. It comes automatically at 75 % of the stage or immediately with Q. Plus +10 % prize money and +8 % sponsor payments.",
 "Vorgänger erforschen:": "Research prerequisite:",
 "Mind. 5 erforschte Knoten aus Stufe 1–2 (": "At least 5 researched nodes from tier 1–2 (",
@@ -11154,7 +11176,7 @@ Object.assign(I18N.en,{
 "Klicke auf einen Knoten in der Sternkarte, um Details, Verzweigungen und Prototyp-Effekte zu inspizieren.": "Click a node on the star map to inspect details, branches and prototype effects.",
 "· Stufe": "· Tier",
 "✨ Spezial-Feature · keine Nachteile": "✨ Special feature · no drawbacks",
-"· Prototyp-Phase: wirkt zu 70 %, reift nach 3 Fahrten (Rennen, WM-Testlauf, Forschungstag)": "· Prototype phase: 70 % effect, matures after 3 drives (race, championship test run, research day)",
+"· Prototyp-Phase: wirkt zu 70 %, reift nach 3 Fahrten (Rennen, Testlauf, Forschungstag)": "· Prototype phase: 70 % effect, matures after 3 drives (race, championship test run, research day)",
 "⚙️ Prototyp-Phase: wirkt sofort zu 70 % mit Kinderkrankheit (": "⚙️ Prototype phase: 70 % effect immediately with teething problems (",
 ") – reift nach 1 Testfahrt/Rennen auf 100 %.": ") – matures to 100 % after 1 test drive/race.",
 "⚖️ Exklusiv-Wahl: nur": "⚖️ Exclusive choice: only",
@@ -11254,7 +11276,7 @@ Object.assign(I18N.en,{
 "Vertragsgespräch für Saison": "Contract talks for season",
 "Fahrerangebot für Saison": "Driver offer for season",
 "Qualifying-Training & letzte Abstimmung für das Rennen": "Qualifying practice & final setup for the race",
-"Das echte Wertungsrennen um WM-Punkte & Sponsorenprämien!": "The real scoring race for championship points & sponsor bonuses!",
+"Das echte Wertungsrennen um Meisterschaftspunkte & Sponsorenprämien!": "The real scoring race for championship points & sponsor bonuses!",
 "Sahara & Küsten Raid": "Sahara & Coast Raid",
 "Granit & Schotter Masters": "Granite & Gravel Masters",
 "Schotterjäger": "Gravel hunter",
@@ -11272,7 +11294,7 @@ Object.assign(I18N.en,{
 "· Saison": "· Season",
 "Der Titelkampf nimmt Fahrt auf": "The title fight heats up",
 "Noch ist die Meisterschaft offen. Jeder Punkt kann am Saisonende entscheidend sein.": "The championship is still open. Every point can be decisive at the end of the season.",
-"👑 Du übernimmst die WM-Führung!": "👑 You take the championship lead!",
+"👑 Du übernimmst die Meisterschaftsführung!": "👑 You take the championship lead!",
 "Du stehst jetzt an der Spitze der Gesamtwertung. Die Verfolger müssen antworten.": "You now top the overall standings. The chasers have to respond.",
 "🔥 Titelkampf auf Messers Schneide": "🔥 Title fight on a knife edge",
 "Punkte trennen dich von der Spitze. Ein einziger starker Lauf kann die Führung drehen.": "points separate you from the top. A single strong round can flip the lead.",
@@ -11280,7 +11302,7 @@ Object.assign(I18N.en,{
 "in der Meisterschaft.": "in the championship.",
 ". Im nächsten Lauf ist eine Antwort gefragt.": ". An answer is needed in the next round.",
 "Vor dir liegt": "Ahead of you is",
-"WM-Platz": "Championship position",
+"Meisterschaftsplatz": "Championship position",
 "· Rückstand zur Spitze:": "· Gap to leader:",
 "Punkte ·": "points ·",
 "Fahrer": "Driver",
@@ -11358,9 +11380,9 @@ Object.assign(I18N.en,{
 "Wähle dein nächstes Rennen.": "Choose your next race.",
 "· Karriere-Saison": "· Career season",
 "Trophäe #": "Trophy #",
-"Für jeden WM-Streckensieg erhältst du eine eigene Trophäe. Mehrfachsiege auf derselben Strecke werden separat gesammelt.": "You get a trophy for every championship stage win. Repeat wins on the same track are collected separately.",
+"Für jeden Streckensieg erhältst du eine eigene Trophäe. Mehrfachsiege auf derselben Strecke werden separat gesammelt.": "You get a trophy for every championship stage win. Repeat wins on the same track are collected separately.",
 "Gesammelte Trophäen:": "Trophies collected:",
-"Noch keine Trophäen. Gewinne ein WM-Hauptrennen auf Platz 1, um deine erste Trophäe zu erhalten.": "No trophies yet. Win a championship main race in 1st place to earn your first trophy.",
+"Noch keine Trophäen. Gewinne ein Hauptrennen auf Platz 1, um deine erste Trophäe zu erhalten.": "No trophies yet. Win a championship main race in 1st place to earn your first trophy.",
 "▶ Zurück ins Rennen": "▶ Back to the race",
 "⛶ Vollbild aus": "⛶ Exit fullscreen",
 "🔠 Schriftgröße:": "🔠 Font size:",
@@ -11453,7 +11475,7 @@ Object.assign(I18N.en,{
 "Dein bestehender Vertrag": "Your existing contract",
 "Es sind noch": "There are still",
 "vertraglich vereinbart. Bei Erfüllung erhältst du das Rennbudget von": "agreed by contract. If you fulfil it, you receive the race budget of",
-"✅ Vertrag erfüllen · Rennbudget je WM-Lauf": "✅ Fulfil contract · race budget per championship round",
+"✅ Vertrag erfüllen · Rennbudget je Meisterschaftslauf": "✅ Fulfil contract · race budget per championship round",
 "Neue Partner melden sich selbstständig per Postfach, sobald dein Ruf die Voraussetzungen erfüllt. Hier verwaltest du deine laufenden Verträge.": "New partners contact you by mail as soon as your reputation meets the requirements. Manage your current contracts here.",
 "Sponsorplätze belegt": "Sponsor slots used",
 "pro Rennen · Ziel Platz ≤": "per race · target position ≤",
@@ -11479,7 +11501,7 @@ Object.assign(I18N.en,{
 "⚖️ 50 L Standard-Füllung": "⚖️ 50 L standard fill",
 "🐢 Mehr Kraftstoffgewicht · größere Sicherheitsreserve": "🐢 More fuel weight · bigger safety reserve",
 "📍 Freies Wochenende (Noch kein Event gewählt)": "📍 Free weekend (no event chosen yet)",
-"Nächster WM-Lauf": "Next championship round",
+"Nächster Meisterschaftslauf": "Next championship round",
 "Zufall-Wetter": "Random weather",
 "Motor": "Engine",
 "Reifen": "Tyres",
@@ -11516,8 +11538,8 @@ Object.assign(I18N.en,{
 "Jedes Meisterschafts-Wochenende besteht aus": "Every championship weekend consists of",
 "und dem": "and the",
 "Sonntags-Rennen": "Sunday race",
-"Auf jedes WM-Wochenende folgt ein freies Wochenende mit alternativen Langstrecken-Etappenrennen!": "Every championship weekend is followed by a free weekend with alternative long-distance stage races!",
-"WM-Läufe": "Championship rounds",
+"Auf jedes Meisterschafts-Wochenende folgt ein freies Wochenende mit alternativen Langstrecken-Etappenrennen!": "Every championship weekend is followed by a free weekend with alternative long-distance stage races!",
+"Meisterschaftsläufe": "Championship rounds",
 "3 Läufe": "3 rounds",
 "5 Läufe": "5 rounds",
 "8 Läufe": "8 rounds",
@@ -11525,7 +11547,7 @@ Object.assign(I18N.en,{
 "Alle Wochen & Tage der laufenden Weltmeisterschaft im Überblick (Mo–So).": "All weeks & days of the current championship at a glance (Mon–Sun).",
 "· Forschung:": "· Research:",
 "🏆 Platz": "🏆 Position",
-"WM-Punkte": "Championship points",
+"Meisterschaftspunkte": "Championship points",
 "Et., 1. Platz": "stages, 1st place",
 "· 1. Platz": "· 1st place",
 "📍 JETZT WÄHLBAR": "📍 AVAILABLE NOW",
@@ -11551,13 +11573,13 @@ Object.assign(I18N.en,{
 "🏁 Etappenrennen starten (Langstrecken-Quest wählen)": "🏁 Start stage race (choose endurance quest)",
 "↩️ Zurück zur Auswahl": "↩️ Back to selection",
 "Übersprungen": "Skipped",
-"Zwischen den WM-Läufen hast du Zeit für freiwillige, extrem lange Langstrecken-Rallyes mit mehreren Etappen und fetten Preisgeldern (1. Platz 30.000 € – 50.000 €).": "Between championship rounds you have time for optional, extremely long endurance rallies with several stages and big prize money (1st place €30,000 – €50,000).",
+"Zwischen den Meisterschaftsläufen hast du Zeit für freiwillige, extrem lange Langstrecken-Rallyes mit mehreren Etappen und fetten Preisgeldern (1. Platz 30.000 € – 50.000 €).": "Between championship rounds you have time for optional, extremely long endurance rallies with several stages and big prize money (1st place €30,000 – €50,000).",
 "Wähle ein Event oder ruhe dich aus:": "Choose an event or take a rest:",
 "📅 Vollständiger Saison-Kalender (Mo–So)": "📅 Full season calendar (Mon–Sun)",
 "💰 1. Platz:": "💰 1st place:",
 "· 2. Platz:": "· 2nd place:",
 "€ · 3. Platz:": "€ · 3rd place:",
-"🏠 Hauptmenü (WM pausieren & speichern)": "🏠 Main menu (pause & save championship)",
+"🏠 Hauptmenü (pausieren & speichern)": "🏠 Main menu (pause & save championship)",
 "🛞 Reifen für heute montieren": "🛞 Fit tyres for today",
 "Schäden bleiben über die Etappen des Wochenendes erhalten. Im Servicepark kannst du das Auto kostenlos reparieren.": "Damage carries over across the weekend's stages. You can repair the car for free in the service park.",
 "starten (Quest wählen)": "start (choose quest)",
@@ -11566,12 +11588,12 @@ Object.assign(I18N.en,{
 "Zurück zur Etappe": "Back to the stage",
 "Im Einzelrennen-Testmodus gibt es keine Gegner oder Abzüge.": "In single race test mode there are no opponents or deductions.",
 "Das Etappenrennen und dieses freie Wochenende sind damit beendet (": "This ends the stage race and the free weekend (",
-"). Deine Crew transportiert das Auto zurück, um es für das kommende WM-Wochenende vorzubereiten.": "). Your crew transports the car back to prepare it for the coming championship weekend.",
-"➡️ Weiter zu WM-Lauf": "➡️ Continue to championship round",
+"). Deine Crew transportiert das Auto zurück, um es für das kommende Meisterschafts-Wochenende vorzubereiten.": "). Your crew transports the car back to prepare it for the coming championship weekend.",
+"➡️ Weiter zu Meisterschaftslauf": "➡️ Continue to championship round",
 "💥 Ausfall im": "💥 Retirement in",
 "Da es nur der": "Since it is only the",
 "keine Strafe": "no penalty",
-"für die WM-Wertung! Deine Mechaniker machen das Auto für": "for the championship standings! Your mechanics prepare the car for",
+"für die Meisterschaftswertung! Deine Mechaniker machen das Auto für": "for the championship standings! Your mechanics prepare the car for",
 "➡️ Weiter zu": "➡️ Continue to",
 "Keine Platzierung und": "No placing and",
 "für dieses Rennen.": "for this race.",
@@ -11589,24 +11611,24 @@ Object.assign(I18N.en,{
 "Platz": "Position",
 "· Kein Preisgeld im Testlauf · Rest-Sprit:": "· No prize money in a test run · fuel left:",
 "Die Strecke bleibt für": "The track for",
-") identisch – nur das Wetter kann wechseln (Prognose im WM-Menü).": "stays identical – only the weather may change (forecast in the championship menu).",
+") identisch – nur das Wetter kann wechseln (Prognose im Meisterschaftsmenü).": "stays identical – only the weather may change (forecast in the championship menu).",
 "Unbekannte Strecke": "Unknown track",
 "Ziel!": "Finish!",
 "· Platz": "· Position",
-"🏆 WM-Streckentrophäe gewonnen!": "🏆 Championship stage trophy won!",
+"🏆 Streckentrophäe gewonnen!": "🏆 Championship stage trophy won!",
 "(Ziel Platz ≤": "(Target position ≤",
 "Ziel! Platz": "Finish! Position",
-"WM-Prämie:": "Championship bonus:",
+"Prämie:": "Championship bonus:",
 "📬 Neue Team-Angebote im Postfach ansehen": "📬 View new team offers in the mailbox",
 "Ausgewähltes Team:": "Selected team:",
-"Leistungslevel und Pace-Bonus aller zehn WM-Teams im direkten Vergleich.": "Performance level and pace bonus of all ten teams side by side.",
+"Leistungslevel und Pace-Bonus aller zehn Teams im direkten Vergleich.": "Performance level and pace bonus of all ten teams side by side.",
 "✓ verfügbar": "✓ available",
-"Zurück zur WM-Gesamtwertung": "Back to championship standings",
-"Zurück zur laufenden WM": "Back to the current championship",
+"Zurück zur Meisterschaftswertung": "Back to championship standings",
+"Zurück zur laufenden Meisterschaft": "Back to the current championship",
 "Vertragsgespräch": "Contract talks",
 "Interesse des Teams:": "Team interest:",
 "Abhängig von deinem Ruf (": "Depends on your reputation (",
-"und deinem WM-Gesamtplatz": "and your championship position",
+"und deinem Meisterschaftsplatz": "and your championship position",
 "Bei geringem Interesse gibt es nur einen 2-Saison-Vertrag ohne Bonus.": "With low interest you only get a 2-season contract without bonus.",
 "Das Team bietet dir beide Laufzeiten an.": "The team offers you both durations.",
 "Das Team will dich unbedingt und zahlt den höchsten Unterschriftsbonus.": "The team really wants you and pays the highest signing bonus.",
@@ -11639,7 +11661,7 @@ Object.assign(I18N.en,{
 "Team wählen. Die Liste ist vom": "Choose a team. The list is sorted from the",
 "stärksten": "strongest",
 "zum schwächsten Team sortiert.": "to the weakest team.",
-"Das Team bestimmt Startteile, Forschung, Rabatte und dein Rennbudget pro WM-Hauptrennen. Stärkere Teams bringen mehr Leistung – und höhere Erwartungen an deine Ergebnisse.": "The team determines starting parts, research, discounts and your race budget per championship main race. Stronger teams bring more performance – and higher expectations.",
+"Das Team bestimmt Startteile, Forschung, Rabatte und dein Rennbudget pro Hauptrennen. Stärkere Teams bringen mehr Leistung – und höhere Erwartungen an deine Ergebnisse.": "The team determines starting parts, research, discounts and your race budget per championship main race. Stronger teams bring more performance – and higher expectations.",
 "Team nicht gefunden": "Team not found",
 "🏁 Team gewählt:": "🏁 Team chosen:",
 "Schwierigkeit wählen": "Choose difficulty",
@@ -11841,7 +11863,7 @@ Object.assign(I18N.en,{
 "🛡️ Sicherung geladen": "🛡️ Backup loaded",
 "Leer": "Empty",
 "Rallye-Schule": "Rallye School",
-"Weltmeisterschaft (WM)": "World Championship (WC)",
+"Meisterschaft": "Championship (WC)",
 "Gas geben  ·": "Accelerate  ·",
 "Leertaste": "Space",
 "Overboost, sofern freigeschaltet": "Overboost, if unlocked",
@@ -11856,7 +11878,7 @@ Object.assign(I18N.en,{
 "Sonntag": "Sunday",
 "Postfach": "mailbox",
 "Bereit?": "Ready?",
-"🏆 Erste WM starten": "🏆 Start first championship",
+"🏆 Erste Meisterschaft starten": "🏆 Start first championship",
 "Unbekannter Speicherfehler": "Unknown storage error",
 "📋 Code kopieren": "📋 Copy code",
 "⬇️ Als Datei speichern": "⬇️ Save as file",
@@ -11999,7 +12021,7 @@ Object.assign(I18N.en,{
 "Sponsoring-Anfrage:": "Sponsorship enquiry:",
 "Freitag": "Friday",
 "1. Testlauf": "Test run 1",
-"Streckenbesichtigung & Shakedown (ohne WM-Risiko)": "Recce & shakedown (no championship risk)",
+"Streckenbesichtigung & Shakedown (ohne Risiko)": "Recce & shakedown (no championship risk)",
 "Samstag": "Saturday",
 "2. Testlauf": "Test run 2",
 "Hauptrennen": "Main race",
@@ -12081,17 +12103,17 @@ Object.assign(I18N.en,{
 "Etappen):": "stages):",
 "🏁 Jetzt starten!": "🏁 Start now!",
 "🛠️ Zustand unter 35 %? Lieber Tempo raus": "🛠️ Condition below 35 %? Better ease off",
-"🏆 Laufende WM fortsetzen (Lauf": "🏆 Resume championship (round",
+"🏆 Laufende Meisterschaft fortsetzen (Lauf": "🏆 Resume championship (round",
 "🏷️ Teamname": "🏷️ Team name",
 "🛡️ Sicherung laden": "🛡️ Load backup",
 "Jetzt exportieren": "Export now",
 "💾 Automatisch gespeichert": "💾 Saved automatically",
-"% · WM-Rennbudget: +": "% · Championship race budget: +",
+"% · Rennbudget: +": "% · Championship race budget: +",
 "€ · Upgrade-Rabatt:": "€ · Upgrade discount:",
 "🤝 Sponsoren:": "🤝 Sponsors:",
 "· ⭐ Ruf:": "· ⭐ Reputation:",
 "🎓 Schule (": "🎓 School (",
-"🏆 WM-Trophy-Hall": "🏆 Championship Trophy Hall",
+"🏆 Trophy-Hall": "🏆 Championship Trophy Hall",
 "⛶ Vollbild an": "⛶ Enter fullscreen",
 "📲 App installieren": "📲 Install app",
 "Dunst": "Haze",
@@ -12156,7 +12178,7 @@ Object.assign(I18N.en,{
 "📄 Vertragsangebot": "📄 Contract offer",
 "Laufzeit:": "Duration:",
 "Dein Status": "Your status",
-"pro WM-Hauptrennen.": "per championship main race.",
+"pro Hauptrennen.": "per championship main race.",
 "als Sponsor aktiviert": "activated as sponsor",
 "Aktive Sponsoren": "Active sponsors",
 "· ⭐ Ruf": "· ⭐ Reputation",
@@ -12174,7 +12196,7 @@ Object.assign(I18N.en,{
 "⚡ Weniger Kraftstoffgewicht · kleinere Reichweite": "⚡ Less fuel weight · shorter range",
 "Etappen)": "stages)",
 "📏 Marathon (~65 L/Et.)": "📏 Marathon (~65 L/stage)",
-"📍 Streckeninfo · WM-Lauf": "📍 Track info · championship round",
+"📍 Streckeninfo · Meisterschaftslauf": "📍 Track info · championship round",
 "Zufall-Karte": "Random map",
 "📍 Streckeninfo · Einzelrennen": "📍 Track info · single race",
 "% Upgrade-Rabatt ·": "% upgrade discount ·",
@@ -12209,13 +12231,13 @@ Object.assign(I18N.en,{
 "· Crash-Schadensreduktion": "· Crash damage reduction",
 "Freitag (1. Testlauf)": "Friday (test run 1)",
 "Samstag (2. Testlauf)": "Saturday (test run 2)",
-"🏆 WM Starten": "🏆 Start championship",
+"🏆 Meisterschaft starten": "🏆 Start championship",
 "Mai": "May",
 "Okt": "Oct",
 "Aktuelle Woche:": "Current week:",
 "Woche": "Week",
 "· Konto:": "· Balance:",
-"🏆 WM-Lauf": "🏆 Championship round",
+"🏆 Meisterschaftslauf": "🏆 Championship round",
 "✈️ Anreise": "✈️ Travel",
 "🔧 Aufbau": "🔧 Set-up",
 "Servicepark": "Service park",
@@ -12253,16 +12275,16 @@ Object.assign(I18N.en,{
 "Etappen (Fast 100% Tank je Etappe · Durchlaufender Timer)": "stages (almost 100% tank per stage · continuous timer)",
 "€ (absteigend) · 🔒 Keine Auto-Konfig zwischen Etappen": "€ (descending) · 🔒 No car setup between stages",
 "Teilnehmen": "Enter event",
-"⏭️ Freies Wochenende auslassen & direkt zu WM-Lauf": "⏭️ Skip free weekend & go straight to championship round",
+"⏭️ Freies Wochenende auslassen & direkt zu Meisterschaftslauf": "⏭️ Skip free weekend & go straight to championship round",
 "📬 Postfach (⭐": "📬 Mailbox (⭐",
 "Offen": "Open",
 "Jetzt dran!": "Up now!",
-"WM-Lauf": "Championship round",
+"Meisterschaftslauf": "Championship round",
 "🌦️ Wochenend-Prognose & Reifenplan": "🌦️ Weekend forecast & tyre plan",
 "🔧 Servicepark · Zustand": "🔧 Service park · condition",
 "Voll reparieren": "Full repair",
-"📊 WM-Gesamtwertung": "📊 Championship standings",
-"WM-Gesamtwertung": "Championship standings",
+"📊 Meisterschaftswertung": "📊 Championship standings",
+"Meisterschaftswertung": "Championship standings",
 "Pkte": "Pts",
 "Gesamtzeit": "Total time",
 "🚗 Teamleistungen anzeigen": "🚗 Show team performance",
@@ -12283,7 +12305,7 @@ Object.assign(I18N.en,{
 "🏳️ Aufgegeben": "🏳️ Gave up",
 "💥 DNF · Ausfall!": "💥 DNF · retired!",
 "(Freies Wochenende)": "(Free weekend)",
-"🏆 WM-Endabrechnung": "🏆 Championship final results",
+"🏆 Meisterschafts-Endabrechnung": "🏆 Championship final results",
 "⛽ Service- & Tankstopp · Etappe": "⛽ Service & fuel stop · stage",
 "⏱️ Durchlaufende Gesamtzeit": "⏱️ Running total time",
 "⛽ Live-Tankstopp:": "⛽ Live fuel stop:",
@@ -12310,20 +12332,20 @@ Object.assign(I18N.en,{
 "Testlauf-Platzierung:": "Test run placing:",
 "Testzeit": "Test time",
 "Testlauf": "Test run",
-"🏁 WM-Lauf Hauptrennen": "🏁 Championship main race",
+"🏁 Meisterschaftslauf Hauptrennen": "🏁 Championship main race",
 "Renn-Preisgeld:": "Race prize money:",
 "· Team-Rennbudget:": "· Team race budget:",
-"· WM-Pkte:": "· Champ. pts:",
-"🏆 WM-Endstand 🏆": "🏆 Final championship standings 🏆",
+"· Pkte:": "· Champ. pts:",
+"🏆 Meisterschafts-Endstand 🏆": "🏆 Final championship standings 🏆",
 "· Ruf-Bonus:": "· Reputation bonus:",
 "🚗 Team-Fahrzeugleistungen": "🚗 Team car performance",
 "Rennbudget:": "Race budget:",
 "% Upgrade-Rabatt": "% upgrade discount",
 "Gering": "Low",
-"Team-Rennbudget (pro WM-Hauptrennen):": "Team race budget (per championship main race):",
+"Team-Rennbudget (pro Hauptrennen):": "Team race budget (per championship main race):",
 "Unterschriftsbonus:": "Signing bonus:",
 "Treuebonus:": "Loyalty bonus:",
-"· Rennbudget pro WM-Lauf:": "· Race budget per championship round:",
+"· Rennbudget pro Meisterschaftslauf:": "· Race budget per championship round:",
 "🧰 Ausgebessert:": "🧰 Patched up:",
 "💾 Setup als Preset": "💾 Save setup as preset",
 "Empfehlung": "Recommendation",
@@ -12336,10 +12358,10 @@ Object.assign(I18N.en,{
 "🥈 Silber": "🥈 Silver",
 "Starten": "Start",
 "🎓 Rallye-Schule": "🎓 Rallye School",
-"pro WM-Lauf · Upgrade-Rabatt": "per championship round · Upgrade discount",
+"pro Meisterschaftslauf · Upgrade-Rabatt": "per championship round · Upgrade discount",
 "TP pro Woche": "TP per week",
 "Auswertung": "Evaluation",
-"Kein WM-Lauf aktiv": "No championship round active",
+"Kein Meisterschaftslauf aktiv": "No championship round active",
 "Tank leer, Notlauf": "Tank empty, limp mode",
 "Achtung, Tank fast leer": "Warning, tank almost empty",
 "🚀 Sprung!": "🚀 Jump!",
@@ -12411,7 +12433,7 @@ Object.assign(I18N.en,{
 "Freitag & Samstag sind": "On Friday & Saturday there are",
 "Testläufe": "test runs",
 "– du darfst sie mit „überspringen“ auslassen. Zählen tut der": "– you may leave them out with “skip”. What counts is the",
-": dort gibt es WM-Punkte und Preisgeld. Tipp: Vorher in der Garage die 🧠 Setup-Analyse ansehen und die Empfehlung ausrüsten.": ": that is where championship points and prize money are. Tip: check the 🧠 setup analysis in car setup first and equip the recommendation.",
+": dort gibt es Meisterschaftspunkte und Preisgeld. Tipp: Vorher in der Garage die 🧠 Setup-Analyse ansehen und die Empfehlung ausrüsten.": ": that is where championship points and prize money are. Tip: check the 🧠 setup analysis in car setup first and equip the recommendation.",
 "🧠 Tank-Strategie": "🧠 Fuel strategy",
 "Weniger Sprit = kürzerer Stopp & leichteres Auto, aber eine volle Etappe braucht ~90 L (Gas wegnehmen spart). Leerer Tank = Notlauf mit 45 % Gas.": "Less fuel = shorter stop & lighter car, but a full stage needs ~90 L (lifting off saves fuel). Empty tank = limp mode at 45 % throttle.",
 "ℹ️ Später änderbar": "ℹ️ Can be changed later",
@@ -12463,7 +12485,7 @@ Object.assign(I18N.en,{
 "NICHT GEKAUFT": "NOT BOUGHT",
 "🔒 Erforsche Fertigungs-Stufe II für Stufe 15": "🔒 Research manufacturing stage II for level 15",
 "🔒 Erforsche Werksteam-Fertigung III für Stufe 20": "🔒 Research works manufacturing III for level 20",
-"🎓 Deine erste WM": "🎓 Your first championship",
+"🎓 Deine erste Meisterschaft": "🎓 Your first championship",
 "🤝 Sponsoren-Auszahlung": "🤝 Sponsor payout",
 "⭐ DEIN TEAM": "⭐ YOUR TEAM",
 "🛑 JETZT BREMSEN": "🛑 BRAKE NOW",
@@ -12596,7 +12618,7 @@ window.langContinue=async function(){
 };
 /* Sprache ist global: Neue Karrieren fragen sie nie erneut ab. */
 const _createNewCareerCore=window.createNewCareer;
-/* Karriere wird erst durch einen aktiven Klick auf „Erste WM starten“ angelegt.
+/* Karriere wird erst durch einen aktiven Klick auf „Erste Meisterschaft starten“ angelegt.
    Teamwahl und Speichervorgang laufen danach automatisch weiter. */
 let careerStartConfirmed=false,pendingCareerSlot=0;
 window.confirmCareerStart=function(){
@@ -12615,7 +12637,7 @@ window.createNewCareer=async function(slot){
     pendingCareerSlot=slot;
     showCard('<div style="font-size:34px;margin:4px">🏁</div><h1>'+uiT('Neue Karriere','New career')+' · Slot '+slot+'</h1>'+
       '<p>'+uiT('Als Nächstes wählst du dein Team und die Schwierigkeit. Gespeichert wird erst, wenn du die Karriere wirklich startest.','Next you choose your team and difficulty. Nothing is saved until you actually start the career.')+'</p>'+
-      '<button class="btn" onclick="window.confirmCareerStart()">🏆 '+uiT('Erste WM starten','Start first championship')+'</button>'+
+      '<button class="btn" onclick="window.confirmCareerStart()">🏆 '+uiT('Erste Meisterschaft starten','Start first championship')+'</button>'+
       '<button class="btn sec" onclick="openSaveSlots()">← '+uiT('Zurück','Back')+'</button>');
     return false;
   }
@@ -18549,7 +18571,7 @@ async function cgBoot(){
   if(main)return;
   /* Neue Spieler starten direkt mit dem Fahr-Tutorial; loadGame() hat das bereits
      übernommen. Danach geht es ins Hauptmenü – Karriere und Teamwahl starten erst
-     mit dem ausdrücklichen Klick auf „Erste WM starten“. */
+     mit dem ausdrücklichen Klick auf „Erste Meisterschaft starten“. */
   awaitingFirstCareer=true;
   return;
 }
