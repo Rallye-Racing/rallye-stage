@@ -1185,8 +1185,12 @@ window.finishGameplaySettings=window.finishGfxSettings;
    Browser starten Audio erst nach einer Eingabe, deshalb beginnt die Musik im
    Gesten-Listener beim Sounddesign. Der Bus haengt am Master, damit Portal-Stummschaltung greift. */
 const MUSIC_FILE='Apex_Pursuit.mp3';
+/* Dekodiert belegt der Track bei 48 kHz rund 65 MB. Deshalb zwei Sparmassnahmen:
+   Dekodierung mit 24 kHz (oberhalb 12 kHz liegt im Mix praktisch nichts) und
+   Freigabe des Puffers, sobald die Musik laenger aus ist – im Rennen also leer. */
+const MUSIC_RATE=24000;
 let musicBuf=null,musicSrc=null,musicBus=null,musicTickAt=0,musicLoopStart=0,musicLoopEnd=0;
-let musicLoading=false,musicFailed=false;
+let musicLoading=false,musicFailed=false,musicIdleAt=0;
 /* Laeuft gerade eine Fahrt? Nur dann duerfen Motor, Reifen und Wind klingen. */
 function raceLive(){
   if(state!=='play'&&state!=='count')return false;
@@ -1253,9 +1257,19 @@ function musicLoad(){
   musicLoading=true;
   fetch(MUSIC_FILE)
     .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()})
-    .then(b=>A.decodeAudioData(b))
+    .then(b=>{
+      /* Ein Offline-Kontext mit 24 kHz dekodiert direkt auf die halbe Datenmenge. */
+      try{return new OfflineAudioContext(1,MUSIC_RATE,MUSIC_RATE).decodeAudioData(b)}
+      catch(e){return A.decodeAudioData(b)}
+    })
     .then(b=>{musicBuf=musicPrepare(b);musicLoading=false;musicTickAt=0})
     .catch(e=>{musicFailed=true;musicLoading=false;console.warn('Titelmusik konnte nicht geladen werden:',MUSIC_FILE,e)});
+}
+/* Quelle stoppen, dann darf der Puffer weg – sonst haelt die laufende Quelle ihn. */
+function musicRelease(){
+  try{if(musicSrc)musicSrc.stop()}catch(e){}
+  try{if(musicSrc)musicSrc.disconnect()}catch(e){}
+  musicSrc=null;musicBuf=null;musicLoopStart=0;musicLoopEnd=0;
 }
 function musicStart(){
   if(musicSrc||!musicBuf||!musicSetup())return;
@@ -1273,7 +1287,11 @@ function musicTick(){
   try{bus.gain.setTargetAtTime(target,au.A.currentTime,.45)}catch(e){}
   /* Die Schleife laeuft dauerhaft; lauter und leiser macht nur der Bus. So setzt die
      Musik nach einem Rennen an derselben Stelle wieder ein. */
-  if(target>.002){musicLoad();musicStart()}
+  if(target>.002){musicIdleAt=0;musicLoad();musicStart()}
+  else{
+    if(!musicIdleAt)musicIdleAt=now;
+    if(musicBuf&&now-musicIdleAt>8000){musicIdleAt=0;musicRelease()}
+  }
 }
 function applyMusicVolume(){musicTickAt=0;try{musicTick()}catch(e){}}
 try{document.documentElement.style.setProperty('--hud-scale',hudScale.toFixed(2))}catch(e){}
