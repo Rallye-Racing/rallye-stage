@@ -1809,6 +1809,8 @@ function buildSavePayload(){
     liveryMainColor,
     activeSaveSlot,
     careerSeason,
+    careerHome,
+    careerTier,
     weekendsDone,
     pendingSeasonTransition,
     fuelLoad,
@@ -1838,6 +1840,7 @@ function buildSavePayload(){
     wmTrophies,
     wmData: wmData.map(st => ({
       biomeName: st.biome ? st.biome.n : BIOMES[0].n,
+      loc: Number.isInteger(st.loc) ? st.loc : null,
       tType: st.tType,
       tLen: st.tLen,
       weather: st.weather,
@@ -1908,6 +1911,8 @@ function applySavePayload(d){
   liveryTemplateIndex = Number.isInteger(d.liveryTemplateIndex) ? Math.max(-1,Math.min((window.__liveryArtCount||1e9)-1,d.liveryTemplateIndex)) : -1;
   liveryMainColor = typeof d.liveryMainColor === 'string' && /^#[0-9a-f]{6}$/i.test(d.liveryMainColor) ? d.liveryMainColor : '';
   if(typeof d.careerSeason === 'number') careerSeason = Math.max(1,Math.floor(d.careerSeason)); else careerSeason=1;
+  careerHome = Number.isInteger(d.careerHome) ? d.careerHome : -1;
+  careerTier = Number.isInteger(d.careerTier) ? Math.max(0,Math.min(2,d.careerTier)) : 2;
   weekendsDone = typeof d.weekendsDone === 'number' ? Math.max(0,Math.floor(d.weekendsDone)) : Math.max(0,Math.min(3,Math.max(Number(d.wmStage)||0,((Number(d.careerSeason)||1)>1?3:0))));
   pendingSeasonTransition = !!d.pendingSeasonTransition;
   if(typeof d.fuelLoad === 'number') fuelLoad = d.fuelLoad;
@@ -1979,6 +1984,7 @@ function applySavePayload(d){
     wmTrophies = Array.isArray(d.wmTrophies) ? d.wmTrophies.filter(t=>t&&typeof t.track==='string') : [];
     wmData = d.wmData.map(st => ({
       biome: biomeByName(st.biomeName),
+      loc: Number.isInteger(st.loc) ? st.loc : null,
       tType: st.tType || 'normal',
       tLen: (st.tLen==='marathon' && !st.raceRank) ? 'long' : (st.tLen || 'medium'),
       weather: migrateWeatherIndex(st.weather),
@@ -2325,7 +2331,7 @@ window.createNewCareer=async function(slot){
     owned={tires:[1,0,0,0,0,0,0,0,0,0],engine:[0,1,0,0],chassis:[0,1,0,0],aero:[0,1,0,0]};
     partLvls={tires:[1,1,1,1,1,1,1,1,1,1],engine:[1,1,1,1],chassis:[1,1,1,1],aero:[1,1,1,1]};
     vehicleTune={hybrid:5,wing:5,composite:5};
-    coins=150000;devMode=false;garCat='tires';fuelLoad=50;wmShowTrackInfo=false;researched={};applyProTireResearch();researchPoints=0;telemetryPoints=0;resSel=null;resTestDone={};aiScale=1;activeSponsor=0;activeSponsors=[0];sponsorContracts={};sponsorOffers=[];sponsorCooldown={};careerMail=[];sponsorMailSent=[];sponsorRenew={};teamMailSeason=0;mailSeq=1;teamContractSeasons=1;lastWMPos=0;rep=0;teamId=0;customTeamName='';liveryTemplateIndex=-1;liveryMainColor='';careerSeason=1;weekendsDone=0;pendingSeasonTransition=false;
+    coins=150000;devMode=false;garCat='tires';fuelLoad=50;wmShowTrackInfo=false;researched={};applyProTireResearch();researchPoints=0;telemetryPoints=0;resSel=null;resTestDone={};aiScale=1;activeSponsor=0;activeSponsors=[0];sponsorContracts={};sponsorOffers=[];sponsorCooldown={};careerMail=[];sponsorMailSent=[];sponsorRenew={};teamMailSeason=0;mailSeq=1;teamContractSeasons=1;lastWMPos=0;rep=0;teamId=0;customTeamName='';liveryTemplateIndex=-1;liveryMainColor='';careerSeason=1;careerHome=-1;careerTier=0;weekendsDone=0;pendingSeasonTransition=false;
     wmActive=false;inWM=false;wmData=[];wmStandings=[];wmTrophies=[];wmStage=0;wmDay=0;wmIsFreeWeekend=false;altEventActive=null;altStageIdx=0;altStageStartTime=0;altStats={};activeQuest=null;questOffers=[];selectedQuestId=null;resDay=null;
     guidedTours={weekend:false,research:false,endurance:false,enduranceQuest:false,garage:false,mail:false};
 
@@ -2538,7 +2544,7 @@ window.resetSaveData = function(){
   vehicleTune={hybrid:5,wing:5,composite:5};
   coins=150000; devMode=false; garCat='tires'; fuelLoad=50; wmShowTrackInfo=false;
   researched={}; applyProTireResearch(); researchPoints=0; telemetryPoints=0; resSel=null; resTestDone={};
-  aiScale=2; activeSponsor=0; activeSponsors=[0]; sponsorContracts={}; sponsorOffers=[]; sponsorCooldown={}; careerMail=[]; sponsorMailSent=[];sponsorRenew={}; teamMailSeason=0; mailSeq=1; teamContractSeasons=1; lastWMPos=0; rep=0; teamId=0; careerSeason=1; weekendsDone=0; pendingSeasonTransition=false; aiScale=1;
+  aiScale=2; activeSponsor=0; activeSponsors=[0]; sponsorContracts={}; sponsorOffers=[]; sponsorCooldown={}; careerMail=[]; sponsorMailSent=[];sponsorRenew={}; teamMailSeason=0; mailSeq=1; teamContractSeasons=1; lastWMPos=0; rep=0; teamId=0; careerSeason=1; careerHome=-1; careerTier=0; weekendsDone=0; pendingSeasonTransition=false; aiScale=1;
   wmActive=false; inWM=false; wmData=[]; wmStandings=[]; wmTrophies=[]; wmStage=0; wmDay=0; wmIsFreeWeekend=false; altEventActive=null; altStageIdx=0;
   guidedTours={weekend:false,research:false,endurance:false,enduranceQuest:false,garage:false};
   guideDone=false; guideTipIdx=0; menuMore=false; try{localStorage.setItem('rallyMenuMore','0')}catch(e){}; tutorialWM=false;
@@ -2669,7 +2675,7 @@ function resWeekMenu(wkNum){
     '<button class="btn" onclick="openResearchDay()">🔬 Forschungstag starten (Testfahrten)</button>'+
     (resV('sim_rig')?'<button class="btn" onclick="runSimulator()">🖥️ Fahrsimulator: +'+resSimYield().tp+' TP · +'+resSimYield().fp+' FP ohne Fahren</button>':'')+
     '<button class="btn sec" onclick="skipResearchDay()">⏭️ Überspringen & weiter zum Wochenende</button>'+
-    '<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>'+
+    window.globeBannerHTML()+
     '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
     '<button class="btn sec" onclick="openResearch()">🔬 Forschungsbaum</button>'+
     '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>');
@@ -3405,6 +3411,9 @@ TEAMS.push(
  {...TEAMS[5],id:9,n:'Summit Racing',ic:'🔷',col:'#4bb8e8',acc:'#ffffff',reqRep:11500,pace:1.25,budgetBonus:50000,upgradeDiscount:.12,researchDiscount:.11,weeklyFP:4,weeklyTP:4}
 );
 let teamId=0, careerSeason=1, pendingSeasonTransition=false;
+/* Karriereleiter: careerHome = Index in HOME_COUNTRIES (Globus-Modul), careerTier 0 = Landesmeisterschaft, 1 = Kontinentalmeisterschaft, 2 = Weltmeisterschaft. Alte Spielstände ohne Heimatland fahren weiter WM. */
+let careerHome=-1, careerTier=0;
+function champTier(){return careerHome>=0?Math.max(0,Math.min(2,careerTier|0)):2}
 let teamContractSeasons=1, lastWMPos=0;
 function teamInfo(){const base=TEAMS[teamId]||TEAMS[0];return customTeamName?{...base,n:customTeamName}:base}
 function teamResearchCost(r){return Math.max(1,Math.floor(r.cost*(1-teamInfo().researchDiscount)*(1-spPerk('resDisc'))))}
@@ -3616,7 +3625,7 @@ function aiTime(ai){
   // mit schwachem Team soll trotzdem einen Platz im hinteren Mittelfeld ermöglichen.
   const effectiveTeamPace=Math.pow(teamPace,1.45);
   const relaxedAI=0.90; // KI fährt insgesamt etwas langsamer
-  return Math.max(15,(trackLen/(390*aiSkillNow()*Math.pow(aiSkillNow()/0.7,-0.12)*(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai)/AI_PREF,AI_K)*AI_OFF))*aiStagePaceMod(ai)*(0.97+Math.random()*0.06));
+  return Math.max(15,(trackLen/(390*aiSkillNow()*Math.pow(aiSkillNow()/0.7,-0.12)*(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai)/AI_PREF,AI_K)*AI_OFF))*aiStagePaceMod(ai)*(0.97+Math.random()*0.06)*(wmActive?[1.05,1.025,1][champTier()]:1));
 }
 /* Endurance Races = Einheitsklasse (Balance of Performance): Alle Autos liegen ungefähr auf dem Level deines
    Fahrzeugs (±5 %). Dadurch sind bei guter Fahrleistung vordere Plätze und Top 3 realistisch erreichbar,
@@ -5732,6 +5741,7 @@ function renderMenuCardUI(){
     transferBtn+
     '<button class="btn" onclick="openCareerHub()">🏆 '+(LANG==='de'?'Karriere':'Career')+'</button>'+
     wmResumeBtn+
+    (hasSavedWM?window.globeBannerHTML():'')+
     '<button class="btn sec" onclick="openSingleSetup()">🏁 '+(LANG==='de'?'Einzelrennen (Schnellstart)':'Single race (quick start)')+'</button>'+
     '<button class="btn sec" onclick="openSchool()">🎓 '+(LANG==='de'?'Training':'Training')+' ('+schoolDoneCount()+'/'+SCHOOL_LESSONS.length+')</button>'+
     '<button class="btn sec" onclick="window.mmToggleMore()">'+(menuMore?'▴ '+(LANG==='de'?'Weniger':'Less'):'▾ '+(LANG==='de'?'Mehr':'More'))+'</button>'+
@@ -5754,9 +5764,10 @@ window.openCareerHub=function(){
        '<p><small>'+uiT('Lege zuerst eine Karriere an: Team wählen, Schwierigkeit bestätigen – danach startet die erste WM.','First create a career: pick a team and confirm the difficulty – then your first championship begins.')+'</small></p>';
   }else{
     if(hasSavedWM)h+='<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">🏆 '+uiT('Laufende WM fortsetzen','Resume championship')+' ('+(wmStage+1)+'/'+wmLen+')</button>';
-    h+='<button class="btn" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>🏆 '+(hasSavedWM?uiT('Neue Weltmeisterschaft','New championship'):uiT('Erste WM starten','Start first championship'))+'</button>';
+    h+='<button class="btn" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>🏆 '+(hasSavedWM?uiT('Neue Meisterschaft','New championship'):(careerHome>=0?window.champName()+uiT(' starten',' – start'):uiT('Erste WM starten','Start first championship')))+'</button>';
     if(pendingSeasonTransition)h+='<button class="btn" onclick="openMail()">📬 '+uiT('Teamangebote für die nächste Saison','Team offers for next season')+'</button>';
-    if(wmData.length)h+='<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>';
+    if(wmData.length)h+=window.globeBannerHTML();
+    else if(careerHome>=0)h+='<div class="up" style="display:block;text-align:left;border-left:4px solid #ffc53d"><b>'+uiT('Nächste Saison: ','Next season: ')+window.champName()+'</b>'+window.champLadderHTML()+'</div>';
   }
   h+='<div class="mm-sec"><span>'+uiT('Team & Entwicklung','Team & development')+'</span></div>'+
     '<div class="mm-grid">'+
@@ -6702,13 +6713,15 @@ window.upgradePart=function(k,i){
 
 window.openWMSetup=function(){
   if(pendingSeasonTransition){window.openTransferMarket();return;}
+  /* Neue Karriere ohne Heimatland: erst auf dem Globus das Startland wählen. */
+  if(careerHome<0&&careerTier===0&&typeof window.pickCareerHome==='function'){window.pickCareerHome(()=>window.openWMSetup());return;}
   const team=teamInfo();
-  showCard('<h1>Weltmeisterschaft</h1><p style="color:'+team.col+';font-weight:700">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p><p>Jedes Meisterschafts-Wochenende besteht aus <b>Freitag (1. Testlauf)</b>, <b>Samstag (2. Testlauf)</b> und dem <b>Sonntags-Rennen</b>.<br>Auf jedes WM-Wochenende folgt ein freies Wochenende mit alternativen Langstrecken-Etappenrennen!</p>'+
+  showCard('<h1>'+window.champName()+'</h1>'+window.champLadderHTML()+'<p style="color:'+team.col+';font-weight:700">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p><p>Jedes Meisterschafts-Wochenende besteht aus <b>Freitag (1. Testlauf)</b>, <b>Samstag (2. Testlauf)</b> und dem <b>Sonntags-Rennen</b>.<br>Auf jedes WM-Wochenende folgt ein freies Wochenende mit alternativen Langstrecken-Etappenrennen!</p>'+
     '<button class="btn sm sec" onclick="window.openBriefing(\'weekend\',\'openWMSetup()\')">ℹ️ '+uiT('Ablauf des WM-Wochenendes','Weekend schedule explained')+'</button>'+
     '<div style="display:flex;gap:12px;justify-content:center;align-items:center;margin:14px 0">'+
     '<button class="btn sm" onclick="changeWMLen(-1)">−</button><span class="big" id="wmlTxt">'+wmLen+' WM-Läufe</span><button class="btn sm" onclick="changeWMLen(1)">+</button></div>'+
     '<div class="maps"><button class="chip" onclick="setWMCount(3)">3 Läufe</button><button class="chip" onclick="setWMCount(5)">5 Läufe</button><button class="chip" onclick="setWMCount(8)">8 Läufe</button></div>'+
-    '<button class="btn" onclick="startWM()">🏆 WM Starten</button><button class="btn sec" onclick="menuCard()">Zurück</button>');
+    '<button class="btn" onclick="startWM()">🏆 '+window.champName()+uiT(' starten',' – start')+'</button><button class="btn sec" onclick="menuCard()">Zurück</button>');
 };
 window.changeWMLen=function(d){wmLen=Math.max(2,Math.min(12,wmLen+d));$('wmlTxt').textContent=wmLen+' WM-Läufe'};
 window.setWMCount=function(n){wmLen=n;window.startWM()};
@@ -6764,10 +6777,14 @@ window.startWM=function(){
   wmStandings=[{name:'⭐ Du', team:teamInfo().n, pts:0, totalTime:0, isPlayer:true}];
   AI_DRIVERS.forEach(ai=>wmStandings.push({name:ai.name,team:TEAMS[ai.team].n,pts:0,totalTime:0}));
   wmData=[];
+  /* Landes- und Kontinentalmeisterschaft: erst die Orte rund ums Heimatland, das Biom ergibt sich aus dem Ort. */
+  const tierLocs=(typeof window.globeTierLocations==='function')?window.globeTierLocations(champTier(),careerHome,wmLen):null;
   for(let i=0;i<wmLen;i++){
-    const stageBiome=BIOMES[Math.floor(Math.random()*BIOMES.length)];
+    const loc=tierLocs&&Number.isInteger(tierLocs[i])?tierLocs[i]:null;
+    const stageBiome=loc!==null?biomeByName(window.globeLocBiome(loc)):BIOMES[Math.floor(Math.random()*BIOMES.length)];
     wmData.push({
       biome:stageBiome,
+      loc,
       tType:TRACK_TYPES[Math.floor(Math.random()*TRACK_TYPES.length)].id,
       tLen:WM_TRACK_LENGTHS[Math.floor(Math.random()*WM_TRACK_LENGTHS.length)].id,
       weather:rollWeather(stageBiome),
@@ -6783,6 +6800,8 @@ window.startWM=function(){
   }
   saveGame();
   window.loadWMStage();
+  /* Saisonstart: Die Karte zeigt sofort, wo die Meisterschaft dieses Jahr hinführt. */
+  if(typeof window.openWMGlobe==='function')setTimeout(()=>{if(wmActive&&wmStage===0)window.openWMGlobe({intro:true})},60);
 };
 
 function fmtCalDate(weekIdx, dayIdx){
@@ -6867,7 +6886,7 @@ window.openWMCalendar=function(){
 
   h+='</tbody></table></div>';
   const backCall = (wmIsFreeWeekend && altEventActive) ? 'loadAltStage()' : 'loadWMStage()';
-  h+='<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>';
+  h+=window.globeBannerHTML();
   h+='<button class="btn" onclick="'+backCall+'">Zurück zum aktuellen Wochenende</button>';
   showCard(h, true);
 };
@@ -7028,7 +7047,7 @@ window.loadWMStage=function(){
     let h='<h1>📅 Woche '+wkNum+' · Freies Wochenende</h1>'+
       '<p>Zwischen den WM-Läufen hast du Zeit für freiwillige, extrem lange Langstrecken-Rallyes mit mehreren Etappen und fetten Preisgeldern (1. Platz 30.000 € – 50.000 €).<br>'+
       '<b>Wähle ein Event oder ruhe dich aus:</b></p>'+
-      '<button class="btn" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+' · '+st.altOptions.length+uiT(' Rennen',' races')+'</button>'+
+      window.globeBannerHTML('🏁 '+st.altOptions.length+uiT(' Endurance-Rennen weltweit – wähle auf der Karte',' endurance races worldwide – pick on the map'))+
       '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
       '<button class="btn sec" onclick="window.openBriefing(\'endurance\',\'loadWMStage()\')">ℹ️ '+uiT('So läuft ein Etappenrennen','How a stage rally works')+'</button>';
 
@@ -7096,7 +7115,8 @@ window.loadWMStage=function(){
       '</div>';
   })();
   const tutorialHintHtml=(tutorialWM&&wmStage===0)?'<div class="up" style="display:block;border-left:4px solid #5fd68a;background:linear-gradient(110deg,rgba(95,214,138,.13),rgba(255,255,255,.025))"><b style="color:#8debb0">🎓 Deine erste WM</b><br><small>Freitag & Samstag sind <b>Testläufe</b> – du darfst sie mit „überspringen“ auslassen. Zählen tut der <b>Sonntag</b>: dort gibt es WM-Punkte und Preisgeld. Tipp: Vorher in der Garage die 🧠 Setup-Analyse ansehen und die Empfehlung ausrüsten.</small></div>':'';
-  showCard('<h1>🏆 WM-Lauf '+(wmStage+1)+' / '+wmLen+'</h1>'+
+  showCard('<h1>🏆 '+uiT('Lauf ','Round ')+(wmStage+1)+' / '+wmLen+'</h1>'+
+    window.globeBannerHTML()+
     '<p style="color:'+team.col+';font-weight:700;margin:2px 0">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p>'+
     '<p style="color:var(--accent);font-weight:700;margin:2px 0">'+dObj.ic+' '+dObj.day+': '+dObj.name+'</p>'+
     '<p style="font-size:12px;margin:2px 0 8px">'+dObj.desc+'</p>'+
@@ -7106,7 +7126,6 @@ window.loadWMStage=function(){
     wmRivalPreviewHtml()+
     '<button data-guide-target="weekend-start" class="btn" onclick="requestStart()">'+dObj.ic+' '+dObj.day+': '+dObj.name+' starten'+(!wmIsFreeWeekend&&wmDay===2?'':' (Quest wählen)')+'</button>'+
     (wmDay<2?'<button class="btn sec" onclick="skipWMTest()">⏭️ '+dObj.name+' überspringen</button>':'')+
-    '<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>'+
     '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
     '<div class="btngrid">'+
     '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
@@ -7166,6 +7185,57 @@ const END_SUFFIX=['Marathon','Raid','Trophy','Challenge','Odyssee','Masters','24
 const GLOBE_EVENTS=28;
 const STAGE_COL={2:'#35d6e8',3:'#b07bff',4:'#ff8a2a'};
 
+/* ---------- Karriereleiter: Heimatland → Kontinent → Welt ---------- */
+/* [Name DE, Name EN, Flagge, Breite, Länge, Kontinent] */
+const HOME_COUNTRIES=[
+ ['Deutschland','Germany','🇩🇪',51,10.4,0],['Österreich','Austria','🇦🇹',47.5,14.5,0],['Schweiz','Switzerland','🇨🇭',46.8,8.2,0],['Frankreich','France','🇫🇷',46.5,2.5,0],
+ ['Italien','Italy','🇮🇹',42.8,12.5,0],['Spanien','Spain','🇪🇸',40.2,-3.7,0],['Portugal','Portugal','🇵🇹',39.6,-8,0],['Großbritannien','United Kingdom','🇬🇧',53,-1.8,0],
+ ['Irland','Ireland','🇮🇪',53.3,-8,0],['Schweden','Sweden','🇸🇪',62,15.5,0],['Norwegen','Norway','🇳🇴',61,9,0],['Finnland','Finland','🇫🇮',63,26,0],
+ ['Polen','Poland','🇵🇱',52,19.4,0],['Tschechien','Czechia','🇨🇿',49.8,15.5,0],['Griechenland','Greece','🇬🇷',39,22,0],['Türkei','Türkiye','🇹🇷',39,35,4],
+ ['USA','USA','🇺🇸',39,-98,1],['Kanada','Canada','🇨🇦',56,-100,1],['Mexiko','Mexico','🇲🇽',23.6,-102.5,1],
+ ['Brasilien','Brazil','🇧🇷',-12,-52,2],['Argentinien','Argentina','🇦🇷',-36,-64,2],['Chile','Chile','🇨🇱',-30,-71,2],['Peru','Peru','🇵🇪',-10,-75.5,2],
+ ['Marokko','Morocco','🇲🇦',31.8,-7,3],['Kenia','Kenya','🇰🇪',0.2,37.9,3],['Südafrika','South Africa','🇿🇦',-29,24.7,3],['Namibia','Namibia','🇳🇦',-22.5,17,3],
+ ['Japan','Japan','🇯🇵',36.5,138,4],['Südkorea','South Korea','🇰🇷',36.4,127.9,4],['China','China','🇨🇳',35,103,4],['Indien','India','🇮🇳',22,79,4],['Indonesien','Indonesia','🇮🇩',-2.5,117,4],
+ ['Australien','Australia','🇦🇺',-25.5,134,5],['Neuseeland','New Zealand','🇳🇿',-41.5,172.8,5]
+];
+const CONTINENTS=[['Europa','Europe','Europameisterschaft','European Championship'],['Nordamerika','North America','Nordamerika-Meisterschaft','North American Championship'],
+ ['Südamerika','South America','Südamerika-Meisterschaft','South American Championship'],['Afrika','Africa','Afrika-Meisterschaft','African Championship'],
+ ['Asien','Asia','Asien-Meisterschaft','Asian Championship'],['Ozeanien','Oceania','Ozeanien-Meisterschaft','Oceania Championship']];
+const homeOf=()=>HOME_COUNTRIES[careerHome]||null;
+function gcDist(lat1,lon1,lat2,lon2){
+  const r=Math.PI/180,a=Math.sin((lat2-lat1)*r/2)**2+Math.cos(lat1*r)*Math.cos(lat2*r)*Math.sin((lon2-lon1)*r/2)**2;
+  return 2*Math.asin(Math.min(1,Math.sqrt(a)));
+}
+/* Kontinent eines Rennorts = Kontinent des nächstgelegenen Heimatlands. */
+let locContCache=null;
+function locContinent(i){
+  if(!locContCache)locContCache=LOCS.map(l=>{let best=0,bd=9;HOME_COUNTRIES.forEach(h=>{const d=gcDist(l[3],l[4],h[3],h[4]);if(d<bd){bd=d;best=h[5]}});return best});
+  return locContCache[i];
+}
+function byDistance(h){return LOCS.map((l,i)=>i).sort((a,b)=>gcDist(h[3],h[4],LOCS[a][3],LOCS[a][4])-gcDist(h[3],h[4],LOCS[b][3],LOCS[b][4]))}
+/* Orte einer Saison: Land = eigene Regionen + nächste Nachbarn, Kontinent = Zufallsauswahl auf dem Kontinent, Welt = null (bisherige Logik). */
+window.globeTierLocations=function(tier,home,n){
+  const h=HOME_COUNTRIES[home];if(!h||tier>=2)return null;
+  const near=byDistance(h);
+  let list;
+  if(tier===0){
+    const own=near.filter(i=>LOCS[i][2]===h[2]);
+    list=own.concat(near.filter(i=>LOCS[i][2]!==h[2])).slice(0,n);
+  }else{
+    const cont=shuffle(near.filter(i=>locContinent(i)===h[5]));
+    list=cont.concat(near.filter(i=>!cont.includes(i))).slice(0,n);
+  }
+  return shuffle(list);
+};
+window.globeLocBiome=i=>(LOCS[i]||LOCS[0])[5];
+const tierName=(t,h)=>!h||t>=2?uiT('Weltmeisterschaft','World Championship'):t===1?uiT(CONTINENTS[h[5]][2],CONTINENTS[h[5]][3]):uiT('Landesmeisterschaft '+h[0],h[1]+' National Championship');
+window.champName=function(t){return tierName(t===undefined?champTier():t,homeOf())};
+window.champLadderHTML=function(){
+  const h=homeOf();if(!h)return '';
+  const t=champTier(),steps=[h[2]+' '+uiT(h[0],h[1]),'🌍 '+uiT(CONTINENTS[h[5]][0],CONTINENTS[h[5]][1]),'🏆 '+uiT('Welt','World')];
+  return '<div class="champ-ladder">'+steps.map((x,k)=>'<span class="'+(k<t?'done':k===t?'on':'')+'">'+(k<t?'✓ ':'')+x+'</span>').join('<i>›</i>')+'</div>';
+};
+
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
 /* Erster freier Ort mit passendem Biom, ab einem festen Startpunkt gesucht. */
@@ -7177,6 +7247,7 @@ function pickLoc(biomeName,seed,used){
 }
 /* WM-Orte werden aus Saison, Lauf und Biom abgeleitet – dadurch bleiben sie ohne Zusatzspeicher stabil. */
 function wmLocations(){
+  if(wmData.length&&wmData.every(st=>Number.isInteger(st.loc)&&LOCS[st.loc]))return wmData.map(st=>st.loc);
   const used=new Set();
   return wmData.map((st,i)=>{const n=st.biome.n,k=pickLoc(n,hash(careerSeason+':'+i+':'+n),used);used.add(k);return k});
 }
@@ -7276,11 +7347,11 @@ function vec(lat,lon,r){const a=lat*Math.PI/180,o=lon*Math.PI/180;return new THR
 function buildEarth(){
   const geo=new THREE.IcosahedronGeometry(1,34).toNonIndexed(),P=geo.attributes.position;
   const col=new Float32Array(P.count*3),c=new THREE.Color();
-  const land=[];
+  const land=[],landMemo=new Map(); // jede Ecke kommt ~6× vor – Landtest nur einmal pro Ecke
   for(let i=0;i<P.count;i++){
     const x=P.getX(i),y=P.getY(i),z=P.getZ(i),[lat,lon]=toLatLon(x,y,z);
     const key=[Math.round(x*1000),Math.round(y*1000),Math.round(z*1000)];
-    const l=isLand(lat,lon);land.push(l);
+    const kk=key.join(',');let l=landMemo.get(kk);if(l===undefined){l=isLand(lat,lon);landMemo.set(kk,l)}land.push(l);
     const n=noise(key[0],key[1],key[2]);
     const h=l?1.014+n*.012+(inZone(MOUNT,lat,lon)?.012+n*.028:0):.996+n*.006;
     P.setXYZ(i,x*h,y*h,z*h);
@@ -7350,8 +7421,9 @@ function labelTexture(txt){
 function buildPins(){
   if(!G)return;
   for(const m of [...G.pins.children]){m.traverse(o=>{if(o.isSprite)o.material.dispose()});G.pins.remove(m)}
-  U.items.forEach(it=>{
-    const l=LOCS[it.loc],pos=vec(l[3],l[4],1.02),n=pos.clone().normalize();
+  const items=arguments.length?arguments[0]:U.items;
+  items.forEach(it=>{
+    const pos=vec(it.lat,it.lon,1.02),n=pos.clone().normalize();
     const g=new THREE.Group();g.position.copy(pos);g.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),n);
     const stem=new THREE.Mesh(G.shared.stem,G.shared.metal);stem.position.y=.05;g.add(stem);
     const head=new THREE.Mesh(G.shared.head,headMat(it.color));head.position.y=.11;g.add(head);
@@ -7364,7 +7436,7 @@ function buildPins(){
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function focusOn(it,zoomIn){
-  const l=LOCS[it.loc];
+  const l=[0,0,0,it.lat,it.lon];
   let yaw=-l[4]*Math.PI/180;
   /* Ort etwas oberhalb der Bildmitte zeigen, damit die Nadel schräg steht und gut erkennbar ist. */
   yaw=U.yaw+Math.atan2(Math.sin(yaw-U.yaw),Math.cos(yaw-U.yaw));
@@ -7427,7 +7499,7 @@ function loop(){
   if(!U||!G)return;
   U.raf=requestAnimationFrame(loop);
   const w=U.view.clientWidth,h=U.view.clientHeight;if(!w||!h)return;
-  if(w!==U.w||h!==U.h){U.w=w;U.h=h;G.renderer.setSize(w,h,false);G.camera.aspect=w/h;G.camera.updateProjectionMatrix()}
+  if(w!==U.w||h!==U.h){U.w=w;U.h=h;G.sizedFor=0;G.renderer.setSize(w,h,false);G.camera.aspect=w/h;G.camera.updateProjectionMatrix()}
   if(U.goal){
     const q=U.goal;U.yaw+=(q.yaw-U.yaw)*.12;U.pitch+=(q.pitch-U.pitch)*.12;U.zoom+=(q.zoom-U.zoom)*.12;
     if(Math.abs(q.yaw-U.yaw)+Math.abs(q.pitch-U.pitch)+Math.abs(q.zoom-U.zoom)<.003)U.goal=null;
@@ -7468,7 +7540,7 @@ function wmItems(){
   return wmData.map((st,i)=>{
     const done=i<wmStage||(i===wmStage&&wmIsFreeWeekend),cur=!done&&i===wmStage;
     const l=LOCS[locs[i]];
-    return {key:'w'+i,type:'wm',i,loc:locs[i],done,cur,pulse:cur,label:String(i+1),
+    return {key:'w'+i,type:'wm',i,loc:locs[i],lat:l[3],lon:l[4],done,cur,pulse:cur,label:String(i+1),
       color:done?'#4fd67f':cur?'#ffc53d':'#ff5a4d',
       tip:uiT('Lauf ','Round ')+(i+1)+' · '+locName(l),
       chip:(done?'✅ ':cur?'📍 ':'')+(i+1)+' · '+l[2]+' '+locName(l)};
@@ -7478,10 +7550,19 @@ function endItems(){
   const st=wmData[wmStage];
   return st.altOptions.map((ev,k)=>{
     const l=LOCS[ev.loc],active=!!(altEventActive&&altEventActive.id===ev.id);
-    return {key:'e'+ev.id,type:'end',k,ev,loc:ev.loc,cur:active,pulse:active,label:'',color:active?'#ffffff':STAGE_COL[ev.stages.length]||'#35d6e8',
+    return {key:'e'+ev.id,type:'end',k,ev,loc:ev.loc,lat:l[3],lon:l[4],cur:active,pulse:active,label:'',color:active?'#ffffff':STAGE_COL[ev.stages.length]||'#35d6e8',
       tip:ev.title+' · '+ev.stages.length+uiT(' Etappen',' stages'),
       chip:(active?'📍 ':'')+l[2]+' '+ev.title+' ('+ev.stages.length+')'};
   }).sort((a,b)=>b.cur-a.cur||LOCS[a.loc][4]-LOCS[b.loc][4]);
+}
+function homeBaseItem(){
+  const h=homeOf();if(!h)return null;
+  return {key:'home',type:'home',lat:h[3],lon:h[4],label:'🏠',color:'#ffffff',tip:uiT('Heimat · ','Home · ')+uiT(h[0],h[1]),chip:'🏠 '+h[2]+' '+uiT(h[0],h[1])};
+}
+function pickItems(){
+  return HOME_COUNTRIES.map((h,i)=>({key:'h'+i,type:'pick',hi:i,lat:h[3],lon:h[4],label:'',color:i===careerHome?'#ffc53d':'#ff5a4d',
+    tip:h[2]+' '+uiT(h[0],h[1]),chip:h[2]+' '+uiT(h[0],h[1])}))
+    .sort((a,b)=>HOME_COUNTRIES[a.hi][5]-HOME_COUNTRIES[b.hi][5]||a.lon-b.lon);
 }
 const hasEndurance=()=>!!(wmIsFreeWeekend&&!wmFinished()&&wmData[wmStage]&&(wmData[wmStage].altOptions||[]).length);
 const row=(k,v)=>'<div><span style="color:rgba(244,239,225,.6)">'+k+':</span> <b>'+v+'</b></div>';
@@ -7540,13 +7621,34 @@ function endPanel(it){
   }
   return h;
 }
+function homePanel(){
+  const h=homeOf(),t=champTier();
+  return '<h3>🏠 '+h[2]+' '+uiT(h[0],h[1])+'</h3><div class="wg-sub">'+uiT('Heimat deines Teams','Your team\'s home')+'</div>'+window.champLadderHTML()+
+    '<div class="wg-box">'+(t<2?uiT('Diese Saison: ','This season: ')+'<b>'+window.champName()+'</b><br><small>'+uiT('Platz 1–3 am Saisonende = Aufstieg zur ','Top 3 at season end = promotion to the ')+'<b>'+window.champName(t+1)+'</b>.</small>'
+      :uiT('Du bist in der <b>Weltmeisterschaft</b> angekommen – der höchsten Stufe.','You have reached the <b>World Championship</b> – the top level.'))+'</div>';
+}
+function pickPanel(it){
+  const h=HOME_COUNTRIES[it.hi],c=CONTINENTS[h[5]];
+  const near=window.globeTierLocations(0,it.hi,5).map(i=>LOCS[i][2]+' '+locName(LOCS[i]));
+  return '<h3>'+h[2]+' '+uiT(h[0],h[1])+'</h3><div class="wg-sub">'+uiT(c[0],c[1])+'</div>'+
+    '<div class="wg-box"><b>'+uiT('Dein Weg nach oben','Your road to the top')+'</b><br>'+
+    '1️⃣ '+tierName(0,h)+'<br><small>'+uiT('Läufe z. B.: ','Rounds e.g.: ')+near.join(', ')+'</small><br>'+
+    '2️⃣ '+tierName(1,h)+'<br>3️⃣ '+uiT('Weltmeisterschaft','World Championship')+'</div>'+
+    '<small style="color:rgba(244,239,225,.6)">'+uiT('Platz 1–3 in einer Meisterschaft bringt dich eine Stufe höher. Die Orte bestimmen Landschaft und Untergrund deiner Rennen.','A top-3 finish moves you up one level. The locations decide the terrain and surface of your races.')+'</small>'+
+    '<button class="btn" onclick="wmGlobeHome('+it.hi+')">🏠 '+uiT(h[0],h[1])+uiT(' als Heimatland wählen',' as home country')+'</button>';
+}
 function renderPanel(){
   const p=U.panel;
-  if(U.sel){p.innerHTML=U.sel.type==='wm'?wmPanel(U.sel):endPanel(U.sel)}
+  if(U.sel){p.innerHTML=U.sel.type==='wm'?wmPanel(U.sel):U.sel.type==='home'?homePanel():U.sel.type==='pick'?pickPanel(U.sel):endPanel(U.sel)}
+  else if(U.mode==='home'){
+    p.innerHTML='<h3>🏠 '+uiT('Heimatland wählen','Choose your home country')+'</h3><div class="wg-sub">'+HOME_COUNTRIES.length+uiT(' Länder',' countries')+'</div>'+
+      '<div class="wg-box">'+uiT('Dein Team startet in einer <b>Landesmeisterschaft</b>. Wer vorne landet, steigt in die <b>Kontinentalmeisterschaft</b> auf – und von dort in die <b>Weltmeisterschaft</b>.','Your team starts in a <b>national championship</b>. Finish near the top to move up to the <b>continental championship</b> – and from there to the <b>World Championship</b>.')+'</div>'+
+      '<div class="wg-box">'+uiT('Drehe die Erde und tippe auf ein Land.','Spin the globe and tap a country.')+'</div>';
+  }
   else{
     p.innerHTML=U.tab==='end'
       ?'<h3>🌍 '+uiT('Freies Wochenende','Free weekend')+'</h3><div class="wg-sub">'+U.items.length+uiT(' Endurance-Rennen weltweit',' endurance races worldwide')+'</div><div class="wg-box">'+uiT('Drehe die Erde und tippe auf eine Stecknadel. Die Farbe zeigt die Anzahl der Etappen.','Spin the globe and tap a pin. The colour shows the number of stages.')+'</div>'
-      :'<h3>🏆 '+uiT('Weltmeisterschaft','World Championship')+'</h3><div class="wg-sub">'+uiT('Saison ','Season ')+careerSeason+' · '+wmLen+uiT(' Läufe',' rounds')+'</div><div class="wg-box">'+uiT('Drehe die Erde und tippe auf eine Stecknadel.','Spin the globe and tap a pin.')+'</div>';
+      :'<h3>🏆 '+window.champName()+'</h3><div class="wg-sub">'+uiT('Saison ','Season ')+careerSeason+' · '+wmLen+uiT(' Läufe',' rounds')+'</div>'+window.champLadderHTML()+'<div class="wg-box">'+uiT('Drehe die Erde und tippe auf eine Stecknadel.','Spin the globe and tap a pin.')+'</div>';
   }
   p.scrollTop=0;
 }
@@ -7559,52 +7661,73 @@ function select(it,zoomIn){
 }
 function showTab(tab){
   if(tab==='end'&&!hasEndurance())tab='wm';
+  if(U.mode==='home')tab='home';
   U.tab=tab;U.sel=null;U.hover=null;
-  U.items=tab==='end'?endItems():wmItems();
+  U.items=tab==='home'?pickItems():tab==='end'?endItems():wmItems();
+  if(tab==='wm'){const hb=homeBaseItem();if(hb)U.items.unshift(hb)}
   U.root.querySelectorAll('.wg-tab').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
   const dot=(c,t)=>'<span><i style="background:'+c+'"></i>'+t+'</span>';
-  U.legend.innerHTML=tab==='end'
+  U.legend.innerHTML=tab==='home'?dot('#ff5a4d',uiT('Startland','Home country'))+(careerHome>=0?dot('#ffc53d',uiT('Gewählt','Selected')):''):tab==='end'
     ?dot(STAGE_COL[2],uiT('2 Etappen','2 stages'))+dot(STAGE_COL[3],uiT('3 Etappen','3 stages'))+dot(STAGE_COL[4],uiT('4 Etappen','4 stages'))+(altEventActive?dot('#ffffff',uiT('Gewählt','Selected')):'')
     :dot('#4fd67f',uiT('Gefahren','Done'))+dot('#ffc53d',uiT('Aktuell','Current'))+dot('#ff5a4d',uiT('Kommt noch','Upcoming'));
   U.chips.innerHTML=U.items.map(it=>'<button class="wg-chip'+(it.done?' done':'')+(it.cur?' cur':'')+'" data-k="'+it.key+'">'+it.chip+'</button>').join('');
   U.chips.scrollLeft=0;
-  buildPins();
-  const first=U.items.find(x=>x.cur)||(tab==='wm'?U.items[U.items.length-1]:null);
+  buildPins();if(G)G.pinOwner='full';
+  const first=U.items.find(x=>x.cur)||(tab==='wm'?U.items[U.items.length-1]:tab==='home'?U.items.find(x=>x.hi===careerHome)||null:null);
   if(first)select(first,false);else renderPanel();
 }
 
-window.openWMGlobe=function(){
-  if(!wmData.length){toast(uiT('Starte zuerst eine Weltmeisterschaft.','Start a championship first.'));return}
+let homeNext=null;
+window.openWMGlobe=function(opts){
+  opts=(opts&&typeof opts==='object'&&!(opts instanceof Event))?opts:{};
+  const mode=opts.mode==='home'?'home':'wm';
+  if(mode==='wm'&&!wmData.length){toast(uiT('Starte zuerst eine Meisterschaft.','Start a championship first.'));return}
   window.closeWMGlobe();
-  if(hasEndurance())window.ensureGlobeEvents();
+  if(mode==='wm'&&hasEndurance())window.ensureGlobeEvents();
   const root=document.createElement('div');root.id='wmGlobe';
   root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');
-  root.innerHTML='<div class="wg-head"><h2>🌍 '+uiT('WM-Übersicht','Championship map')+'</h2>'+
-    (hasEndurance()?'<div class="wg-tabs"><button class="wg-tab" data-t="end">🌍 Endurance</button><button class="wg-tab" data-t="wm">🏆 '+uiT('WM-Etappen','Rounds')+'</button></div>':'')+
-    '<button class="wg-close">✕ '+uiT('Schließen','Close')+'</button></div>'+
+  root.innerHTML='<div class="wg-head"><h2>🌍 '+(mode==='home'?uiT('Heimatland wählen','Choose home country'):window.champName())+'</h2>'+
+    (mode==='wm'?window.champLadderHTML():'')+
+    (mode==='wm'&&hasEndurance()?'<div class="wg-tabs"><button class="wg-tab" data-t="end">🌍 Endurance</button><button class="wg-tab" data-t="wm">🏆 '+uiT('WM-Etappen','Rounds')+'</button></div>':'')+
+    '<button class="wg-close">'+(mode==='home'?'← '+uiT('Zurück','Back'):'✕ '+uiT('Schließen','Close'))+'</button></div>'+
     '<div class="wg-main"><div class="wg-stage"><div class="wg-view"><div class="wg-legend"></div><div class="wg-tip"></div>'+
+    (opts.intro?'<div class="wg-intro"><small>'+uiT('Saison ','Season ')+careerSeason+'</small><b>'+window.champName()+'</b><span>'+wmLen+uiT(' Läufe · tippe auf eine Nadel',' rounds · tap a pin')+'</span></div>':'')+
     '<div class="wg-zoom"><button data-z="1.3" aria-label="Zoom +">+</button><button data-z="0.77" aria-label="Zoom −">−</button></div></div><div class="wg-chips"></div></div><div class="wg-panel"></div></div>';
   document.body.appendChild(root);
   const q=s=>root.querySelector(s);
-  const here=LOCS[wmLocations()[Math.min(wmStage,wmData.length-1)]];
-  U={root,view:q('.wg-view'),panel:q('.wg-panel'),chips:q('.wg-chips'),legend:q('.wg-legend'),tip:q('.wg-tip'),
+  const hb=homeOf();
+  const here=mode==='home'?(hb||[0,0,0,30,10]):opts.intro&&hb?hb:LOCS[wmLocations()[Math.min(wmStage,wmData.length-1)]];
+  U={mode,root,view:q('.wg-view'),panel:q('.wg-panel'),chips:q('.wg-chips'),legend:q('.wg-legend'),tip:q('.wg-tip'),
     yaw:-here[4]*Math.PI/180,pitch:clamp(here[3]*Math.PI/180,-1,1)*.7,zoom:1,vy:0,vp:0,items:[],sel:null,hover:null,goal:null,touched:false,w:0,h:0,raf:0};
-  q('.wg-close').onclick=window.closeWMGlobe;
+  q('.wg-close').onclick=mode==='home'?()=>{window.closeWMGlobe();homeNext=null;window.pickCareerTeam()}:window.closeWMGlobe;
   root.querySelectorAll('.wg-tab').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
   root.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{U.goal=null;U.zoom=clamp(U.zoom*Number(b.dataset.z),.75,2.6)});
   U.chips.onclick=e=>{const c=e.target.closest('.wg-chip');if(!c)return;const it=U.items.find(x=>x.key===c.dataset.k);if(it){U.touched=true;select(it,true)}};
   let ok=false;
   try{if(window.THREE){initScene();U.view.insertBefore(G.canvas,U.view.firstChild);G.canvas.classList.remove('drag','hot');ok=true}}
   catch(e){console.warn('Globus nicht verfügbar',e);G=null}
-  showTab(hasEndurance()?'end':'wm');
-  if(ok){if(U.sel){U.yaw=U.goal.yaw;U.pitch=U.goal.pitch;U.goal=null}loop()}
+  showTab(mode==='home'?'home':(hasEndurance()&&!opts.intro)?'end':'wm');
+  /* Intro: von der Heimat aus herausgezoomt starten und zum ersten Lauf fliegen. */
+  if(opts.intro){U.zoom=.78;if(U.goal){U.goal.zoom=1.3}}
+  if(ok){if(U.sel&&!opts.intro){U.yaw=U.goal.yaw;U.pitch=U.goal.pitch;U.goal=null}loop()}
   else U.view.innerHTML='<p style="padding:20px">'+uiT('3D wird hier nicht unterstützt – wähle unten ein Rennen aus der Liste.','3D is not available here – pick a race from the list below.')+'</p>';
 };
 window.closeWMGlobe=function(){
   if(!U)return;
   cancelAnimationFrame(U.raf);U.root.remove();U=null;
+  /* Mini-Globus im darunterliegenden Menü weiterlaufen lassen. */
+  const c=document.getElementById('card');if(c&&!miniCv)window.mountGlobeMinis(c);
 };
 window.wmGlobeTab=function(t){if(U)showTab(t)};
+window.pickCareerHome=function(next){homeNext=typeof next==='function'?next:null;window.openWMGlobe({mode:'home'})};
+window.wmGlobeHome=function(i){
+  const h=HOME_COUNTRIES[i];if(!h)return;
+  careerHome=i;careerTier=0;saveGame();
+  toast('🏠 '+uiT('Heimatland: ','Home country: ')+h[2]+' '+uiT(h[0],h[1]));
+  window.closeWMGlobe();
+  const n=homeNext;homeNext=null;
+  if(n)n();else menuCard();
+};
 window.wmGlobeResume=function(){window.closeWMGlobe();window.resumeSavedWM()};
 window.wmGlobeJoin=function(k){
   if(!hasEndurance()||(altEventActive&&altStageIdx>0))return;
@@ -7614,6 +7737,48 @@ window.wmGlobeJoin=function(k){
   if(!st.resDone)st.resSkip=true;
   window.selectAltEvent(k);
 };
+/* ---------- Mini-Globus in den Menüs ---------- */
+/* Großes Banner mit live drehender Erde – ersetzt den kleinen „WM-Übersicht“-Knopf. */
+window.globeBannerHTML=function(sub){
+  if(!wmData.length)return '';
+  const i=Math.min(wmStage,wmData.length-1),fin=wmStage>=wmLen;
+  const place=window.wmStagePlace(i);
+  const line=sub||(fin?uiT('Saison abgeschlossen','Season complete'):(wmIsFreeWeekend?uiT('Freies Wochenende · Endurance weltweit','Free weekend · endurance worldwide'):uiT('Lauf ','Round ')+(i+1)+' / '+wmLen+' · 📍 '+place));
+  return '<button class="wg-banner" onclick="openWMGlobe()"><canvas class="wg-mini" width="176" height="176" aria-hidden="true"></canvas>'+
+    '<span class="wg-b-txt"><b>🌍 '+window.champName()+'</b><small>'+line+'</small>'+window.champLadderHTML()+'<em>'+uiT('Karte öffnen','Open map')+' ›</em></span></button>';
+};
+let miniCv=null,miniItems=null,miniYaw=0,miniLast=0;
+window.mountGlobeMinis=function(root){
+  const cv=root&&root.querySelector('canvas.wg-mini');
+  miniCv=cv||null;
+  if(!cv||!window.THREE)return;
+  /* Erde erst nach dem Aufbau des Menüs erzeugen, damit das Menü sofort erscheint. */
+  setTimeout(()=>{
+    if(miniCv!==cv||!cv.isConnected)return;
+    try{initScene()}catch(e){console.warn('Globus nicht verfügbar',e);return}
+    const hb=homeBaseItem();
+    miniItems=wmItems();if(hb)miniItems.unshift(hb);
+    const cur=miniItems.find(x=>x.cur)||miniItems[0];
+    miniYaw=cur?-cur.lon*Math.PI/180:0;
+    G.pinOwner=null;
+    requestAnimationFrame(t=>miniLoop(cv,t));
+  },120);
+};
+function miniLoop(cv,t){
+  if(miniCv!==cv||!cv.isConnected||!G)return;
+  if(cv.offsetParent===null||document.hidden){miniCv=null;return} // Menü zu: Schleife beenden, nächster Aufruf von showCard startet sie neu
+  requestAnimationFrame(n=>miniLoop(cv,n));
+  if(U||t-miniLast<33)return;   // große Karte offen oder ~30 fps erreicht
+  miniLast=t;
+  if(G.pinOwner!=='mini'){buildPins(miniItems);miniItems.forEach(it=>it.obj.scale.setScalar(it.cur?1.5:1.1));G.pinOwner='mini';G.sizedFor=0}
+  const size=cv.width;
+  if(G.sizedFor!==size){G.renderer.setSize(size,size,false);G.camera.aspect=1;G.camera.updateProjectionMatrix();G.sizedFor=size}
+  miniYaw+=.006;
+  G.camera.position.set(0,0,3.7);G.camera.lookAt(0,0,0);
+  G.globe.rotation.set(.38,miniYaw,0,'XYZ');G.ring.visible=false;
+  G.renderer.render(G.scene,G.camera);
+  const x=cv.getContext('2d');x.clearRect(0,0,size,size);x.drawImage(G.renderer.domElement,0,0,size,size);
+}
 addEventListener('keydown',e=>{
   if(!U)return;
   if(e.code==='Escape'){window.closeWMGlobe()}
@@ -7633,6 +7798,7 @@ function showCard(h, wide=false){
   document.body.classList.remove('play');
   const garagePreviewHost=c.querySelector('#garageCarPreviewHost');
   if(garagePreviewHost && typeof window.mountGarage3DPreview==='function') window.mountGarage3DPreview(garagePreviewHost);
+  if(typeof window.mountGlobeMinis==='function') window.mountGlobeMinis(c);
 }
 
 /* ===== Sounddesign =====
@@ -8562,7 +8728,11 @@ window.showWMFinal=function(){
   if(pendingSeasonTransition){window.openTransferMarket();return;}
   wmStandings.sort((a,b)=>b.pts-a.pts||a.totalTime-b.totalTime);
   const myPos=Math.max(1,wmStandings.findIndex(s=>s.isPlayer)+1), team=teamInfo();
-  const bonus=myPos===1?45000:myPos===2?30000:myPos===3?20000:10000;
+  const tierNow=champTier(),champTitle=window.champName();
+  const bonus=Math.round((myPos===1?45000:myPos===2?30000:myPos===3?20000:10000)*[0.5,0.75,1][tierNow]);
+  /* Aufstieg: Top 3 einer Landes- bzw. Kontinentalmeisterschaft fahren nächste Saison eine Stufe höher. */
+  const promoted=tierNow<2&&myPos<=3;
+  if(promoted)careerTier=tierNow+1;
   const expSeason=expectedPosition(false);
   const repBonus=Math.round(Math.max(30,60+Math.max(0,expSeason-myPos)*14+Math.min(0,expSeason-myPos)*4+(myPos===1?90:myPos===2?60:myPos===3?40:myPos<=5?15:0))*(1+spPerk('repBonus')));
   coins+=bonus;rep+=repBonus;
@@ -8571,7 +8741,10 @@ window.showWMFinal=function(){
   generateSponsorMails();
   generateTeamMails();
   saveGame();
-  let h='<h1>🏆 WM-Endstand 🏆</h1><div class="big">Gesamtplatz '+myPos+'</div><p>WM-Prämie: <b>+'+bonus.toLocaleString(LANGSP())+' €</b> · Ruf-Bonus: <b>+'+repBonus+' ⭐</b><br><small>📈 '+repLine(myPos,expSeason)+'</small></p><div class="up" style="border-left:4px solid '+team.col+'"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · Saison '+careerSeason+'</div><table><tr><th>#</th><th>Fahrer</th><th>Team</th><th>Pkte</th><th>Gesamtzeit</th></tr>';
+  let h='<h1>🏆 '+champTitle+uiT(' · Endstand',' · Final standings')+' 🏆</h1><div class="big">Gesamtplatz '+myPos+'</div>'+
+    (promoted?'<div class="up" style="display:block;border-left:4px solid #5fd68a;background:rgba(95,214,138,.12)"><b style="color:#8debb0">⬆️ '+uiT('Aufstieg!','Promoted!')+'</b><br><small>'+uiT('Nächste Saison fährst du die ','Next season you race the ')+'<b>'+window.champName()+'</b>.</small></div>'
+      :tierNow<2?'<div class="up" style="display:block;border-left:4px solid #e8d7a4"><b>🌍 '+uiT('Kein Aufstieg','No promotion')+'</b><br><small>'+uiT('Für den Aufstieg brauchst du einen Platz unter den ersten 3. Nächste Saison gibt es eine neue Chance.','You need a top-3 finish to move up. Try again next season.')+'</small></div>':'')+
+    window.champLadderHTML()+'<p>'+uiT('Saison-Prämie','Season bonus')+': <b>+'+bonus.toLocaleString(LANGSP())+' €</b> · Ruf-Bonus: <b>+'+repBonus+' ⭐</b><br><small>📈 '+repLine(myPos,expSeason)+'</small></p><div class="up" style="border-left:4px solid '+team.col+'"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · Saison '+careerSeason+'</div><table><tr><th>#</th><th>Fahrer</th><th>Team</th><th>Pkte</th><th>Gesamtzeit</th></tr>';
   wmStandings.forEach((s,i)=>{h+='<tr'+(s.isPlayer?' style="color:var(--accent);font-weight:700"':'')+'><td>'+(i+1)+'.</td><td>'+s.name+'</td><td>'+(s.team||'—')+'</td><td><b>'+s.pts+'</b></td><td>'+fmt(s.totalTime)+'</td></tr>'});
   h+='</table><button class="btn" onclick="openMail()">📬 Neue Team-Angebote im Postfach ansehen</button>';
   showCard(h);
@@ -8774,6 +8947,7 @@ window.applyCareerTeam=function(i){
   teamContractSeasons=1;
   saveGame();
   toast('🏁 Team gewählt: '+tm.n);
+  if(typeof window.pickCareerHome==='function'){window.pickCareerHome(()=>window.pickCareerDifficulty());return true;}
   window.pickCareerDifficulty();
   return true;
 };
@@ -18444,6 +18618,29 @@ else bootRallyStage();
 .wg-days>div{border:1px solid rgba(244,239,225,.14);background:rgba(255,255,255,.04);border-radius:8px;padding:6px 4px;overflow-wrap:anywhere}
 .wg-days>div.on{border-color:#ffc53d;background:rgba(255,197,61,.14)}
 .wg-panel .btn{margin-top:8px}
+/* Mini-Globus-Banner in den Menüs */
+.wg-banner{display:flex;align-items:center;gap:12px;width:100%;margin:8px 0;padding:8px 12px 8px 8px;text-align:left;cursor:pointer;color:#f4efe1;font-family:"Chakra Petch",system-ui,sans-serif;
+  background:radial-gradient(circle at 12% 50%,rgba(53,214,232,.22),rgba(13,24,30,.92) 55%);border:1px solid rgba(111,208,255,.45);border-radius:10px;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 8px 26px rgba(0,0,0,.35);transition:border-color .15s,transform .15s}
+.wg-banner:hover{border-color:#6fd0ff;transform:translateY(-1px)}
+.wg-banner:active{transform:translateY(1px)}
+.wg-mini{flex:0 0 88px;width:88px;height:88px;border-radius:50%;background:radial-gradient(circle at 40% 38%,#2c86b8,#123e5c 62%,#0a1c28);box-shadow:0 0 18px rgba(111,208,255,.35)}
+.wg-b-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wg-b-txt b{font-size:15px;font-weight:600;letter-spacing:.04em}
+.wg-b-txt small{color:rgba(244,239,225,.75);font-size:12px;overflow-wrap:anywhere}
+.wg-b-txt em{font-style:normal;font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#6fd0ff}
+.champ-ladder{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:4px 0;font-size:11.5px}
+.champ-ladder span{padding:2px 7px;border-radius:999px;border:1px solid rgba(244,239,225,.2);color:rgba(244,239,225,.6);white-space:nowrap}
+.champ-ladder span.done{border-color:#5fd68a;color:#8debb0}
+.champ-ladder span.on{border-color:#ffc53d;background:rgba(255,197,61,.16);color:#ffe3a0;font-weight:700}
+.champ-ladder i{font-style:normal;color:rgba(244,239,225,.4)}
+.wg-head .champ-ladder{margin:0}
+/* Intro-Einblendung beim Saisonstart */
+.wg-intro{position:absolute;left:50%;top:14%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;text-align:center;
+  padding:10px 18px;border-radius:10px;background:rgba(8,12,10,.72);border:1px solid rgba(255,197,61,.5);animation:wgIntro 4.2s ease forwards}
+.wg-intro small{letter-spacing:.3em;text-transform:uppercase;color:rgba(244,239,225,.65)}
+.wg-intro b{font-size:22px;font-weight:600;color:#ffe3a0}
+.wg-intro span{font-size:12px;color:rgba(244,239,225,.75)}
+@keyframes wgIntro{0%{opacity:0;transform:translate(-50%,-10px)}12%{opacity:1;transform:translate(-50%,0)}75%{opacity:1}100%{opacity:0}}
 @media (max-width:760px),(orientation:portrait){
   .wg-main{flex-direction:column}
   .wg-panel{width:auto;flex:0 0 42%;border-left:0;border-top:1px solid rgba(244,239,225,.14)}
