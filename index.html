@@ -2671,13 +2671,24 @@ const RES_FOCUS=[
 let resDay=null;
 const RES_GATES=12; // Mess-Tore pro Testfahrt (vorher 9)
 function resWeekMenu(wkNum){
-  showCard('<h1>📅 Woche '+wkNum+' · Dienstag: Forschungstag</h1><p>Vor dem freien Wochenende wählst du <b>ein Forschungsprogramm</b>. Je nach Programm erhältst du Telemetriepunkte, Forschungspunkte oder beide Punktarten. Prototypen reifen mit. Danach wählst du dein Wochenend-Event.</p>'+
-    '<button class="btn" onclick="openResearchDay()">🔬 Forschungstag starten (Testfahrten)</button>'+
-    (resV('sim_rig')?'<button class="btn" onclick="runSimulator()">🖥️ Fahrsimulator: +'+resSimYield().tp+' TP · +'+resSimYield().fp+' FP ohne Fahren</button>':'')+
-    '<button class="btn sec" onclick="skipResearchDay()">⏭️ Überspringen & weiter zum Wochenende</button>'+
-    '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
-    '<button class="btn sec" onclick="openResearch()">🔬 Forschungsbaum</button>'+
-    '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>');
+  const sim=resV('sim_rig')?resSimYield():null;
+  showCard('<h1>\uD83D\uDCC5 '+uiT('Woche ','Week ')+wkNum+' \u00b7 '+uiT('Forschungstag','Research day')+'</h1>'+
+    '<div class="up" style="display:block;border-left:4px solid #b07bff">'+
+      '<b>\uD83D\uDD2C '+uiT('Ein Programm pro Woche','One programme per week')+'</b><br>'+
+      '<small>'+uiT('Testfahrten ohne Gegner: Du sammelst TP und FP, Prototypen reifen weiter. Danach w\u00e4hlst du dein Wochenend-Event.','Test drives without opponents: you collect TP and FP while prototypes mature. Then you pick your weekend event.')+'</small>'+
+    '</div>'+
+    (sim
+      ?'<div class="btngrid">'+
+        '<button class="btn" onclick="openResearchDay()">\uD83D\uDD2C '+uiT('Forschungstag starten','Start research day')+'</button>'+
+        '<button class="btn sec" onclick="runSimulator()">\uD83D\uDDA5\uFE0F '+uiT('Simulator','Simulator')+': +'+sim.tp+' TP \u00b7 +'+sim.fp+' FP</button>'+
+      '</div>'
+      :'<button class="btn" onclick="openResearchDay()">\uD83D\uDD2C '+uiT('Forschungstag starten','Start research day')+'</button>')+
+    '<button class="btn sec" onclick="skipResearchDay()">\u23ED\uFE0F '+uiT('\u00dcberspringen & weiter zum Wochenende','Skip & continue to the weekend')+'</button>'+
+    '<div class="btngrid">'+
+      '<button class="btn sec" onclick="openWMCalendar()">\uD83D\uDCC5 '+uiT('Saison-Kalender','Season calendar')+'</button>'+
+      '<button class="btn sec" onclick="openResearch()">\uD83D\uDD2C '+uiT('Forschungsbaum','Research tree')+'</button>'+
+    '</div>'+
+    '<button class="btn sec" onclick="menuCard()">\uD83C\uDFE0 '+uiT('Hauptmen\u00fc','Main menu')+'</button>');
 }
 window.skipResearchDay=function(){if(!wmActive)return;wmData[wmStage].resSkip=true;saveGame();loadWMStage();};
 function resDayBtn(st){
@@ -2701,12 +2712,16 @@ window.openResearchDay=function(){
   const runNo=1;
   let h='<h1>🔬 Forschungstag · Forschungsprogramm</h1><p data-guide-target="research-overview">Teststrecke ohne Gegner mit '+RES_GATES+' Mess-Toren. Du kannst genau <b>ein Programm</b> absolvieren. '+(wmActive?'Der Ertrag richtet sich nach dem gewählten Programm.':'Im Freien Training gibt es 40 % der Karriere-Punkte.')+(pr.length?'<br><b style="color:#ffcf8a">⚙️ '+pr.length+' Prototyp(en) reifen im Ziel weiter (T5-Prototypen brauchen 3 Fahrten).</b>':'')+'</p>'+
     '<button class="btn sm sec" style="margin:0 0 6px" onclick="window.openBriefing(\'research\',\'openResearchDay()\')">ℹ️ '+uiT('So läuft ein Forschungstag','How a research day works')+'</button>';
+  h+='<p style="margin:12px 0 2px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(244,239,225,.55)">'+uiT('Programme','Programmes')+'</p>';
   RES_FOCUS.forEach((f,i)=>{const q=resRewardPreview(i);h+='<div data-guide-target="research-program-'+i+'" class="up"><div><b>'+f.ic+' '+f.n+'</b><br><small>'+f.d+'</small><br><small style="color:#ffcf8a"><b>Mögliche Belohnung:</b> '+q+'</small></div><div><button class="btn sm" onclick="startResearchDay('+i+')">Start</button></div></div>'});
   if(resV('sim_rig')){
     if(wmActive){const q=resSimYield();h+='<div class="up" style="border-left:4px solid #b07bff"><div><b>🖥️ Fahrsimulator</b><br><small>Ohne einen Meter zu fahren: <b>+'+q.tp+' TP</b> · <b>+'+q.fp+' FP</b>'+(pr.length?' · Prototypen reifen aus':'')+'. Zählt als erledigter Forschungstag.</small></div><div><button class="btn sm" onclick="runSimulator()">Simulieren</button></div></div>'}
     else h+='<p><small>🖥️ Der Fahrsimulator ersetzt den Forschungstag im Karrieremodus (einmal pro freiem Wochenende).</small></p>';
   }
-  showCard(h+'<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button><button class="btn sec" onclick="'+back+'">Zurück</button>');
+  showCard(h+'<div class="btngrid" style="margin-top:10px">'+
+    '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>'+
+    '<button class="btn sec" onclick="'+back+'">Zurück</button>'+
+  '</div>');
   if(!guidedTours.research){
     startGuidedTour('research',['🔬 Erster Forschungstag','First research day'],[
       {target:'[data-guide-target="research-overview"]',title:['Was wird gemessen?','What gets measured?'],body:['Du fährst allein über eine Teststrecke mit 12 Mess-Toren. Jedes Tor bewertet deine Fahrweise passend zum gewählten Programm – sauber durchfahren lohnt sich.','You drive alone on a test track with 12 measurement gates. Each gate scores your driving for the selected programme – clean passes matter.']},
@@ -6968,29 +6983,34 @@ window.loadAltStage=function(){
   const p1=getAltPrizeForRank(ev.firstPrize,1), p2=getAltPrizeForRank(ev.firstPrize,2), p3=getAltPrizeForRank(ev.firstPrize,3), p5=getAltPrizeForRank(ev.firstPrize,5), p8=getAltPrizeForRank(ev.firstPrize,8);
 
   let h='<h1>🌍 '+ev.ic+' '+ev.title+'</h1>'+
-    '<p style="color:#4fd8ff;font-weight:700;margin:2px 0">📅 Woche '+wkNum+' (Freies Wochenende) · '+ev.stages.length+' Non-Stop Langstrecken-Etappen</p>'+
+    '<p style="color:#4fd8ff;font-weight:700;margin:2px 0">📅 '+uiT('Woche ','Week ')+wkNum+' · '+uiT('Freies Wochenende','Free weekend')+' · '+ev.stages.length+' '+uiT('Etappen','stages')+'</p>'+
     '<div data-guide-target="endurance-intro" class="up" style="display:block;border-left:4px solid #5fd68a;font-size:12px">'+
-      '<b>💰 Preispool:</b> 🥇 1. Platz: <b style="color:var(--accent)">'+p1+' €</b> · 🥈 2.: '+p2+' € · 🥉 3.: '+p3+' € · 5.: '+p5+' € · 8.: '+p8+' €<br>'+
-      '<small>⏱️ <b>Durchlaufender Timer:</b> Die Uhr läuft über alle '+ev.stages.length+' Etappen durch! Am Etappenende hältst du nur kurz an der <b>⛽ Service- & Tankzone</b> zum Live-Nachtanken.<br>'+
-      '📋 <b>Langstrecken-Quest:</b> Du wählst vor Etappe 1 eine große Quest für das gesamte Event (+11 bis +16 FP)!<br>'+
-      '⚖️ <b>Einheitsklasse:</b> Alle Fahrzeuge fahren auf ungefähr deinem Level (±5 %) – Fahrleistung und Spritstrategie entscheiden, Top 3 sind realistisch!<br>'+
-      '⛽ <b>Distanz:</b> Etappen sind jetzt deutlich länger (~84–90 L bei voller Fahrt). Am Stopp wählst du Tankmenge vs. Stoppzeit.<br>'+
-      '🔒 <b>Parc Fermé ab Start:</b> Jetzt vor Etappe 1 kannst du dein Auto noch frei konfigurieren – bei den Stopps zwischen den Etappen nicht mehr!</small>'+
+      '<b>💰 '+uiT('Preispool','Prize pool')+'</b><br>'+
+      '<small>🥇 '+uiT('1. Platz','1st place')+' <b style="color:var(--accent)">'+p1+' €</b> · 🥈 '+p2+' € · 🥉 '+p3+' € · 5. '+p5+' € · 8. '+p8+' €</small>'+
     '</div>'+
+    '<p style="margin:12px 0 2px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(244,239,225,.55)">'+uiT('Etappenplan','Stage plan')+'</p>'+
     '<div data-guide-target="endurance-stages">'+stagesHtml+'</div>'+
-    '<div data-guide-target="endurance-tank" class="up" style="display:block;text-align:center;border-left:4px solid var(--accent)">'+
-      '<b>🛞 Aktuelles Setup für alle '+ev.stages.length+' Etappen:</b> '+curTire.n+' ('+tm.tag+')<br>'+
-      '<small>⛽ Eingestellte Tankfüllung: <b style="color:'+(fuelLoad>=Math.min(95,getTankCapacity())?'#5fd68a':'#ff4d3d')+'">'+fuelLoad+' L / '+getTankCapacity()+' L</b> '+(fuelLoad<Math.min(95,getTankCapacity())?'⚠️ Tankfüllung prüfen':'✅ Für die gewählte Tankgröße voll')+'</small>'+
+    '<div data-guide-target="endurance-tank" class="up" style="display:block;border-left:4px solid var(--accent)">'+
+      '<b>🛞 '+uiT('Setup für alle Etappen','Setup for every stage')+': '+curTire.n+'</b> <small>('+tm.tag+')</small><br>'+
+      '<small>⛽ '+uiT('Tank','Fuel')+': <b style="color:'+(fuelLoad>=Math.min(95,getTankCapacity())?'#5fd68a':'#ff4d3d')+'">'+fuelLoad+' L / '+getTankCapacity()+' L</b> '+(fuelLoad<Math.min(95,getTankCapacity())?'⚠️ '+uiT('prüfen','check'):'✅ '+uiT('voll für diese Tankgröße','full for this tank size'))+'</small>'+
     '</div>'+
-    (fuelLoad<getTankCapacity()?'<button class="btn sec" style="border:2px solid #5fd68a;color:#5fd68a" onclick="fillTank100()">⛽ Tank jetzt auf '+getTankCapacity()+' L füllen</button>':'')+
-    '<button data-guide-target="endurance-start" class="btn" onclick="requestStart()">🏁 Etappenrennen starten (Langstrecken-Quest wählen)</button>'+
+    (fuelLoad<getTankCapacity()?'<button class="btn sec" style="border:2px solid #5fd68a;color:#5fd68a" onclick="fillTank100()">⛽ '+uiT('Tank auf ','Fill tank to ')+getTankCapacity()+' L</button>':'')+
+    '<p style="margin:12px 0 2px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(244,239,225,.55)">'+uiT('Regeln','Rules')+'</p>'+
+    '<div class="up" style="display:block;font-size:12px">'+
+      '<small>⏱️ <b>'+uiT('Durchlaufender Timer','Running timer')+'</b> – '+uiT('die Uhr läuft über alle Etappen, getankt wird live in der Service-Zone.','the clock runs across all stages and you refuel live in the service zone.')+'<br>'+
+      '📋 <b>'+uiT('Langstrecken-Quest','Endurance quest')+'</b> – '+uiT('du wählst vor Etappe 1 eine Quest für das ganze Event (+11 bis +16 FP).','you pick one quest before stage 1 that covers the whole event (+11 to +16 FP).')+'<br>'+
+      '⚖️ <b>'+uiT('Einheitsklasse','Balance of performance')+'</b> – '+uiT('alle Autos fahren auf ungefähr deinem Level (±5 %); Fahrleistung und Spritstrategie entscheiden.','every car runs at roughly your level (±5%); driving and fuel strategy decide.')+'<br>'+
+      '⛽ <b>'+uiT('Distanz','Distance')+'</b> – '+uiT('rund 84–90 L je Etappe bei voller Fahrt; am Stopp wählst du Tankmenge gegen Stoppzeit.','about 84–90 L per stage at full pace; at the stop you trade fuel amount against stop time.')+'<br>'+
+      '🔒 <b>Parc Fermé</b> – '+uiT('jetzt vor Etappe 1 darfst du noch konfigurieren, an den Stopps nicht mehr.','you can still set up the car before stage 1, but no longer at the stops.')+'</small>'+
+    '</div>'+
+    '<button data-guide-target="endurance-start" class="btn" style="margin-top:10px" onclick="requestStart()">🏁 '+uiT('Etappenrennen starten (Quest wählen)','Start stage race (pick quest)')+'</button>'+
     '<div class="btngrid">'+
-      '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
-      '<button class="btn sec" onclick="openResearch()">🔬 Forschung ('+researchPoints+' FP)</button>'+
+      '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 '+uiT('Garage','Garage')+' ('+coins+' €)</button>'+
+      '<button class="btn sec" onclick="openResearch()">🔬 '+uiT('Forschung','Research')+' ('+researchPoints+' FP)</button>'+
     '</div>'+
     '<div class="btngrid">'+
-      '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
-      '<button class="btn sec" onclick="cancelAltEvent()">↩️ Zurück zur Auswahl</button>'+
+      '<button class="btn sec" onclick="openWMCalendar()">📅 '+uiT('Saison-Kalender','Season calendar')+'</button>'+
+      '<button class="btn sec" onclick="cancelAltEvent()">↩️ '+uiT('Zurück zur Auswahl','Back to selection')+'</button>'+
     '</div>';
   showCard(h);
   if(!guidedTours.endurance){
@@ -7041,6 +7061,21 @@ window.retryWMTest=function(){
   window.requestStart();
 };
 
+/* Die Tour fuer die erste Meisterschaft erst zeigen, wenn das Wochenende wirklich
+   offen ist – beim Saisonstart liegt die Globus-Karte noch darueber. */
+function startWeekendTour(){
+  if(guidedTours.weekend)return;
+  if(wmStage!==0||wmDay!==0)return;
+  if(wmIsFreeWeekend||altEventActive)return;
+  if(document.getElementById('wmGlobe'))return;
+  if(!document.getElementById('card'))return;
+  startGuidedTour('weekend',['🏁 Erstes Rallye-Wochenende','First rally weekend'],[
+      {target:'[data-guide-target="weekend-schedule"]',title:['Der Wochenend-Ablauf','Weekend structure'],body:['Freitag und Samstag sind Testläufe zum Kennenlernen und Abstimmen. Am Sonntag folgt das Hauptrennen – nur dort gibt es Meisterschaftspunkte, Preisgeld und Trophäen.','Friday and Saturday are shakedown and setup runs. Sunday is the main event – only that race awards championship points, prize money and trophies.']},
+      {target:'[data-guide-target="weekend-forecast"]',title:['Wetter & Reifenplan','Weather & tyre plan'],body:['Die Prognose zeigt das Wetter für alle drei Tage und empfiehlt passende Reifen. Mit „Reifen für heute montieren“ rüstest du die Empfehlung für den aktuellen Tag aus.','The forecast shows conditions for all three days and recommends suitable tyres. Use “Fit tyres for today” to equip the recommendation for the current day.']},
+      {target:'[data-guide-target="weekend-garage"]',title:['Garage & Fahrzeug-Setup','Garage and car setup'],body:['Öffne vor dem ersten Start die Garage. Dort lernst du im nächsten interaktiven Tutorial Showroom, Fahrzeugwerte, Tankfüllung, Teile und Setup-Empfehlungen kennen.','Open car configuration before your first start. The next interactive tutorial will explain the showroom, car stats, fuel load, parts and setup recommendations.']},
+      {target:'[data-guide-target="weekend-start"]',title:['Ersten Lauf starten','Start the first run'],body:['Starte den Testlauf oder später das Sonntagsrennen. Vor jeder Fahrt wählst du eine Quest; die Testtage kannst du bei Bedarf überspringen.','Start the shakedown or, later, the Sunday race. Before each drive you choose a quest; you can skip the test days when needed.']}
+    ]);
+}
 window.loadWMStage=function(){
   clearPauseState();
   inGarage=false;
@@ -7138,14 +7173,8 @@ window.loadWMStage=function(){
     '<button class="btn sec" onclick="showWMStandingsTab()">📊 Meisterschaftswertung</button>'+
     '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>'+
     '</div>');
-  if(wmStage===0&&wmDay===0&&!guidedTours.weekend){
-    startGuidedTour('weekend',['🏁 Erstes Rallye-Wochenende','First rally weekend'],[
-      {target:'[data-guide-target="weekend-schedule"]',title:['Der Wochenend-Ablauf','Weekend structure'],body:['Freitag und Samstag sind Testläufe zum Kennenlernen und Abstimmen. Am Sonntag folgt das Hauptrennen – nur dort gibt es Meisterschaftspunkte, Preisgeld und Trophäen.','Friday and Saturday are shakedown and setup runs. Sunday is the main event – only that race awards championship points, prize money and trophies.']},
-      {target:'[data-guide-target="weekend-forecast"]',title:['Wetter & Reifenplan','Weather & tyre plan'],body:['Die Prognose zeigt das Wetter für alle drei Tage und empfiehlt passende Reifen. Mit „Reifen für heute montieren“ rüstest du die Empfehlung für den aktuellen Tag aus.','The forecast shows conditions for all three days and recommends suitable tyres. Use “Fit tyres for today” to equip the recommendation for the current day.']},
-      {target:'[data-guide-target="weekend-garage"]',title:['Garage & Fahrzeug-Setup','Garage and car setup'],body:['Öffne vor dem ersten Start die Garage. Dort lernst du im nächsten interaktiven Tutorial Showroom, Fahrzeugwerte, Tankfüllung, Teile und Setup-Empfehlungen kennen.','Open car configuration before your first start. The next interactive tutorial will explain the showroom, car stats, fuel load, parts and setup recommendations.']},
-      {target:'[data-guide-target="weekend-start"]',title:['Ersten Lauf starten','Start the first run'],body:['Starte den Testlauf oder später das Sonntagsrennen. Vor jeder Fahrt wählst du eine Quest; die Testtage kannst du bei Bedarf überspringen.','Start the shakedown or, later, the Sunday race. Before each drive you choose a quest; you can skip the test days when needed.']}
-    ]);
-  }
+  /* Kurz warten: beim Saisonstart oeffnet sich 60 ms spaeter die Globus-Karte. */
+  setTimeout(startWeekendTour,200);
 };
 
 window.showWMStandingsTab=function(fromEnd=false){
@@ -7409,7 +7438,7 @@ function initScene(){
     ringMat:new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide,transparent:true,opacity:.95})
   };
   const ring=new THREE.Mesh(shared.ring,shared.ringMat);ring.visible=false;globe.add(ring);
-  const plane=buildPlane();plane.visible=false;globe.add(plane);
+  const plane=buildPlane();plane.visible=false;plane.traverse(o=>{o.renderOrder=6});globe.add(plane);
   const clouds=buildClouds();clouds.visible=false;globe.add(clouds);
   bindPointer(canvas);
   return G={canvas,renderer,scene,camera,globe,pins,ring,plane,clouds,shared,headMats:{},labelTex:{}};
@@ -7534,7 +7563,7 @@ function originItem(to){
 function flightPosAt(F,t,q){
   const tt=Math.min(1,Math.max(0,t));
   const d=F.v0.clone().applyQuaternion(new THREE.Quaternion().slerp(q,tt)).normalize();
-  return d.multiplyScalar(1.03+.36*Math.sin(Math.PI*tt));
+  return d.multiplyScalar(1.03+.13*Math.sin(Math.PI*tt));
 }
 function startFlight(to,onEnd){
   if(!G||!U||U.flight||!to||stillMotion())return false;
@@ -7654,10 +7683,12 @@ function loop(){
       if(!U.touched&&!U.sel)U.yaw+=.0016;
     }
   }
-  /* Abstand so wählen, dass Erde samt Nadeln auch im Hochformat ganz ins Bild passt. */
+  /* Abstand so wählen, dass Erde samt Nadeln auch im Hochformat ganz ins Bild passt.
+     Waehrend eines Flugs etwas weiter weg, damit der Bogen nicht am Bildrand klebt. */
   const half=Math.tan(G.camera.fov*Math.PI/360)*Math.min(1,G.camera.aspect);
   const dist=1.2/Math.sin(Math.atan(half));
-  G.camera.position.set(0,0,1.1+(dist-1.1)/U.zoom);G.camera.lookAt(0,0,0);
+  const frame=U.flight?1+.18*Math.sin(Math.PI*Math.min(1,U.flight.t)):1;
+  G.camera.position.set(0,0,(1.1+(dist-1.1)/U.zoom)*frame);G.camera.lookAt(0,0,0);
   G.globe.rotation.set(U.pitch,U.yaw,0,'XYZ');
   const now=performance.now(),base=1/Math.pow(U.zoom,.65)*(U.items.length>16?.9:1.15);
   for(const it of U.items){
@@ -7866,6 +7897,7 @@ window.closeWMGlobe=function(){
   cancelAnimationFrame(U.raf);U.root.remove();U=null;
   /* Mini-Globus im darunterliegenden Menü weiterlaufen lassen. */
   const c=document.getElementById('card');if(c&&!miniCv)window.mountGlobeMinis(c);
+  setTimeout(()=>{try{startWeekendTour()}catch(e){}},60);
 };
 window.wmGlobeTab=function(t){if(U)showTab(t)};
 window.pickCareerHome=function(next){homeNext=typeof next==='function'?next:null;window.openWMGlobe({mode:'home'})};
