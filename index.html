@@ -695,11 +695,11 @@ function applyHudVisibility(){
   const giveUp=$('ret');if(giveUp)giveUp.style.display='';
   try{localStorage.setItem('rallyHudVisibility',JSON.stringify(hudVisibility))}catch(e){console.warn('HUD-Einstellungen konnten nicht lokal gespeichert werden',e)}
 }
-let motorVolume=1,ambientVolume=1,musicVolume=0;
+let motorVolume=1,ambientVolume=1,musicVolume=.55;
 try{
   motorVolume=Math.max(0,Math.min(1.5,Number(localStorage.getItem('rallyMotorVolume')??1)));
   ambientVolume=Math.max(0,Math.min(1.5,Number(localStorage.getItem('rallyAmbientVolume')??1)));
-  musicVolume=0;
+  musicVolume=Math.max(0,Math.min(1,Number(localStorage.getItem('rallyMusicVolume')??.55)));
 }catch(e){}
 let gfxShadowRes=2048,gfxShadowDist=220,gfxGrassDist=960,gfxGrassDensity=100,camDistScale=1;
 let egoShake=1; // Kamerawackeln in der Ego-Ansicht (0 = aus, 1 = Standard, 1.5 = stark)
@@ -1056,7 +1056,7 @@ function persistOptionsSettings(){
     localStorage.setItem('rallyHudVisibility',JSON.stringify(hudVisibility));
     localStorage.setItem('rallyMotorVolume',String(motorVolume));
     localStorage.setItem('rallyAmbientVolume',String(ambientVolume));
-    localStorage.setItem('rallyMusicVolume','0');
+    localStorage.setItem('rallyMusicVolume',String(musicVolume));
     localStorage.setItem('rallyGfxShadowRes',String(gfxShadowRes));
     localStorage.setItem('rallyGfxShadowDist',String(gfxShadowDist));
     localStorage.setItem('rallyGfxGrassDist',String(gfxGrassDist));
@@ -1119,7 +1119,7 @@ window.resetHudSettings=function(){
   HUD_PARTS.forEach(([id])=>hudVisibility[id]=true);
   applyHudVisibility();applyHudScale(1);persistOptionsSettings();window.openHudSettings();
 };
-window.resetSoundSettings=function(){motorVolume=1;ambientVolume=1;musicVolume=0;applySoundVolumes();persistOptionsSettings();window.openSoundSettings();};
+window.resetSoundSettings=function(){motorVolume=1;ambientVolume=1;musicVolume=.55;applySoundVolumes();persistOptionsSettings();window.openSoundSettings();};
 window.finishHudSettings=finishHudSettings;
 window.finishSoundSettings=finishSoundSettings;
 // Globale Brücke für Range-Slider: Inline-Handler dürfen keine Funktionen
@@ -1169,8 +1169,60 @@ window.finishGfxSettings=function(){
 };
 window.finishGameplaySettings=window.finishGfxSettings;
 
-/* ===== Menümusik entfernt: Es wird keine Hintergrundmusik geladen oder abgespielt. ===== */
-function applyMusicVolume(){}
+/* ===== Titelmusik =====
+   Apex_Pursuit.mp3 laeuft als Titel- und Menue-Musik in Schleife. Sobald ein Rennen
+   laeuft (Aufbau, Countdown, Fahrt, Boxenstopp), blendet sie aus und danach wieder ein.
+   Browser starten Audio erst nach einer Eingabe, deshalb beginnt die Musik im
+   Gesten-Listener beim Sounddesign. Der Bus haengt am Master, damit Portal-Stummschaltung greift. */
+const MUSIC_FILE='Apex_Pursuit.mp3';
+let musicEl=null,musicNode=null,musicBus=null,musicPauseAt=0,musicTickAt=0;
+/* Laeuft gerade eine Fahrt? Nur dann duerfen Motor, Reifen und Wind klingen. */
+function raceLive(){
+  return (state==='play'||state==='count')&&!paused&&document.body.classList.contains('play');
+}
+/* Verlaesst man die Fahrt, ruft niemand mehr sfx() auf – die Dauer-Pegel wuerden auf
+   ihrem letzten Wert stehen bleiben und der Motor liefe im Menue weiter. */
+function silenceDriveBus(){
+  if(!au||!au.eng)return;
+  const t=au.A.currentTime;
+  [au.eng,au.thG,au.rasp,au.mechG,au.tg,au.turG,au.roadG,au.windG,au.ambG,au.soG,au.slG].forEach(g=>{
+    try{g.gain.setTargetAtTime(0,t,.08)}catch(e){}
+  });
+}
+function musicScreenOn(){
+  const st=typeof state==='string'?state:'menu';
+  if(st==='loading'||st==='intro'||st==='count'||st==='play'||st==='pitstop')return false;
+  return !document.body.classList.contains('play');
+}
+function musicSetup(){
+  if(musicEl)return musicEl;
+  const A=au&&au.A;if(!A)return null;
+  try{
+    const el=new Audio(MUSIC_FILE);
+    el.loop=true;el.preload='auto';el.volume=1;
+    el.addEventListener('error',()=>console.warn('Titelmusik konnte nicht geladen werden:',MUSIC_FILE));
+    const bus=A.createGain();bus.gain.value=0;bus.connect(au.m);
+    let node=null;try{node=A.createMediaElementSource(el);node.connect(bus)}catch(e){node=null}
+    musicEl=el;musicNode=node;musicBus=bus;
+  }catch(e){console.warn('Titelmusik nicht verfuegbar',e);musicEl=null}
+  return musicEl;
+}
+function musicTick(){
+  const now=performance.now();
+  if(now-musicTickAt<200)return;musicTickAt=now;
+  if(!raceLive())silenceDriveBus();
+  const el=musicSetup();if(!el)return;
+  const target=musicScreenOn()?Math.max(0,Math.min(1,musicVolume))*.55:0;
+  try{if(musicBus)musicBus.gain.setTargetAtTime(target,au.A.currentTime,.45);else el.volume=target}catch(e){}
+  if(target>.002){
+    musicPauseAt=0;
+    if(el.paused)el.play().catch(()=>{});
+  }else if(!el.paused){
+    if(!musicPauseAt)musicPauseAt=now+1800;
+    else if(now>musicPauseAt){musicPauseAt=0;try{el.pause()}catch(e){}}
+  }
+}
+function applyMusicVolume(){musicTickAt=0;try{musicTick()}catch(e){}}
 try{document.documentElement.style.setProperty('--hud-scale',hudScale.toFixed(2))}catch(e){}
 function resize(){if(!cv)return;
   const w=innerWidth,h=innerHeight,m=Math.min(w,h);
@@ -5856,7 +5908,10 @@ window.openHudSettings=function(){
   showCard('<h1>🎛️ HUD-Einstellungen</h1><p>Blende einzelne Anzeigen unabhängig voneinander ein oder aus. Änderungen werden sofort übernommen und gespeichert.</p><div style="max-height:42vh;overflow:auto">'+rows+'</div><label style="display:block;text-align:left;margin:16px 4px 6px">HUD-Größe: <b id="hudScaleValue">'+Math.round(hudScale*100)+' %</b></label><input id="hudScaleInput" type="range" min="80" max="130" step="5" value="'+Math.round(hudScale*100)+'" style="width:100%" oninput="document.getElementById(\'hudScaleValue\').textContent=this.value+\' %\';setHudScaleFromUI(Number(this.value)/100)"><div style="display:flex;gap:8px"><button class="btn sec" onclick="resetHudSettings()">Alles zurücksetzen</button><button class="btn" onclick="finishHudSettings()">Fertig</button></div><button class="btn sec" onclick="openSettings()">Zurück</button>');
 };
 window.openSoundSettings=function(){
-  showCard('<h1>🔊 Sound-Einstellungen</h1><p>Stelle Motor- und Umgebungsgeräusche unabhängig voneinander ein. Die Regler wirken sofort und bleiben gespeichert.</p><label style="display:block;text-align:left;margin:18px 4px 6px">🏎️ Motorgeräusche: <b id="motorVolValue">'+Math.round(motorVolume*100)+' %</b></label><input type="range" min="0" max="150" step="5" value="'+Math.round(motorVolume*100)+'" style="width:100%" oninput="document.getElementById(\'motorVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'motor\',this.value)"><label style="display:block;text-align:left;margin:18px 4px 6px">🌲 Ambient- & Fahrgeräusche: <b id="ambientVolValue">'+Math.round(ambientVolume*100)+' %</b></label><input type="range" min="0" max="150" step="5" value="'+Math.round(ambientVolume*100)+'" style="width:100%" oninput="document.getElementById(\'ambientVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'ambient\',this.value)"><div style="display:flex;gap:8px"><button class="btn sec" onclick="resetSoundSettings()">Zurücksetzen</button><button class="btn" onclick="finishSoundSettings()">Fertig</button></div><button class="btn sec" onclick="openSettings()">Zurück</button>');
+  showCard('<h1>🔊 Sound-Einstellungen</h1><p>Stelle Motor-, Umgebungs- und Titelmusik-Lautstärke unabhängig voneinander ein. Die Regler wirken sofort und bleiben gespeichert.</p>'+
+    '<label style="display:block;text-align:left;margin:18px 4px 6px">🎵 '+uiT('Titelmusik','Title music')+': <b id="musicVolValue">'+Math.round(musicVolume*100)+' %</b></label>'+
+    '<input type="range" min="0" max="100" step="5" value="'+Math.round(musicVolume*100)+'" style="width:100%" oninput="document.getElementById(\'musicVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'music\',this.value)">'+
+    '<label style="display:block;text-align:left;margin:18px 4px 6px">🏎️ Motorgeräusche: <b id="motorVolValue">'+Math.round(motorVolume*100)+' %</b></label><input type="range" min="0" max="150" step="5" value="'+Math.round(motorVolume*100)+'" style="width:100%" oninput="document.getElementById(\'motorVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'motor\',this.value)"><label style="display:block;text-align:left;margin:18px 4px 6px">🌲 Ambient- & Fahrgeräusche: <b id="ambientVolValue">'+Math.round(ambientVolume*100)+' %</b></label><input type="range" min="0" max="150" step="5" value="'+Math.round(ambientVolume*100)+'" style="width:100%" oninput="document.getElementById(\'ambientVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'ambient\',this.value)"><div style="display:flex;gap:8px"><button class="btn sec" onclick="resetSoundSettings()">Zurücksetzen</button><button class="btn" onclick="finishSoundSettings()">Fertig</button></div><button class="btn sec" onclick="openSettings()">Zurück</button>');
 };
 window.openGfxSettings=function(){
   const L=(en,de)=>LANG==='en'?en:de;
@@ -7578,6 +7633,7 @@ function startFlight(to,onEnd){
   U.goal=null;U.vy=U.vp=0;
   G.plane.visible=true;G.clouds.visible=true;G.clouds.userData.mat.opacity=0;
   setWipe(0);
+  try{sndEvent('planeStart')}catch(e){}
   return true;
 }
 function endFlight(){
@@ -7585,6 +7641,7 @@ function endFlight(){
   G.plane.visible=false;G.clouds.visible=false;G.clouds.userData.mat.opacity=0;
   U.yaw=F.target.yaw;U.pitch=F.target.pitch;U.zoom=F.target.zoom;U.goal=null;
   U.flight=null;
+  try{sndEvent('planeEnd')}catch(e){}
   const cb=F.onEnd;
   if(cb)setTimeout(()=>{try{cb()}catch(e){console.warn(e)}fadeWipe()},16);
   else{setWipe(0);clearWipe()}
@@ -7613,6 +7670,7 @@ function stepFlight(){
   /* Die Kamera bleibt fest auf der Erde – nur das Flugzeug bewegt sich. */
   G.clouds.userData.mat.opacity=.95*Math.min(1,Math.sin(Math.PI*clamp(F.t*1.02,0,1)));
   setWipe(easeIO(clamp((F.t-.70)/.26,0,1)).toFixed(3));
+  if(!F.sndPass&&F.t>=.5){F.sndPass=1;try{sndEvent('planePass')}catch(e){}}
   if(F.t>=1)endFlight();
 }
 function screenPos(it){
@@ -8003,7 +8061,8 @@ function showCard(h, wide=false){
    • Ereignisse: Countdown, Mess-Tore, Crash/Schrammen, Landung, Sprung, Radverlust, Boxenstopp, Ziel, Reserve-Warnung.
    Alle Dauergeräusche laufen über den Bus au.g (wird bei Rennende/Pause stumm geschaltet), Einzelereignisse über au.m. */
 let platformMuted=false,platformOut=null;
-['pointerdown','touchend','click','keydown'].forEach(ev=>addEventListener(ev,()=>{try{if(au&&au.A.state!=='running')au.A.resume()}catch(e){}},{capture:true,passive:true}));
+/* Die erste Eingabe schaltet den Audio-Kontext frei – und damit auch die Titelmusik. */
+['pointerdown','touchend','click','keydown'].forEach(ev=>addEventListener(ev,()=>{try{if(au&&au.A.state!=='running')au.A.resume()}catch(e){}try{audio();musicTick()}catch(e){}},{capture:true,passive:true}));
 function audio(){
   if(au){try{if(au.A.state==='suspended')au.A.resume()}catch(e){}return}
   try{
@@ -8161,6 +8220,10 @@ function sndEvent(name,v){
         sndNoise(.11,'lowpass',1100,280,.11*mv,.9,.015);
         sndTone('triangle',150,235,.13,.05*mv);                            // Zwischengas
         break}
+      /* Flug zum gewaehlten Event: Turbine spult hoch, Vorbeiflug, Aufsetzen. */
+      case 'planeStart':sndNoise(.85,'bandpass',260,2600,.13,1.1);sndTone('sawtooth',85,430,.95,.05);sndTone('sine',70,40,1.2,.15);break;
+      case 'planePass':sndNoise(1.0,'bandpass',2600,380,.14,1.5);sndTone('sawtooth',560,190,.85,.05);sndTone('sine',110,60,.7,.07);break;
+      case 'planeEnd':sndNoise(.55,'lowpass',1600,260,.1,.8);sndTone('sine',150,64,.45,.11);break;
       case 'pit':for(let k=0;k<5;k++){sndNoise(.07,'bandpass',3100,2700,.07,2,.1+k*.11);sndTone('square',180,160,.05,.03,.1+k*.11)}break;
       case 'finish':[523.25,659.25,783.99,1046.5].forEach((f,i)=>{sndTone('triangle',f,f,.34,.13,i*.13);sndTone('sine',f*2,f*2,.22,.04,i*.13)});break;
     }
@@ -8218,7 +8281,10 @@ function sndAnimal(kind,dist,pan,range){
 }
 function sfx(sp,slip,gas,ex){
   if(!au)return;
-  const A=au.A,r=A.currentTime,live=(state==='play'||state==='count');
+  const A=au.A,r=A.currentTime;
+  /* Motor, Reifen und Fahrtwind nur in der laufenden Fahrt: Menuekarten, Pause,
+     Garage und Globus bleiben still (dort hoert man hoechstens die Titelmusik). */
+  const live=raceLive();
   ex=ex||{};
   const ratio=Math.max(0,Math.min(1.25,ex.r!==undefined?ex.r:sp/460));
   /* 0 bis 1 ab 62 % der Höchstgeschwindigkeit: steuert den runden Top-Speed-Klang. */
@@ -11036,6 +11102,7 @@ function frame(now){
   const raw=Math.max(0,Math.min(250,now-last)),real=raw/1000;
   const perfRaw=Math.max(0,now-last);
   last=now;frameDt=Math.min(.05,Math.max(.001,real));if(gfxShowFps)gxFpsTick(now);
+  try{musicTick()}catch(e){}
   try{
     /* Adaptive Qualitaet: bei anhaltend niedriger Framerate die Render-Aufloesung senken */
     fAvg+=(Math.min(raw,100)-fAvg)*.075;qCool-=raw;
