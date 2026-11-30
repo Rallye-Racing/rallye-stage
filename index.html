@@ -1185,7 +1185,8 @@ window.finishGameplaySettings=window.finishGfxSettings;
    Browser starten Audio erst nach einer Eingabe, deshalb beginnt die Musik im
    Gesten-Listener beim Sounddesign. Der Bus haengt am Master, damit Portal-Stummschaltung greift. */
 const MUSIC_FILE='Apex_Pursuit.mp3';
-let musicEl=null,musicNode=null,musicBus=null,musicPauseAt=0,musicTickAt=0;
+let musicBuf=null,musicSrc=null,musicBus=null,musicTickAt=0,musicLoopStart=0,musicLoopEnd=0;
+let musicLoading=false,musicFailed=false;
 /* Laeuft gerade eine Fahrt? Nur dann duerfen Motor, Reifen und Wind klingen. */
 function raceLive(){
   if(state!=='play'&&state!=='count')return false;
@@ -1209,33 +1210,70 @@ function musicScreenOn(){
   if(st==='loading'||st==='intro'||st==='count'||st==='play'||st==='pitstop')return false;
   return !document.body.classList.contains('play');
 }
+/* Ein MP3-Element loopt nicht sample-genau, und die Datei selbst bringt 0,6 s Stille
+   am Anfang und einen langen Fade-out am Ende mit. Sie wird deshalb einmal dekodiert,
+   auf den musikalischen Teil beschnitten und dann als Puffer geloopt: die letzten
+   zwei Sekunden wandern per Crossfade in den Anfang, geloopt wird bis davor. Damit
+   folgt an der Naht derselbe Signalwert – keine Stille, kein Knacken. */
+function musicPrepare(buf){
+  const sr=buf.sampleRate,ch=buf.numberOfChannels;
+  const win=Math.round(.05*sr),floor=Math.pow(10,-40/20);
+  const level=i=>{
+    let sum=0,cnt=0;
+    for(let c=0;c<ch;c++){const d=buf.getChannelData(c);for(let j=i;j<i+win&&j<d.length;j++){sum+=d[j]*d[j];cnt++}}
+    return Math.sqrt(sum/Math.max(1,cnt));
+  };
+  /* Grob ueber 50-ms-Fenster: erster und letzter Abschnitt, der noch Musik ist. */
+  let start=0,end=buf.length;
+  for(let i=0;i+win<=buf.length;i+=win){if(level(i)>floor){start=i;break}}
+  for(let i=buf.length-win;i>=0;i-=win){if(level(i)>floor){end=Math.min(buf.length,i+win);break}}
+  /* Feinschnitt: Randstille sample-genau abziehen (Encoder-Delay, Padding). */
+  const quiet=i=>{for(let c=0;c<ch;c++)if(Math.abs(buf.getChannelData(c)[i])>.002)return false;return true};
+  while(start<end&&quiet(start))start++;
+  while(end>start&&quiet(end-1))end--;
+  if(end-start<sr*4)return buf;                       // zu kurz zum Loopen: unveraendert lassen
+  const xf=Math.min(Math.round(2*sr),Math.floor((end-start)/4));
+  for(let c=0;c<ch;c++){
+    const d=buf.getChannelData(c);
+    for(let i=0;i<xf;i++){const w=i/(xf-1);d[start+i]=d[start+i]*w+d[end-xf+i]*(1-w)}
+  }
+  musicLoopStart=start/sr;
+  musicLoopEnd=(end-xf)/sr;
+  return buf;
+}
 function musicSetup(){
-  if(musicEl)return musicEl;
+  if(musicBus)return musicBus;
   const A=au&&au.A;if(!A)return null;
-  try{
-    const el=new Audio(MUSIC_FILE);
-    el.loop=true;el.preload='auto';el.volume=1;
-    el.addEventListener('error',()=>console.warn('Titelmusik konnte nicht geladen werden:',MUSIC_FILE));
-    const bus=A.createGain();bus.gain.value=0;bus.connect(au.m);
-    let node=null;try{node=A.createMediaElementSource(el);node.connect(bus)}catch(e){node=null}
-    musicEl=el;musicNode=node;musicBus=bus;
-  }catch(e){console.warn('Titelmusik nicht verfuegbar',e);musicEl=null}
-  return musicEl;
+  musicBus=A.createGain();musicBus.gain.value=0;musicBus.connect(au.m);
+  return musicBus;
+}
+function musicLoad(){
+  if(musicBuf||musicLoading||musicFailed)return;
+  const A=au&&au.A;if(!A)return;
+  musicLoading=true;
+  fetch(MUSIC_FILE)
+    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()})
+    .then(b=>A.decodeAudioData(b))
+    .then(b=>{musicBuf=musicPrepare(b);musicLoading=false;musicTickAt=0})
+    .catch(e=>{musicFailed=true;musicLoading=false;console.warn('Titelmusik konnte nicht geladen werden:',MUSIC_FILE,e)});
+}
+function musicStart(){
+  if(musicSrc||!musicBuf||!musicSetup())return;
+  const s=au.A.createBufferSource();
+  s.buffer=musicBuf;s.loop=true;s.loopStart=musicLoopStart;s.loopEnd=musicLoopEnd;
+  s.connect(musicBus);s.start(0,musicLoopStart);   // direkt am Musikbeginn, nicht in der Randstille
+  musicSrc=s;
 }
 function musicTick(){
   const now=performance.now();
   if(now-musicTickAt<200)return;musicTickAt=now;
   if(!raceLive())silenceDriveBus();
-  const el=musicSetup();if(!el)return;
+  const bus=musicSetup();if(!bus)return;
   const target=musicScreenOn()?Math.max(0,Math.min(1,musicVolume))*.55:0;
-  try{if(musicBus)musicBus.gain.setTargetAtTime(target,au.A.currentTime,.45);else el.volume=target}catch(e){}
-  if(target>.002){
-    musicPauseAt=0;
-    if(el.paused)el.play().catch(()=>{});
-  }else if(!el.paused){
-    if(!musicPauseAt)musicPauseAt=now+1800;
-    else if(now>musicPauseAt){musicPauseAt=0;try{el.pause()}catch(e){}}
-  }
+  try{bus.gain.setTargetAtTime(target,au.A.currentTime,.45)}catch(e){}
+  /* Die Schleife laeuft dauerhaft; lauter und leiser macht nur der Bus. So setzt die
+     Musik nach einem Rennen an derselben Stelle wieder ein. */
+  if(target>.002){musicLoad();musicStart()}
 }
 function applyMusicVolume(){musicTickAt=0;try{musicTick()}catch(e){}}
 try{document.documentElement.style.setProperty('--hud-scale',hudScale.toFixed(2))}catch(e){}
