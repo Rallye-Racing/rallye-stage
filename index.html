@@ -19078,9 +19078,9 @@ window.installPwa=async function(){
   try{await deferredInstall.userChoice}catch(e){}
   deferredInstall=null;return true;
 };
-if(!window.CG && 'serviceWorker' in navigator && (location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname))){
-  addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})});
-}
+/* Kein Service Worker: Es gibt keine sw.js im Projekt. Eine Registrierung lief
+   frueher ins Leere (404) und haette auf eigener Hosting-URL ausserdem alte
+   Builds aus dem Cache serviert. Der Portal-Upload braucht keinen SW. */
 </script>
 </body>
 </html>
