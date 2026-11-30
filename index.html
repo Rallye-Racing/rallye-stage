@@ -1854,6 +1854,8 @@ function buildSavePayload(){
         id: ev.id,
         title: ev.title,
         ic: ev.ic,
+        loc: ev.loc,
+        globe: !!ev.globe,
         firstPrize: ev.firstPrize,
         standings: ev.standings || [],
         stages: (ev.stages || []).map(s => ({
@@ -1993,6 +1995,8 @@ function applySavePayload(d){
         id: ev.id,
         title: ev.title,
         ic: ev.ic,
+        loc: ev.loc,
+        globe: !!ev.globe,
         firstPrize: ev.firstPrize,
         standings: Array.isArray(ev.standings) ? ev.standings : [],
         stages: (ev.stages || []).map(s => ({
@@ -2665,6 +2669,7 @@ function resWeekMenu(wkNum){
     '<button class="btn" onclick="openResearchDay()">🔬 Forschungstag starten (Testfahrten)</button>'+
     (resV('sim_rig')?'<button class="btn" onclick="runSimulator()">🖥️ Fahrsimulator: +'+resSimYield().tp+' TP · +'+resSimYield().fp+' FP ohne Fahren</button>':'')+
     '<button class="btn sec" onclick="skipResearchDay()">⏭️ Überspringen & weiter zum Wochenende</button>'+
+    '<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>'+
     '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
     '<button class="btn sec" onclick="openResearch()">🔬 Forschungsbaum</button>'+
     '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>');
@@ -5751,6 +5756,7 @@ window.openCareerHub=function(){
     if(hasSavedWM)h+='<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">🏆 '+uiT('Laufende WM fortsetzen','Resume championship')+' ('+(wmStage+1)+'/'+wmLen+')</button>';
     h+='<button class="btn" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>🏆 '+(hasSavedWM?uiT('Neue Weltmeisterschaft','New championship'):uiT('Erste WM starten','Start first championship'))+'</button>';
     if(pendingSeasonTransition)h+='<button class="btn" onclick="openMail()">📬 '+uiT('Teamangebote für die nächste Saison','Team offers for next season')+'</button>';
+    if(wmData.length)h+='<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>';
   }
   h+='<div class="mm-sec"><span>'+uiT('Team & Entwicklung','Team & development')+'</span></div>'+
     '<div class="mm-grid">'+
@@ -6709,6 +6715,28 @@ window.setWMCount=function(n){wmLen=n;window.startWM()};
 
 /* Endurance-Preisgeld wächst mit Team-Stufe (+30 % je Team) und Saison (+8 % je Saison, bis Saison 11), damit sich Langstrecken auch im Lategame lohnen. */
 function altPrizeScale(){return 1+0.30*Math.max(0,teamId|0)+0.08*Math.min(10,Math.max(0,(careerSeason|0)-1));}
+/* Ein Etappenrennen erzeugen (auch für die Globus-Rennen der WM-Übersicht). */
+function makeAltEvent(id,title,mainBiome,numStages){
+  const firstPrize = numStages===2
+    ? (30000 + Math.floor(Math.random()*6000))
+    : numStages===3
+      ? (37000 + Math.floor(Math.random()*6000))
+      : (44000 + Math.floor(Math.random()*6001));
+  const firstRounded = Math.round(firstPrize*altPrizeScale()/500)*500;
+  const stages=[];
+  for(let s=0;s<numStages;s++){
+    const b = (s===0 || Math.random()<0.65) ? mainBiome : BIOMES[Math.floor(Math.random()*BIOMES.length)];
+    stages.push({
+      biome:b,
+      tType:TRACK_TYPES[Math.floor(Math.random()*TRACK_TYPES.length)].id,
+      tLen:'marathon',
+      weather:rollWeather(b),
+      tod:Math.floor(Math.random()*TIMES.length),
+      playerTime:null
+    });
+  }
+  return {id,title,ic:mainBiome.ic,stages,firstPrize:firstRounded,standings:[]};
+}
 function genAltEventsForWeekend(){
   const usedNames=[];
   const list=[];
@@ -6717,34 +6745,7 @@ function genAltEventsForWeekend(){
     let title=ALT_EVENT_NAMES[Math.floor(Math.random()*ALT_EVENT_NAMES.length)];
     while(usedNames.includes(title)) title=ALT_EVENT_NAMES[Math.floor(Math.random()*ALT_EVENT_NAMES.length)];
     usedNames.push(title);
-    const numStages=stageCounts[k];
-    const firstPrize = numStages===2
-      ? (30000 + Math.floor(Math.random()*6000))
-      : numStages===3
-        ? (37000 + Math.floor(Math.random()*6000))
-        : (44000 + Math.floor(Math.random()*6001));
-    const firstRounded = Math.round(firstPrize*altPrizeScale()/500)*500;
-    const mainBiome=BIOMES[Math.floor(Math.random()*BIOMES.length)];
-    const stages=[];
-    for(let s=0;s<numStages;s++){
-      const b = (s===0 || Math.random()<0.65) ? mainBiome : BIOMES[Math.floor(Math.random()*BIOMES.length)];
-      stages.push({
-        biome:b,
-        tType:TRACK_TYPES[Math.floor(Math.random()*TRACK_TYPES.length)].id,
-        tLen:'marathon',
-        weather:rollWeather(b),
-        tod:Math.floor(Math.random()*TIMES.length),
-        playerTime:null
-      });
-    }
-    list.push({
-      id:k,
-      title:title,
-      ic:mainBiome.ic,
-      stages:stages,
-      firstPrize:firstRounded,
-      standings:[]
-    });
+    list.push(makeAltEvent(k,title,BIOMES[Math.floor(Math.random()*BIOMES.length)],stageCounts[k]));
   }
   return list;
 }
@@ -6837,7 +6838,8 @@ window.openWMCalendar=function(){
       const isCurFree = (wmStage===i && wmIsFreeWeekend);
       const isDoneFree = (i < wmStage);
       const opts = st.altOptions || [];
-      const optNames = opts.map(o=>o.ic+' '+o.title+' ('+o.stages.length+' Et., 1. Platz '+o.firstPrize+' €)').join('<br>• ');
+      const moreCnt = opts.filter(o=>o.globe).length;
+      const optNames = opts.filter(o=>!o.globe).map(o=>o.ic+' '+o.title+' ('+o.stages.length+' Et., 1. Platz '+o.firstPrize+' €)').join('<br>• ')+(moreCnt?'<br>• '+uiT('+ '+moreCnt+' weitere in der WM-Übersicht','+ '+moreCnt+' more on the championship map'):'');
 
       let freeCellTitle = '<b>🌍 Freiwillige Langstrecken-Rallyes (2–4 Etappen · ~100% Tank je Etappe)</b>';
       let freeSub = '• '+optNames;
@@ -6865,6 +6867,7 @@ window.openWMCalendar=function(){
 
   h+='</tbody></table></div>';
   const backCall = (wmIsFreeWeekend && altEventActive) ? 'loadAltStage()' : 'loadWMStage()';
+  h+='<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>';
   h+='<button class="btn" onclick="'+backCall+'">Zurück zum aktuellen Wochenende</button>';
   showCard(h, true);
 };
@@ -7021,13 +7024,16 @@ window.loadWMStage=function(){
     }
     const wkNum = wmStage*2 + 2;
     if(!st.resDone&&!st.resSkip){resWeekMenu(wkNum);return;}
+    window.ensureGlobeEvents();
     let h='<h1>📅 Woche '+wkNum+' · Freies Wochenende</h1>'+
       '<p>Zwischen den WM-Läufen hast du Zeit für freiwillige, extrem lange Langstrecken-Rallyes mit mehreren Etappen und fetten Preisgeldern (1. Platz 30.000 € – 50.000 €).<br>'+
       '<b>Wähle ein Event oder ruhe dich aus:</b></p>'+
+      '<button class="btn" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+' · '+st.altOptions.length+uiT(' Rennen',' races')+'</button>'+
       '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
       '<button class="btn sec" onclick="window.openBriefing(\'endurance\',\'loadWMStage()\')">ℹ️ '+uiT('So läuft ein Etappenrennen','How a stage rally works')+'</button>';
 
     st.altOptions.forEach((ev, idxOpt)=>{
+      if(ev.globe)return;
       const p1=getAltPrizeForRank(ev.firstPrize,1), p2=getAltPrizeForRank(ev.firstPrize,2), p3=getAltPrizeForRank(ev.firstPrize,3);
       const stDesc=ev.stages.map((s,idxS)=>{
         return 'E'+(idxS+1)+': '+s.biome.ic+' '+s.biome.n+' (~90 L)';
@@ -7100,6 +7106,7 @@ window.loadWMStage=function(){
     wmRivalPreviewHtml()+
     '<button data-guide-target="weekend-start" class="btn" onclick="requestStart()">'+dObj.ic+' '+dObj.day+': '+dObj.name+' starten'+(!wmIsFreeWeekend&&wmDay===2?'':' (Quest wählen)')+'</button>'+
     (wmDay<2?'<button class="btn sec" onclick="skipWMTest()">⏭️ '+dObj.name+' überspringen</button>':'')+
+    '<button class="btn sec" onclick="openWMGlobe()">🌍 '+uiT('WM-Übersicht','Championship map')+'</button>'+
     '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
     '<div class="btngrid">'+
     '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
@@ -7130,6 +7137,492 @@ window.showWMStandingsTab=function(fromEnd=false){
   h+='</table>'+rivalryStandingsHtml()+'<button class="btn sec" onclick="openWMTeamPerformance(-1,true)">🚗 Teamleistungen anzeigen</button><button class="btn" onclick="'+(fromEnd?'menuCard()':'loadWMStage()')+'">'+(fromEnd?'Hauptmenü':'Zurück zur Etappe')+'</button>';
   showCard(h);
 };
+
+/* ===== WM-Übersicht: drehbare Low-Poly-Erde mit Stecknadeln =====
+   Alles wird zur Laufzeit erzeugt (keine externen Karten oder Texturen). */
+(function(){
+/* [Name DE, Name EN, Flagge, Breite, Länge, Biom] */
+const LOCS=[
+ ['Schwarzwald','Black Forest','🇩🇪',48.2,8.2,'Wald'],['Mittelfinnland','Central Finland','🇫🇮',62.2,25.7,'Wald'],['British Columbia','British Columbia','🇨🇦',53.5,-123,'Wald'],['Patagonische Wälder','Patagonian Forests','🇦🇷',-41.1,-71.3,'Wald'],['Tasmanien','Tasmania','🇦🇺',-42,146.5,'Wald'],['Karelien','Karelia','🇷🇺',63,33,'Wald'],
+ ['Sardinien','Sardinia','🇮🇹',40.1,9.1,'Küste'],['Algarve','Algarve','🇵🇹',37.2,-8.2,'Küste'],['Kap-Küste','Cape Coast','🇿🇦',-34,19.5,'Küste'],['Baja California','Baja California','🇲🇽',29,-114.5,'Küste'],['Coromandel','Coromandel','🇳🇿',-36.8,175.5,'Küste'],['Peloponnes','Peloponnese','🇬🇷',37.4,22.2,'Küste'],
+ ['Pyrenäen','Pyrenees','🇪🇸',42.6,0.9,'Berge'],['Karpaten','Carpathians','🇷🇴',45.6,25,'Berge'],['Appalachen','Appalachians','🇺🇸',37.5,-80.5,'Berge'],['Atlasgebirge','Atlas Mountains','🇲🇦',31.5,-7,'Berge'],['Japanische Alpen','Japanese Alps','🇯🇵',36.3,137.7,'Berge'],['Kaukasus','Caucasus','🇬🇪',42.6,44,'Berge'],
+ ['Lappland','Lapland','🇸🇪',67.8,20.2,'Schnee'],['Yukon','Yukon','🇨🇦',63,-135,'Schnee'],['Jakutien','Yakutia','🇷🇺',63,129,'Schnee'],['Südgrönland','South Greenland','🇬🇱',66,-48,'Schnee'],['Nordnorwegen','Northern Norway','🇳🇴',69.5,24,'Schnee'],['Alaska','Alaska','🇺🇸',64.5,-150,'Schnee'],
+ ['Sahara','Sahara','🇩🇿',26,3,'Wüste'],['Atacama','Atacama','🇨🇱',-23.5,-69.2,'Wüste'],['Gobi','Gobi','🇲🇳',43.5,104,'Wüste'],['Rub al-Chali','Empty Quarter','🇸🇦',20,50,'Wüste'],['Namib','Namib','🇳🇦',-23,15.5,'Wüste'],['Simpsonwüste','Simpson Desert','🇦🇺',-25,137,'Wüste'],
+ ['Amazonas','Amazon','🇧🇷',-4,-62,'Dschungel'],['Kongobecken','Congo Basin','🇨🇩',0,22,'Dschungel'],['Borneo','Borneo','🇮🇩',0.5,114,'Dschungel'],['Neuguinea','New Guinea','🇵🇬',-5.5,142,'Dschungel'],['Costa Rica','Costa Rica','🇨🇷',10,-84,'Dschungel'],['Mekong','Mekong','🇱🇦',18,103.5,'Dschungel'],
+ ['Ätna','Etna','🇮🇹',37.7,15,'Vulkan'],['Island','Iceland','🇮🇸',64.8,-18.5,'Vulkan'],['Hawaii','Hawaii','🇺🇸',19.6,-155.5,'Vulkan'],['Kamtschatka','Kamchatka','🇷🇺',55,159,'Vulkan'],['Java','Java','🇮🇩',-7.5,110.5,'Vulkan'],['Teneriffa','Tenerife','🇪🇸',28.3,-16.6,'Vulkan'],
+ ['Louisiana','Louisiana','🇺🇸',30,-91,'Sumpf'],['Okavango','Okavango','🇧🇼',-19.3,22.9,'Sumpf'],['Pantanal','Pantanal','🇧🇷',-17.5,-57,'Sumpf'],['Polesien','Polesia','🇧🇾',52,27,'Sumpf'],['Everglades','Everglades','🇺🇸',26,-80.9,'Sumpf'],['Sundarbans','Sundarbans','🇧🇩',22,89.2,'Sumpf'],
+ ['Naivasha','Naivasha','🇰🇪',-0.7,36.4,'Savanne'],['Serengeti','Serengeti','🇹🇿',-3,34.8,'Savanne'],['Kimberley','Kimberley','🇦🇺',-17,126,'Savanne'],['Cerrado','Cerrado','🇧🇷',-13,-47,'Savanne'],['Limpopo','Limpopo','🇿🇦',-23.5,29.5,'Savanne'],['Dekkan','Deccan','🇮🇳',17,76,'Savanne'],
+ ['Vermont','Vermont','🇺🇸',44,-72.7,'Herbstwald'],['Hokkaido','Hokkaido','🇯🇵',43.3,142.5,'Herbstwald'],['Québec','Quebec','🇨🇦',48.5,-71,'Herbstwald'],['Bayerischer Wald','Bavarian Forest','🇩🇪',49,13.3,'Herbstwald'],['Südkorea','South Korea','🇰🇷',37,128.3,'Herbstwald'],['Masuren','Masuria','🇵🇱',53.8,21.6,'Herbstwald'],
+ ['Baikalsee','Lake Baikal','🇷🇺',53.5,108,'Eissee'],['Saimaa','Saimaa','🇫🇮',61.3,28.3,'Eissee'],['Großer Sklavensee','Great Slave Lake','🇨🇦',61.5,-114,'Eissee'],['Härjedalen','Härjedalen','🇸🇪',62,14,'Eissee'],['Balchaschsee','Lake Balkhash','🇰🇿',46.5,74.5,'Eissee'],['Manitoba','Manitoba','🇨🇦',54,-98,'Eissee'],
+ ['Annapurna','Annapurna','🇳🇵',28.5,84,'Hochgebirge'],['Anden','Andes','🇵🇪',-13.5,-72,'Hochgebirge'],['Tibet','Tibet','🇨🇳',31.5,88,'Hochgebirge'],['Pamir','Pamir','🇹🇯',38.5,73,'Hochgebirge'],['Colorado Rockies','Colorado Rockies','🇺🇸',39.5,-106,'Hochgebirge'],['Altiplano','Altiplano','🇧🇴',-19,-67.5,'Hochgebirge'],
+ ['Arizona','Arizona','🇺🇸',35.5,-112,'Roter Canyon'],['Utah','Utah','🇺🇸',39,-110.5,'Roter Canyon'],['Outback','Red Centre','🇦🇺',-24.5,132,'Roter Canyon'],['Fish River Canyon','Fish River Canyon','🇳🇦',-27.6,17.6,'Roter Canyon'],['Wadi Rum','Wadi Rum','🇯🇴',29.6,35.4,'Roter Canyon'],['Kappadokien','Cappadocia','🇹🇷',38.7,34.8,'Roter Canyon'],
+ ['Toskana','Tuscany','🇮🇹',43.4,11.1,'Toskana'],['Provence','Provence','🇫🇷',43.9,6,'Toskana'],['Andalusien','Andalusia','🇪🇸',37.5,-4.5,'Toskana'],['Kalifornien','California','🇺🇸',37,-120.5,'Toskana'],['Mendoza','Mendoza','🇦🇷',-33,-68.5,'Toskana'],['Barossa','Barossa','🇦🇺',-34.5,139,'Toskana'],
+ ['Schottland','Scotland','🇬🇧',57.2,-4.5,'Highlands'],['Wales','Wales','🇬🇧',52.3,-3.7,'Highlands'],['Irland','Ireland','🇮🇪',53.3,-8,'Highlands'],['Otago','Otago','🇳🇿',-45,170,'Highlands'],['Falklandinseln','Falkland Islands','🇫🇰',-51.7,-59,'Highlands'],['Äthiopisches Hochland','Ethiopian Highlands','🇪🇹',10,38.5,'Highlands'],
+ ['Stilfser Joch','Stelvio','🇮🇹',46.5,10.5,'Alpenpässe'],['Seealpen','Maritime Alps','🇫🇷',44.2,7,'Alpenpässe'],['Großglockner','Grossglockner','🇦🇹',47.1,12.8,'Alpenpässe'],['Grimselpass','Grimsel Pass','🇨🇭',46.6,8.3,'Alpenpässe'],['Südalpen','Southern Alps','🇳🇿',-43.7,170.3,'Alpenpässe'],['Julische Alpen','Julian Alps','🇸🇮',46.4,13.8,'Alpenpässe']
+];
+const byName={};LOCS.forEach((l,i)=>byName[l[0]]=i);
+const locName=l=>uiT(l[0],l[1]);
+const END_SUFFIX=['Marathon','Raid','Trophy','Challenge','Odyssee','Masters','24h'];
+const GLOBE_EVENTS=28;
+const STAGE_COL={2:'#35d6e8',3:'#b07bff',4:'#ff8a2a'};
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+/* Erster freier Ort mit passendem Biom, ab einem festen Startpunkt gesucht. */
+function pickLoc(biomeName,seed,used){
+  const pool=LOCS.map((l,i)=>i).filter(i=>LOCS[i][5]===biomeName);
+  const list=pool.length?pool:LOCS.map((l,i)=>i);
+  for(let k=0;k<list.length;k++){const i=list[(seed+k)%list.length];if(!used.has(i))return i}
+  return list[seed%list.length];
+}
+/* WM-Orte werden aus Saison, Lauf und Biom abgeleitet – dadurch bleiben sie ohne Zusatzspeicher stabil. */
+function wmLocations(){
+  const used=new Set();
+  return wmData.map((st,i)=>{const n=st.biome.n,k=pickLoc(n,hash(careerSeason+':'+i+':'+n),used);used.add(k);return k});
+}
+window.wmStagePlace=function(i){
+  const k=wmLocations()[i];return k===undefined?'':LOCS[k][2]+' '+locName(LOCS[k]);
+};
+
+/* Füllt das aktuelle freie Wochenende mit Endurance-Rennen rund um die Welt auf. */
+window.ensureGlobeEvents=function(){
+  /* Vergangene Wochenenden aufräumen, damit der Spielstand klein bleibt. */
+  for(let i=0;i<Math.min(wmStage,wmData.length);i++){
+    const a=wmData[i].altOptions;if(a&&a.some(e=>e.globe))wmData[i].altOptions=a.filter(e=>!e.globe);
+  }
+  const st=wmData[wmStage];
+  if(!wmIsFreeWeekend||!st||!st.altOptions||!st.altOptions.length)return;
+  let changed=false;
+  const used=new Set(st.altOptions.filter(e=>Number.isInteger(e.loc)&&LOCS[e.loc]).map(e=>e.loc));
+  st.altOptions.forEach(e=>{
+    if(Number.isInteger(e.loc)&&LOCS[e.loc])return;
+    const n=e.stages[0].biome.n;e.loc=pickLoc(n,hash(e.title+wmStage),used);used.add(e.loc);changed=true;
+  });
+  if(!st.altOptions.some(e=>e.globe)){
+    const free=shuffle(LOCS.map((l,i)=>i).filter(i=>!used.has(i)));
+    /* Erst jedes Biom einmal, danach zufällig auffüllen. */
+    const seen=new Set(),first=[],rest=[];
+    free.forEach(i=>{const b=LOCS[i][5];if(seen.has(b))rest.push(i);else{seen.add(b);first.push(i)}});
+    let id=Math.max(...st.altOptions.map(e=>e.id))+1;
+    first.concat(rest).slice(0,GLOBE_EVENTS).forEach((li,k)=>{
+      const l=LOCS[li],ev=makeAltEvent(id++,'',biomeByName(l[5]),2+(k%3));
+      ev.title=locName(l)+' '+END_SUFFIX[Math.floor(Math.random()*END_SUFFIX.length)];
+      ev.loc=li;ev.globe=true;st.altOptions.push(ev);
+    });
+    changed=true;
+  }
+  if(changed)saveGame();
+};
+
+/* ---------- Low-Poly-Erde ---------- */
+/* Stark vereinfachte Küstenlinien als [Länge, Breite]. */
+const LAND=[
+ [[-168,66],[-162,70],[-141,70],[-125,70],[-110,68],[-95,72],[-85,69],[-82,67],[-93,62],[-94,58],[-88,56],[-82,55],[-80,51],[-78,55],[-77,62],[-70,61],[-64,60],[-56,52],[-60,47],[-66,45],[-70,42],[-74,40],[-76,35],[-81,31],[-80,25],[-82,27],[-84,30],[-90,29],[-97,27],[-97,21],[-94,18],[-90,21],[-87,21],[-88,16],[-83,15],[-83,9],[-78,9],[-79,7],[-86,11],[-92,14],[-105,20],[-110,24],[-115,30],[-110,23],[-112,25],[-117,32],[-122,36],[-124,42],[-124,48],[-130,54],[-136,58],[-150,60],[-158,56],[-165,55],[-158,58],[-166,60],[-165,64]],
+ [[-45,60],[-52,65],[-54,70],[-58,76],[-68,78],[-60,82],[-30,83],[-18,76],[-22,70],[-32,68],[-40,65]],
+ [[-80,9],[-72,12],[-62,11],[-52,5],[-50,0],[-35,-5],[-35,-9],[-39,-17],[-41,-22],[-48,-26],[-53,-34],[-58,-35],[-57,-38],[-62,-39],[-65,-42],[-68,-50],[-68,-55],[-73,-53],[-75,-47],[-73,-40],[-71,-30],[-70,-18],[-76,-14],[-81,-6],[-80,0],[-77,4]],
+ [[-17,15],[-17,21],[-10,30],[-6,36],[3,37],[10,37],[11,33],[20,31],[25,32],[32,31],[34,28],[37,22],[43,12],[51,12],[48,5],[41,-2],[40,-11],[35,-20],[35,-24],[28,-33],[20,-35],[18,-32],[15,-27],[12,-18],[14,-11],[9,-1],[9,4],[4,6],[-8,4],[-13,8]],
+ [[-9,37],[-9,43],[-2,44],[-1,46],[-5,48],[2,51],[8,54],[8,57],[11,56],[11,54],[19,55],[22,57],[24,60],[22,60],[22,63],[25,65],[22,66],[17,62],[19,60],[16,56],[13,55],[11,59],[5,59],[5,62],[12,66],[18,70],[28,71],[41,67],[34,66],[44,68],[60,69],[68,69],[73,72],[80,73],[105,78],[113,74],[130,71],[140,73],[160,70],[180,69],[180,65],[170,60],[163,60],[162,55],[157,51],[156,57],[163,62],[155,59],[143,59],[135,55],[141,52],[135,43],[129,40],[129,35],[126,34],[125,40],[121,40],[117,39],[122,37],[120,34],[122,30],[117,23],[110,20],[106,20],[109,12],[105,9],[100,13],[100,8],[104,1],[99,7],[98,16],[94,16],[90,22],[87,21],[80,15],[78,8],[73,16],[72,21],[67,25],[57,26],[50,30],[48,29],[52,24],[57,24],[60,22],[55,17],[45,13],[43,13],[39,21],[35,28],[34,31],[36,36],[27,37],[26,40],[29,41],[37,41],[41,42],[37,45],[39,47],[33,46],[30,46],[28,41],[23,40],[24,37],[21,37],[19,42],[13,46],[12,44],[16,42],[19,40],[17,39],[16,37],[14,40],[10,44],[7,44],[3,43],[0,39],[-2,36],[-6,36]],
+ [[47,45],[50,47],[54,46],[53,42],[54,37],[49,37],[49,41],[47,43]],
+ [[-5,50],[1,51],[2,53],[-2,56],[-2,58],[-5,59],[-7,57],[-5,54],[-5,52],[-3,51]],
+ [[-10,52],[-6,52],[-5,55],[-8,56],[-10,54]],
+ [[-24,64],[-22,67],[-14,66],[-14,64],[-19,63]],
+ [[130,31],[132,35],[137,37],[140,40],[140,42],[142,40],[141,36],[136,33],[132,33]],
+ [[139.5,42],[142,45.5],[146,43.5],[141,41.5]],
+ [[114,-22],[122,-18],[129,-15],[132,-11],[137,-12],[136,-15],[141,-17],[142,-11],[146,-19],[153,-26],[150,-37],[146,-39],[140,-38],[135,-35],[129,-32],[118,-35],[115,-34]],
+ [[145,-40.5],[148,-41],[147,-44],[145,-43]],
+ [[173,-35],[178,-38],[175,-42],[173,-39]],
+ [[173,-40.5],[174,-42],[170,-46],[166.5,-46],[170,-43]],
+ [[44,-13],[50,-15],[47,-25],[44,-23],[43,-17]],
+ [[109,2],[114,5],[119,5],[116,-4],[110,-3]],
+ [[95,5],[104,-2],[106,-6],[101,-4]],
+ [[105,-5.5],[115,-7],[114,-9],[105,-8]],
+ [[131,-1],[137,-1.5],[145,-4],[151,-10],[142,-9],[138,-8],[133,-4]],
+ [[120,18],[122,18],[126,7],[122,7],[120,14]],
+ [[80,9.5],[82,7],[80,6]],
+ [[-85,22],[-80,23],[-74,20],[-78,20]],
+ [[-61,-51],[-57.5,-51],[-58,-52.5],[-61,-52]],
+ [[-156.5,20.5],[-154.5,19.5],[-156,18.5]]
+];
+const SEAS=['47,45'];
+function inPoly(lon,lat,p){
+  let c=false;
+  for(let i=0,j=p.length-1;i<p.length;j=i++){
+    const a=p[i],b=p[j];
+    if((a[1]>lat)!==(b[1]>lat)&&lon<(b[0]-a[0])*(lat-a[1])/(b[1]-a[1])+a[0])c=!c;
+  }
+  return c;
+}
+function isLand(lat,lon){
+  if(lat<-70)return true;
+  /* Jeder Rennort liegt sichtbar auf Land – auch kleine Inseln wie Hawaii oder Teneriffa. */
+  for(const l of LOCS){const dy=lat-l[3];if(dy>1.9||dy<-1.9)continue;const dx=(((lon-l[4])%360+540)%360-180)*Math.cos(lat*Math.PI/180);if(dx*dx+dy*dy<3.4)return true}
+  let hit=false;
+  for(const p of LAND){
+    if(!inPoly(lon,lat,p))continue;
+    if(SEAS.includes(String(p[0])))return false; // Kaspisches Meer
+    hit=true;
+  }
+  return hit;
+}
+/* [Breite, Länge, Radius Breite, Radius Länge] */
+const DESERT=[[23,10,10,26],[21,48,10,12],[42,98,7,18],[-25,133,9,14],[-23,-69,8,4],[-23,18,8,8],[35,-112,7,9],[33,60,8,11],[42,62,6,10]];
+const JUNGLE=[[-5,-63,11,17],[1,21,8,13],[2,112,10,22],[14,-86,6,10],[18,101,8,8]];
+const MOUNT=[[30,85,6,17],[-20,-69,34,4],[44,-114,16,6],[46,10,3,7],[42,45,3,6],[62,-145,5,12],[39,72,5,8]];
+const inZone=(z,lat,lon)=>z.some(q=>((lat-q[0])/q[2])**2+((lon-q[1])/q[3])**2<1);
+const noise=(x,y,z)=>{const s=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;return s-Math.floor(s)};
+const toLatLon=(x,y,z)=>{const r=Math.hypot(x,y,z);return [Math.asin(y/r)*180/Math.PI,Math.atan2(x,z)*180/Math.PI]};
+function vec(lat,lon,r){const a=lat*Math.PI/180,o=lon*Math.PI/180;return new THREE.Vector3(Math.cos(a)*Math.sin(o)*r,Math.sin(a)*r,Math.cos(a)*Math.cos(o)*r)}
+
+function buildEarth(){
+  const geo=new THREE.IcosahedronGeometry(1,34).toNonIndexed(),P=geo.attributes.position;
+  const col=new Float32Array(P.count*3),c=new THREE.Color();
+  const land=[];
+  for(let i=0;i<P.count;i++){
+    const x=P.getX(i),y=P.getY(i),z=P.getZ(i),[lat,lon]=toLatLon(x,y,z);
+    const key=[Math.round(x*1000),Math.round(y*1000),Math.round(z*1000)];
+    const l=isLand(lat,lon);land.push(l);
+    const n=noise(key[0],key[1],key[2]);
+    const h=l?1.014+n*.012+(inZone(MOUNT,lat,lon)?.012+n*.028:0):.996+n*.006;
+    P.setXYZ(i,x*h,y*h,z*h);
+  }
+  for(let f=0;f<P.count;f+=3){
+    const cx=(P.getX(f)+P.getX(f+1)+P.getX(f+2))/3,cy=(P.getY(f)+P.getY(f+1)+P.getY(f+2))/3,cz=(P.getZ(f)+P.getZ(f+1)+P.getZ(f+2))/3;
+    const [lat,lon]=toLatLon(cx,cy,cz),n=noise(cx*91,cy*53,cz*77);
+    let hex;
+    if(isLand(lat,lon)){
+      const greenland=lon>-60&&lon<-18&&lat>60;
+      if(lat<-66||lat>74||greenland)hex=n<.5?'#eef5f7':'#dbe9ee';
+      else if(inZone(MOUNT,lat,lon))hex=n<.3?'#e8eef0':n<.65?'#8d8a82':'#a39a88';
+      else if(inZone(DESERT,lat,lon))hex=n<.5?'#e3c47e':'#d3ab66';
+      else if(inZone(JUNGLE,lat,lon))hex=n<.5?'#2f8a4c':'#26743f';
+      else if(lat>66)hex=n<.5?'#b9c9b8':'#9fb39c';
+      else if(lat>50)hex=n<.5?'#4f8a5a':'#427a4f';
+      else hex=n<.4?'#7cb35c':n<.75?'#69a252':'#9bb862';
+    }else{
+      const shore=land[f]||land[f+1]||land[f+2];
+      hex=Math.abs(lat)>80?'#cfe4ee':shore?'#45a9c9':n<.4?'#1f6f9f':n<.75?'#2379aa':'#1b628f';
+    }
+    c.set(hex);
+    for(let k=0;k<3;k++){col[(f+k)*3]=c.r;col[(f+k)*3+1]=c.g;col[(f+k)*3+2]=c.b}
+  }
+  geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo,new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}));
+}
+
+/* ---------- Szene ---------- */
+let G=null;        // Renderer & Szene werden einmal erzeugt und wiederverwendet
+let U=null;        // Zustand der geöffneten Übersicht
+function initScene(){
+  if(G)return G;
+  const canvas=document.createElement('canvas');
+  const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(32,1,.1,60);
+  scene.add(new THREE.HemisphereLight(0xe8f4ff,0x33405a,1.7));
+  const sun=new THREE.DirectionalLight(0xfff0d0,2.1);sun.position.set(-3,2.5,4);scene.add(sun);
+  const globe=new THREE.Group();scene.add(globe);globe.add(buildEarth());
+  const halo=new THREE.Mesh(new THREE.IcosahedronGeometry(1.13,5),new THREE.MeshBasicMaterial({color:0x6fd0ff,transparent:true,opacity:.09,side:THREE.BackSide,depthWrite:false}));
+  scene.add(halo);
+  const sp=[];for(let i=0;i<420;i++){const v=new THREE.Vector3(Math.random()-.5,Math.random()-.5,-Math.random()*.5-.05).normalize().multiplyScalar(18+Math.random()*8);sp.push(v.x,v.y,v.z)}
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+  scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xcfe0ff,size:1.6,sizeAttenuation:false,transparent:true,opacity:.75})));
+  const pins=new THREE.Group();globe.add(pins);
+  const shared={
+    stem:new THREE.CylinderGeometry(.0045,.0045,.1,6),
+    head:new THREE.IcosahedronGeometry(.029,0),
+    ring:new THREE.RingGeometry(.04,.056,24),
+    metal:new THREE.MeshLambertMaterial({color:0xd9dee2}),
+    ringMat:new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide,transparent:true,opacity:.95})
+  };
+  const ring=new THREE.Mesh(shared.ring,shared.ringMat);ring.visible=false;globe.add(ring);
+  bindPointer(canvas);
+  return G={canvas,renderer,scene,camera,globe,pins,ring,shared,headMats:{},labelTex:{}};
+}
+function headMat(col){return G.headMats[col]||(G.headMats[col]=new THREE.MeshLambertMaterial({color:col,emissive:col,emissiveIntensity:.35,flatShading:true}))}
+function labelTexture(txt){
+  if(G.labelTex[txt])return G.labelTex[txt];
+  const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+  x.fillStyle='rgba(10,14,12,.88)';x.beginPath();x.arc(32,32,28,0,7);x.fill();
+  x.fillStyle='#fff';x.font='700 34px "Chakra Petch",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(txt,32,35);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return G.labelTex[txt]=t;
+}
+function buildPins(){
+  if(!G)return;
+  for(const m of [...G.pins.children]){m.traverse(o=>{if(o.isSprite)o.material.dispose()});G.pins.remove(m)}
+  U.items.forEach(it=>{
+    const l=LOCS[it.loc],pos=vec(l[3],l[4],1.02),n=pos.clone().normalize();
+    const g=new THREE.Group();g.position.copy(pos);g.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),n);
+    const stem=new THREE.Mesh(G.shared.stem,G.shared.metal);stem.position.y=.05;g.add(stem);
+    const head=new THREE.Mesh(G.shared.head,headMat(it.color));head.position.y=.11;g.add(head);
+    if(it.label){
+      const s=new THREE.Sprite(new THREE.SpriteMaterial({map:labelTexture(it.label),depthWrite:false}));
+      s.position.y=.172;s.scale.set(.062,.062,1);g.add(s);
+    }
+    it.obj=g;it.normal=n;G.pins.add(g);
+  });
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function focusOn(it,zoomIn){
+  const l=LOCS[it.loc];
+  let yaw=-l[4]*Math.PI/180;
+  /* Ort etwas oberhalb der Bildmitte zeigen, damit die Nadel schräg steht und gut erkennbar ist. */
+  yaw=U.yaw+Math.atan2(Math.sin(yaw-U.yaw),Math.cos(yaw-U.yaw));
+  U.goal={yaw,pitch:clamp(l[3]*Math.PI/180-.36,-1.2,1.2),zoom:zoomIn?Math.max(U.zoom,1.35):U.zoom};
+  U.vy=U.vp=0;
+}
+function screenPos(it){
+  const w=new THREE.Vector3(0,.12,0);it.obj.localToWorld(w);
+  const n=it.normal.clone().applyQuaternion(G.globe.quaternion);
+  const facing=n.dot(G.camera.position.clone().sub(w).normalize());
+  w.project(G.camera);
+  const r=U.view.getBoundingClientRect();
+  return {x:(w.x+1)/2*r.width,y:(1-w.y)/2*r.height,facing};
+}
+function pinAt(px,py){
+  let best=null,bd=26;
+  for(const it of U.items){
+    const s=screenPos(it);if(s.facing<.08)continue;
+    const d=Math.hypot(s.x-px,s.y-py)-(it===U.sel?4:0);
+    if(d<bd){bd=d;best=it}
+  }
+  return best;
+}
+function bindPointer(cv){
+  const pts=new Map();let moved=0,pinch=0;
+  const at=e=>{const r=cv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
+  cv.addEventListener('pointerdown',e=>{
+    if(!U)return;try{cv.setPointerCapture(e.pointerId)}catch(err){}
+    pts.set(e.pointerId,at(e));if(pts.size===1)moved=0;else moved=99;
+    pinch=0;U.goal=null;U.vy=U.vp=0;U.touched=true;cv.classList.add('drag');
+  });
+  cv.addEventListener('pointermove',e=>{
+    if(!U)return;const p=at(e),o=pts.get(e.pointerId);
+    if(!o){
+      const it=pinAt(p.x,p.y);cv.classList.toggle('hot',!!it);
+      U.hover=it;return;
+    }
+    pts.set(e.pointerId,p);
+    if(pts.size>=2){
+      const [a,b]=[...pts.values()],d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(pinch)U.zoom=clamp(U.zoom*d/pinch,.75,2.6);pinch=d;return;
+    }
+    const dx=p.x-o.x,dy=p.y-o.y;moved+=Math.abs(dx)+Math.abs(dy);
+    const k=3.2/(Math.max(200,Math.min(cv.clientWidth,cv.clientHeight))*U.zoom);
+    U.yaw+=dx*k;U.pitch=clamp(U.pitch+dy*k,-1.3,1.3);U.vy=dx*k;U.vp=dy*k;U.last=performance.now();
+  });
+  const end=e=>{
+    if(!U||!pts.has(e.pointerId))return;
+    const p=at(e);pts.delete(e.pointerId);pinch=0;
+    if(pts.size)return;
+    cv.classList.remove('drag');
+    if(performance.now()-(U.last||0)>90)U.vy=U.vp=0;
+    if(e.type==='pointerup'&&moved<8){U.vy=U.vp=0;const it=pinAt(p.x,p.y);if(it)select(it,false)}
+  };
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+  cv.addEventListener('pointerleave',()=>{if(U)U.hover=null});
+  cv.addEventListener('wheel',e=>{if(!U)return;e.preventDefault();U.goal=null;U.zoom=clamp(U.zoom*Math.exp(-e.deltaY*.0012),.75,2.6)},{passive:false});
+}
+function loop(){
+  if(!U||!G)return;
+  U.raf=requestAnimationFrame(loop);
+  const w=U.view.clientWidth,h=U.view.clientHeight;if(!w||!h)return;
+  if(w!==U.w||h!==U.h){U.w=w;U.h=h;G.renderer.setSize(w,h,false);G.camera.aspect=w/h;G.camera.updateProjectionMatrix()}
+  if(U.goal){
+    const q=U.goal;U.yaw+=(q.yaw-U.yaw)*.12;U.pitch+=(q.pitch-U.pitch)*.12;U.zoom+=(q.zoom-U.zoom)*.12;
+    if(Math.abs(q.yaw-U.yaw)+Math.abs(q.pitch-U.pitch)+Math.abs(q.zoom-U.zoom)<.003)U.goal=null;
+  }else if(!G.canvas.classList.contains('drag')){
+    U.yaw+=U.vy;U.pitch=clamp(U.pitch+U.vp,-1.3,1.3);U.vy*=.93;U.vp*=.93;
+    if(!U.touched&&!U.sel)U.yaw+=.0016;
+  }
+  /* Abstand so wählen, dass Erde samt Nadeln auch im Hochformat ganz ins Bild passt. */
+  const half=Math.tan(G.camera.fov*Math.PI/360)*Math.min(1,G.camera.aspect);
+  const dist=1.2/Math.sin(Math.atan(half));
+  G.camera.position.set(0,0,1.1+(dist-1.1)/U.zoom);G.camera.lookAt(0,0,0);
+  G.globe.rotation.set(U.pitch,U.yaw,0,'XYZ');
+  const now=performance.now(),base=1/Math.pow(U.zoom,.65)*(U.items.length>16?.9:1.15);
+  for(const it of U.items){
+    let s=base*(it===U.sel?1.45:it===U.hover?1.25:1);
+    if(it.pulse&&it!==U.sel)s*=1+.13*Math.sin(now/230);
+    it.obj.scale.setScalar(s);
+  }
+  if(U.sel&&U.sel.obj){
+    const r=G.ring;r.visible=true;r.position.copy(U.sel.normal).multiplyScalar(1.047);
+    r.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),U.sel.normal);
+    r.scale.setScalar(base*(1+.18*(.5+.5*Math.sin(now/260))));
+  }else G.ring.visible=false;
+  G.scene.updateMatrixWorld();G.camera.updateMatrixWorld();
+  const tip=U.tip;
+  if(U.hover&&!G.canvas.classList.contains('drag')){
+    const s=screenPos(U.hover);
+    tip.style.display='block';tip.style.left=s.x+'px';tip.style.top=s.y+'px';
+    if(tip.dataset.k!==U.hover.key){tip.dataset.k=U.hover.key;tip.textContent=U.hover.tip}
+  }else tip.style.display='none';
+  G.renderer.render(G.scene,G.camera);
+}
+
+/* ---------- Inhalte ---------- */
+const wmFinished=()=>wmStage>=wmLen;
+function wmItems(){
+  const locs=wmLocations();
+  return wmData.map((st,i)=>{
+    const done=i<wmStage||(i===wmStage&&wmIsFreeWeekend),cur=!done&&i===wmStage;
+    const l=LOCS[locs[i]];
+    return {key:'w'+i,type:'wm',i,loc:locs[i],done,cur,pulse:cur,label:String(i+1),
+      color:done?'#4fd67f':cur?'#ffc53d':'#ff5a4d',
+      tip:uiT('Lauf ','Round ')+(i+1)+' · '+locName(l),
+      chip:(done?'✅ ':cur?'📍 ':'')+(i+1)+' · '+l[2]+' '+locName(l)};
+  });
+}
+function endItems(){
+  const st=wmData[wmStage];
+  return st.altOptions.map((ev,k)=>{
+    const l=LOCS[ev.loc],active=!!(altEventActive&&altEventActive.id===ev.id);
+    return {key:'e'+ev.id,type:'end',k,ev,loc:ev.loc,cur:active,pulse:active,label:'',color:active?'#ffffff':STAGE_COL[ev.stages.length]||'#35d6e8',
+      tip:ev.title+' · '+ev.stages.length+uiT(' Etappen',' stages'),
+      chip:(active?'📍 ':'')+l[2]+' '+ev.title+' ('+ev.stages.length+')'};
+  }).sort((a,b)=>b.cur-a.cur||LOCS[a.loc][4]-LOCS[b.loc][4]);
+}
+const hasEndurance=()=>!!(wmIsFreeWeekend&&!wmFinished()&&wmData[wmStage]&&(wmData[wmStage].altOptions||[]).length);
+const row=(k,v)=>'<div><span style="color:rgba(244,239,225,.6)">'+k+':</span> <b>'+v+'</b></div>';
+const trackName=id=>(TRACK_TYPES.find(x=>x.id===id)||TRACK_TYPES[1]).name;
+const todName=i=>{const t=TIMES[i]||TIMES[0];return t.ic+' '+t.n};
+
+function wmPanel(it){
+  const i=it.i,st=wmData[i],l=LOCS[it.loc],b=st.biome,wk=i*2;
+  const len=TRACK_LENGTHS.find(x=>x.id===st.tLen)||TRACK_LENGTHS[1];
+  const dayW=d=>(Array.isArray(st.dayWeather)&&Number.isFinite(st.dayWeather[d]))?st.dayWeather[d]:st.weather;
+  const status=it.done?uiT('✅ Abgeschlossen','✅ Completed'):it.cur?uiT('📍 Dieses Wochenende','📍 This weekend'):uiT('🗓️ Kommt noch','🗓️ Upcoming');
+  let h='<h3>'+l[2]+' '+locName(l)+'</h3><div class="wg-sub">'+uiT('WM-Lauf ','Round ')+(i+1)+' / '+wmLen+' · '+uiT('Woche ','Week ')+(wk+1)+' · '+status+'</div>'+
+    '<div class="wg-box">'+row(uiT('Landschaft','Terrain'),b.ic+' '+b.n)+row(uiT('Untergrund','Surface'),biomeSurfaceLabel(b))+
+    row(uiT('Strecke','Track'),trackName(st.tType))+row(uiT('Länge','Length'),len.name.replace('📏 ',''))+row(uiT('Tageszeit','Time of day'),todName(st.tod))+'</div><div class="wg-days">';
+  const names=[uiT('Freitag','Friday'),uiT('Samstag','Saturday'),uiT('Sonntag','Sunday')],what=[uiT('1. Testlauf','Test 1'),uiT('2. Testlauf','Test 2'),uiT('Hauptrennen','Main race')];
+  for(let d=0;d<3;d++){
+    const w=WEATHERS[dayW(d)]||WEATHERS[0];
+    let res;
+    if(d<2)res=(d===0?st.frTime:st.saTime)||(it.done?'—':it.cur&&wmDay===d?uiT('Jetzt dran','Up now'):uiT('Offen','Open'));
+    else res=it.done?(st.raceRank==='DNF'?uiT('💥 Ausfall','💥 DNF'):st.raceRank?uiT('🏆 Platz ','🏆 P')+st.raceRank+(st.raceTime?'<br>'+st.raceTime:''):'—'):it.cur&&wmDay===2?uiT('Jetzt dran','Up now'):uiT('WM-Punkte','Points');
+    h+='<div class="'+(it.cur&&wmDay===d?'on':'')+'"><b>'+names[d]+'</b><br><small>'+fmtCalDate(wk,4+d)+'</small><br>'+what[d]+'<br>'+w.ic+' '+w.n+'<br><b style="color:#e8d7a4">'+res+'</b></div>';
+  }
+  h+='</div>';
+  if(it.cur){
+    const rec=recommendTireForConditions(b,dayW(wmDay),st.tType);
+    if(rec)h+='<div class="wg-box">🛞 '+uiT('Reifen für heute','Tyres for today')+': <b>'+rec.name+'</b>'+(equipped.tires===rec.index?' ✅':'')+'</div>';
+  }
+  if(i<wmLen-1){
+    const next=it.done&&i===wmStage;
+    h+='<div class="wg-box">🌍 <b>'+uiT('Danach: freies Wochenende','Afterwards: free weekend')+'</b><br><small>'+
+      (i<wmStage?(st.freeStatus||uiT('⏭️ Ausgeruht','⏭️ Rested')):next&&wmIsFreeWeekend?uiT('Läuft gerade – siehe Endurance-Nadeln.','Happening now – see the endurance pins.'):uiT('Langstreckenrennen auf der ganzen Welt zur Auswahl.','Endurance races around the world to choose from.'))+'</small></div>';
+  }
+  if(it.cur)h+='<button class="btn" onclick="wmGlobeResume()">▶ '+uiT('Zum Wochenende','Go to weekend')+'</button>';
+  else if(i===wmStage&&wmIsFreeWeekend)h+='<button class="btn" onclick="wmGlobeTab(\'end\')">🌍 '+uiT('Endurance-Rennen ansehen','Show endurance races')+'</button>';
+  return h;
+}
+function endPanel(it){
+  const ev=it.ev,l=LOCS[it.loc],st=wmData[wmStage];
+  const active=!!(altEventActive&&altEventActive.id===ev.id),locked=!!(altEventActive&&altStageIdx>0);
+  let h='<h3>'+ev.ic+' '+ev.title+'</h3><div class="wg-sub">'+l[2]+' '+locName(l)+' · '+uiT('Woche ','Week ')+(wmStage*2+2)+' · '+ev.stages.length+uiT(' Etappen',' stages')+'</div>'+
+    '<div class="wg-box">💰 '+uiT('Preisgeld','Prize money')+'<br>🥇 <b style="color:#e8d7a4">'+getAltPrizeForRank(ev.firstPrize,1)+' €</b> · 🥈 '+getAltPrizeForRank(ev.firstPrize,2)+' € · 🥉 '+getAltPrizeForRank(ev.firstPrize,3)+' €</div>';
+  ev.stages.forEach((s,n)=>{
+    const w=WEATHERS[s.weather]||WEATHERS[0];
+    h+='<div class="wg-box"><b>'+uiT('Etappe ','Stage ')+(n+1)+': '+s.biome.ic+' '+s.biome.n+'</b>'+(active&&n<altStageIdx?' ✅':'')+'<br><small>'+biomeSurfaceLabel(s.biome)+' · '+trackName(s.tType)+' · '+w.ic+' '+w.n+' · '+todName(s.tod)+'</small></div>';
+  });
+  h+='<small style="color:rgba(244,239,225,.6)">⛽ '+uiT('Lange Etappen (~90 L) mit durchlaufender Uhr und Tankstopps.','Long stages (~90 L) with a running clock and fuel stops.')+'</small>';
+  if(locked){
+    h+=active?'<button class="btn" onclick="wmGlobeResume()">▶ '+uiT('Rennen fortsetzen','Resume race')+'</button>'
+      :'<div class="wg-box">🔒 '+uiT('Du bist gerade in einem anderen Etappenrennen.','You are already in another stage rally.')+'</div>';
+  }else if(!st.resDone&&!st.resSkip&&!active){
+    h+='<div class="wg-box">🔬 '+uiT('Der Forschungstag ist noch offen.','The research day is still open.')+'</div>'+
+      '<button class="btn" onclick="wmGlobeResume()">🔬 '+uiT('Erst zum Forschungstag','Research day first')+'</button>'+
+      '<button class="btn sec" onclick="wmGlobeJoin('+it.k+')">🏁 '+uiT('Forschung auslassen & fahren','Skip research & race')+'</button>';
+  }else{
+    h+='<button class="btn" onclick="wmGlobeJoin('+it.k+')">🏁 '+uiT('Dieses Rennen fahren','Drive this race')+'</button>';
+  }
+  return h;
+}
+function renderPanel(){
+  const p=U.panel;
+  if(U.sel){p.innerHTML=U.sel.type==='wm'?wmPanel(U.sel):endPanel(U.sel)}
+  else{
+    p.innerHTML=U.tab==='end'
+      ?'<h3>🌍 '+uiT('Freies Wochenende','Free weekend')+'</h3><div class="wg-sub">'+U.items.length+uiT(' Endurance-Rennen weltweit',' endurance races worldwide')+'</div><div class="wg-box">'+uiT('Drehe die Erde und tippe auf eine Stecknadel. Die Farbe zeigt die Anzahl der Etappen.','Spin the globe and tap a pin. The colour shows the number of stages.')+'</div>'
+      :'<h3>🏆 '+uiT('Weltmeisterschaft','World Championship')+'</h3><div class="wg-sub">'+uiT('Saison ','Season ')+careerSeason+' · '+wmLen+uiT(' Läufe',' rounds')+'</div><div class="wg-box">'+uiT('Drehe die Erde und tippe auf eine Stecknadel.','Spin the globe and tap a pin.')+'</div>';
+  }
+  p.scrollTop=0;
+}
+function select(it,zoomIn){
+  U.sel=it;focusOn(it,zoomIn);renderPanel();
+  U.chips.querySelectorAll('.wg-chip').forEach(c=>{
+    const on=c.dataset.k===it.key;c.classList.toggle('on',on);
+    if(on)U.chips.scrollTo({left:c.offsetLeft-U.chips.offsetLeft-(U.chips.clientWidth-c.offsetWidth)/2,behavior:'smooth'});
+  });
+}
+function showTab(tab){
+  if(tab==='end'&&!hasEndurance())tab='wm';
+  U.tab=tab;U.sel=null;U.hover=null;
+  U.items=tab==='end'?endItems():wmItems();
+  U.root.querySelectorAll('.wg-tab').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  const dot=(c,t)=>'<span><i style="background:'+c+'"></i>'+t+'</span>';
+  U.legend.innerHTML=tab==='end'
+    ?dot(STAGE_COL[2],uiT('2 Etappen','2 stages'))+dot(STAGE_COL[3],uiT('3 Etappen','3 stages'))+dot(STAGE_COL[4],uiT('4 Etappen','4 stages'))+(altEventActive?dot('#ffffff',uiT('Gewählt','Selected')):'')
+    :dot('#4fd67f',uiT('Gefahren','Done'))+dot('#ffc53d',uiT('Aktuell','Current'))+dot('#ff5a4d',uiT('Kommt noch','Upcoming'));
+  U.chips.innerHTML=U.items.map(it=>'<button class="wg-chip'+(it.done?' done':'')+(it.cur?' cur':'')+'" data-k="'+it.key+'">'+it.chip+'</button>').join('');
+  U.chips.scrollLeft=0;
+  buildPins();
+  const first=U.items.find(x=>x.cur)||(tab==='wm'?U.items[U.items.length-1]:null);
+  if(first)select(first,false);else renderPanel();
+}
+
+window.openWMGlobe=function(){
+  if(!wmData.length){toast(uiT('Starte zuerst eine Weltmeisterschaft.','Start a championship first.'));return}
+  window.closeWMGlobe();
+  if(hasEndurance())window.ensureGlobeEvents();
+  const root=document.createElement('div');root.id='wmGlobe';
+  root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');
+  root.innerHTML='<div class="wg-head"><h2>🌍 '+uiT('WM-Übersicht','Championship map')+'</h2>'+
+    (hasEndurance()?'<div class="wg-tabs"><button class="wg-tab" data-t="end">🌍 Endurance</button><button class="wg-tab" data-t="wm">🏆 '+uiT('WM-Etappen','Rounds')+'</button></div>':'')+
+    '<button class="wg-close">✕ '+uiT('Schließen','Close')+'</button></div>'+
+    '<div class="wg-main"><div class="wg-stage"><div class="wg-view"><div class="wg-legend"></div><div class="wg-tip"></div>'+
+    '<div class="wg-zoom"><button data-z="1.3" aria-label="Zoom +">+</button><button data-z="0.77" aria-label="Zoom −">−</button></div></div><div class="wg-chips"></div></div><div class="wg-panel"></div></div>';
+  document.body.appendChild(root);
+  const q=s=>root.querySelector(s);
+  const here=LOCS[wmLocations()[Math.min(wmStage,wmData.length-1)]];
+  U={root,view:q('.wg-view'),panel:q('.wg-panel'),chips:q('.wg-chips'),legend:q('.wg-legend'),tip:q('.wg-tip'),
+    yaw:-here[4]*Math.PI/180,pitch:clamp(here[3]*Math.PI/180,-1,1)*.7,zoom:1,vy:0,vp:0,items:[],sel:null,hover:null,goal:null,touched:false,w:0,h:0,raf:0};
+  q('.wg-close').onclick=window.closeWMGlobe;
+  root.querySelectorAll('.wg-tab').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+  root.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{U.goal=null;U.zoom=clamp(U.zoom*Number(b.dataset.z),.75,2.6)});
+  U.chips.onclick=e=>{const c=e.target.closest('.wg-chip');if(!c)return;const it=U.items.find(x=>x.key===c.dataset.k);if(it){U.touched=true;select(it,true)}};
+  let ok=false;
+  try{if(window.THREE){initScene();U.view.insertBefore(G.canvas,U.view.firstChild);G.canvas.classList.remove('drag','hot');ok=true}}
+  catch(e){console.warn('Globus nicht verfügbar',e);G=null}
+  showTab(hasEndurance()?'end':'wm');
+  if(ok){if(U.sel){U.yaw=U.goal.yaw;U.pitch=U.goal.pitch;U.goal=null}loop()}
+  else U.view.innerHTML='<p style="padding:20px">'+uiT('3D wird hier nicht unterstützt – wähle unten ein Rennen aus der Liste.','3D is not available here – pick a race from the list below.')+'</p>';
+};
+window.closeWMGlobe=function(){
+  if(!U)return;
+  cancelAnimationFrame(U.raf);U.root.remove();U=null;
+};
+window.wmGlobeTab=function(t){if(U)showTab(t)};
+window.wmGlobeResume=function(){window.closeWMGlobe();window.resumeSavedWM()};
+window.wmGlobeJoin=function(k){
+  if(!hasEndurance()||(altEventActive&&altStageIdx>0))return;
+  const st=wmData[wmStage];if(!st.altOptions[k])return;
+  window.closeWMGlobe();
+  wmActive=true;inWM=true;
+  if(!st.resDone)st.resSkip=true;
+  window.selectAltEvent(k);
+};
+addEventListener('keydown',e=>{
+  if(!U)return;
+  if(e.code==='Escape'){window.closeWMGlobe()}
+  else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){U.goal=null;U.touched=true;U.yaw+=e.code==='ArrowLeft'?-.15:.15}
+  else if(e.code==='ArrowUp'||e.code==='ArrowDown'){U.goal=null;U.touched=true;U.pitch=clamp(U.pitch+(e.code==='ArrowUp'?-.12:.12),-1.3,1.3)}
+  else return;
+  e.preventDefault();e.stopImmediatePropagation();
+},true);
+})();
 
 function showCard(h, wide=false){
   const c=$('card');
@@ -17920,6 +18413,47 @@ else bootRallyStage();
 <!-- v92: Cockpit-Armaturen detailliert; Instrument- und Centerdisplay mit klar getrennten Tiefenebenen gegen Z-Fighting. -->
 <!-- v91: Speicherfix – liveryTemplateIndex/liveryMainColor + TEAM_LIVERY_ART-Zugriff aus dem Speichersystem repariert (Scope-Fehler brach Speichern, Laden und Neue Karriere ab). -->
 <!-- v88: einmalige globale Sprachauswahl, gesperrter Weiter-Knopf während DB-Ladevorgang, Karriere-Slot nach Transaktion zurückgelesen und bestätigt. -->
+<style id="wmGlobeStyle">
+#wmGlobe{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:radial-gradient(circle at 42% 45%,#17303f 0%,#0a141c 55%,#05090d 100%);color:#f4efe1;font-family:"Chakra Petch",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);box-sizing:border-box}
+#wmGlobe *{box-sizing:border-box}
+.wg-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid rgba(244,239,225,.14)}
+.wg-head h2{margin:0;font-size:18px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;flex:1 1 auto}
+.wg-tabs{display:flex;gap:6px}
+.wg-tab,.wg-close,.wg-zoom button,.wg-chip{font:600 12.5px "Chakra Petch",system-ui,sans-serif;color:#f2ecdc;background:rgba(13,17,15,.6);border:1px solid rgba(244,239,225,.24);border-radius:6px;cursor:pointer;min-height:36px;padding:6px 12px}
+.wg-tab.on,.wg-chip.on{background:#ece2c8;color:#151a16;border-color:#ece2c8}
+.wg-main{flex:1;display:flex;min-height:0}
+.wg-stage{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.wg-view{position:relative;flex:1;min-height:0;overflow:hidden}
+.wg-view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.wg-view canvas.drag{cursor:grabbing}
+.wg-view canvas.hot{cursor:pointer}
+.wg-tip{position:absolute;display:none;pointer-events:none;transform:translate(-50%,-135%);white-space:nowrap;font-size:12px;background:rgba(8,12,10,.9);border:1px solid rgba(244,239,225,.3);border-radius:6px;padding:4px 8px}
+.wg-legend{position:absolute;left:12px;top:10px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;pointer-events:none;color:rgba(244,239,225,.82)}
+.wg-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.wg-zoom{position:absolute;right:12px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+.wg-zoom button{width:38px;padding:0;font-size:18px}
+.wg-chips{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;border-top:1px solid rgba(244,239,225,.1);scrollbar-width:thin}
+.wg-chip{flex:0 0 auto}
+.wg-chip.done{border-color:#5fd68a}
+.wg-chip.cur{border-color:#ffc53d;box-shadow:inset 0 0 0 1px #ffc53d}
+.wg-panel{width:350px;flex:0 0 350px;overflow-y:auto;padding:14px;border-left:1px solid rgba(244,239,225,.14);background:rgba(13,18,16,.82);font-size:13.5px;line-height:1.5}
+.wg-panel h3{margin:0 0 2px;font-size:19px;font-weight:600}
+.wg-panel .wg-sub{color:rgba(244,239,225,.62);margin-bottom:10px}
+.wg-box{border:1px solid rgba(244,239,225,.14);background:rgba(255,255,255,.04);border-radius:8px;padding:8px 10px;margin:8px 0}
+.wg-days{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:8px 0;font-size:12px;text-align:center}
+.wg-days>div{border:1px solid rgba(244,239,225,.14);background:rgba(255,255,255,.04);border-radius:8px;padding:6px 4px;overflow-wrap:anywhere}
+.wg-days>div.on{border-color:#ffc53d;background:rgba(255,197,61,.14)}
+.wg-panel .btn{margin-top:8px}
+@media (max-width:760px),(orientation:portrait){
+  .wg-main{flex-direction:column}
+  .wg-panel{width:auto;flex:0 0 42%;border-left:0;border-top:1px solid rgba(244,239,225,.14)}
+}
+@media (max-height:480px) and (orientation:landscape){
+  .wg-head{padding:5px 10px}.wg-head h2{font-size:14px}
+  .wg-panel{width:290px;flex-basis:290px;padding:10px;font-size:12.5px}
+  .wg-chips{padding:5px 8px}.wg-legend{font-size:10.5px}
+}
+</style>
 <style id="aorFinal">
 html,body{background:#101512!important}
 :root{--accent:#e8d7a4!important;--ink:#f4efe1!important;--glass-border:rgba(244,239,225,.18)!important;--accent-glow:rgba(232,215,164,0)!important;--card:rgba(18,22,20,.86)!important;--card-solid:#141816!important}
