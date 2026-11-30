@@ -8436,7 +8436,7 @@ window.start=async function(){
   questOffers=[];selectedQuestId=null;
   saveGame();
   audio();inGarage=false;nextSplit=1;
-  state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,'Streckenlayout wird vorbereitet …');await window.nextRaceBuildFrame();
+  state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,uiT("Streckenlayout wird vorbereitet …","Preparing track layout …"));await window.nextRaceBuildFrame();
   if(resDay){
     resSetupEnv();
   }else if(!wmActive){
@@ -8490,7 +8490,7 @@ window.start=async function(){
   for(let i=0;i<58;i++) wxP.push({x:Math.random()*2000,y:Math.random()*2000,s:0.6+Math.random()*0.8});
   if(window.speechSynthesis)speechSynthesis.cancel();
   try{if(window.rallyCockpitWarmup)window.rallyCockpitWarmup()}catch(e){}
-  window.setRaceBuildProgress(12,'3D-Strecke und Umgebung aufbauen …');
+  window.setRaceBuildProgress(12,uiT("3D-Strecke und Umgebung aufbauen …","Building 3D stage and surroundings …"));
   await window.ensureTrackWorldBuilt(true);
   window.hideRaceBuildLoader();
   beginStartCinematic();
@@ -8744,7 +8744,7 @@ window.startNextAltStage=async function(){
   if(!wmActive||!wmIsFreeWeekend||!altEventActive||altStageStartBusy)return;
   altStageStartBusy=true;
   try{
-    state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,'Nächste Etappe wird vorbereitet …');await window.nextRaceBuildFrame();
+    state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,uiT("Nächste Etappe wird vorbereitet …","Preparing next special stage …"));await window.nextRaceBuildFrame();
     altStageStartTime = t + pen;
     saveGame();
 
@@ -8755,7 +8755,7 @@ window.startNextAltStage=async function(){
     makeGrass();
     if(altTrackKey!==nextAltTrackKey||!pts.length){genTrack();altTrackKey=nextAltTrackKey;}
     else{for(const r of ramps)r.used=false;for(const n of notes)n.said=false;}
-    window.setRaceBuildProgress(12,'3D-Strecke und Umgebung aufbauen …');
+    window.setRaceBuildProgress(12,uiT("3D-Strecke und Umgebung aufbauen …","Building 3D stage and surroundings …"));
     await window.ensureTrackWorldBuilt(true);
     window.hideRaceBuildLoader();
 
@@ -13090,11 +13090,11 @@ async function prewarmShaders(){
       if(typeof R.compileAsync==='function')pending=R.compileAsync(S,cam3);
       else R.compile(S,cam3);
     }finally{restore();}
-    setRaceBuildProgress(93,'Shader werden vorbereitet …');await nextBuildFrame();
+    setRaceBuildProgress(93,uiT("Shader werden vorbereitet …","Preparing shaders …"));await nextBuildFrame();
     if(pending){
       try{await Promise.race([pending,new Promise(r=>setTimeout(r,12000))])}catch(e){console.warn('compileAsync',e)}
     }
-    setRaceBuildProgress(96,'Schatten und Effekte vorbereiten …');await nextBuildFrame();
+    setRaceBuildProgress(96,uiT("Schatten und Effekte vorbereiten …","Preparing shadows and effects …"));await nextBuildFrame();
     // Ein echter Offscreen-Frame mit allem sichtbar: baut Tiefen-/Schattenshader und
     // schließt die (parallel kompilierten) Programme ab.
     target=new T.WebGLRenderTarget(48,48,{depthBuffer:true,stencilBuffer:false});
@@ -13213,7 +13213,7 @@ async function instAsync(geo,color,list,fy,fs){
   for(let i=0;i<list.length;i++){
     const t=list[i];o.position.set(t.x,tH(t.x,t.y),t.y);const v=.8+((i*7919)%100)/100*.45,w=.85+((i*104729)%100)/100*.35;
     o.scale.set(t.r*fs*w,t.r*fy*v,t.r*fs*w);o.rotation.set((((i*31)%7)-3)*.012,i*1.7,(((i*17)%7)-3)*.012);o.updateMatrix();m.setMatrixAt(i,o.matrix);
-    if(i>0&&i%360===0){setRaceBuildProgress(80+Math.round(i/Math.max(1,list.length)*8),'Vegetation und Felsen platzieren …');await nextBuildFrame();}
+    if(i>0&&i%360===0){setRaceBuildProgress(80+Math.round(i/Math.max(1,list.length)*8),uiT("Vegetation und Felsen platzieren …","Placing vegetation and rocks …"));await nextBuildFrame();}
   }
   m.frustumCulled=false;return m;
 }
@@ -14438,9 +14438,9 @@ function showRaceBuildLoader(){
   let root=document.getElementById('raceBuildLoader');
   if(!root){
     if(!document.getElementById('raceBuildLoaderStyle')){const st=document.createElement('style');st.id='raceBuildLoaderStyle';st.textContent='#raceBuildLoader{position:fixed;inset:0;z-index:25000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 42%,rgba(27,45,38,.96),rgba(4,8,7,.985));color:#f5f0df;font-family:"Chakra Petch",system-ui,sans-serif}#raceBuildLoader .race-build-card{width:min(440px,calc(100vw - 42px));padding:24px 23px;border:1px solid rgba(255,195,77,.55);border-radius:16px;background:linear-gradient(145deg,rgba(24,38,31,.98),rgba(8,14,11,.99));box-shadow:0 20px 70px rgba(0,0,0,.55)}#raceBuildLoader .race-build-title{font:400 22px Bungee,Impact,sans-serif;color:#ffe1a0;letter-spacing:.04em}#raceBuildLoader .race-build-label{margin-top:9px;color:#d7e1d7;font-weight:600;font-size:13px}#raceBuildLoader .race-build-bar{height:8px;margin-top:16px;border-radius:20px;overflow:hidden;background:rgba(255,255,255,.12)}#raceBuildLoader .race-build-bar i{display:block;width:3%;height:100%;border-radius:20px;background:linear-gradient(90deg,#ff9b24,#ffdc75);transition:width .18s ease}#raceBuildLoader .race-build-foot{display:flex;justify-content:space-between;gap:12px;margin-top:8px;color:#9da99f;font-size:11px;font-weight:700;letter-spacing:.12em}';document.head.appendChild(st)}
-    root=document.createElement('div');root.id='raceBuildLoader';root.innerHTML='<div class="race-build-card"><div class="race-build-title">STRECKE WIRD VORBEREITET</div><div class="race-build-label">Rallye-Strecke wird geladen …</div><div class="race-build-bar"><i></i></div><div class="race-build-foot"><span>RALLYE STAGE</span><span class="race-build-percent">3%</span></div></div>';document.body.appendChild(root);
+    root=document.createElement('div');root.id='raceBuildLoader';root.innerHTML='<div class="race-build-card"><div class="race-build-title">'+uiT("STRECKE WIRD VORBEREITET","PREPARING THE STAGE")+'</div><div class="race-build-label">'+uiT("Rallye-Strecke wird geladen …","Loading rally stage …")+'</div><div class="race-build-bar"><i></i></div><div class="race-build-foot"><span>RALLYE STAGE</span><span class="race-build-percent">3%</span></div></div>';document.body.appendChild(root);
   }
-  root.style.display='grid';setRaceBuildProgress(3,'Rallye-Strecke wird vorbereitet');
+  root.style.display='grid';setRaceBuildProgress(3,uiT("Rallye-Strecke wird vorbereitet","Preparing the rally stage"));
 }
 function hideRaceBuildLoader(){const root=document.getElementById('raceBuildLoader');if(root)root.style.display='none';}
 function ensureTrackWorldBuilt(forceRetry=false){
@@ -15260,7 +15260,7 @@ async function build(){
    if(trackSlopes&&trackSlopes.length===pts.length)rh=customHeights();else CBG=null;
    cvk=new Float32Array(pts.length);for(const c of (typeof caves!=='undefined'?caves:[]))for(let i=Math.max(0,c.s-14);i<=Math.min(pts.length-1,c.e+14);i++)cvk[i]=Math.max(cvk[i],sm(c.s-12,c.s+2,i)*(1-sm(c.e-2,c.e+12,i)));
    GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}}
-  setRaceBuildProgress(24,'Fahrbahn und Streckenhöhe aufbauen …');await nextBuildFrame();
+  setRaceBuildProgress(24,uiT("Fahrbahn und Streckenhöhe aufbauen …","Building road surface and elevation …"));await nextBuildFrame();
   const desert=BI.n==='Wüste'||BI.n==='Küste'; // Wüste und Küste verwenden dieselbe Sand-Boden- und Fahrbahntextur.
    const kd=BI.ice?'ice':BI.n==='Schnee'?'snow':(['Küste','Wüste','Vulkan','Savanne','Roter Canyon'].includes(BI.n)?'sand':'grass');
   gnd.material.map=tex(BI.ice?'#dcecf2':BI.n==='Schnee'?'#eef3f6':(desert?'#d4bd94':BI.g),kd);gnd.material.map.repeat.set(4000/TL,4000/TL);gnd.material.color.set('#fff');gnd.material.needsUpdate=true;
@@ -15280,7 +15280,7 @@ async function build(){
   (typeof ramps!=='undefined'?ramps:[]).forEach(r=>world.add(ramp(r)));
   world.add(finish(FI));
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
-  setRaceBuildProgress(37,'Tunnel, Rampen und Landschaft vorbereiten …');await nextBuildFrame();
+  setRaceBuildProgress(37,uiT("Tunnel, Rampen und Landschaft vorbereiten …","Preparing tunnels, ramps and landscape …"));await nextBuildFrame();
   const tl=(typeof trees!=='undefined'&&trees)||[];
   const base=tl.filter(t=>t.f).slice(0,4500),ot=tl.filter(t=>!t.f).slice(0,4000),fo=base.slice();
   // Die tatsächlich instanzierten Bäume und Felsbrocken bekommen dieselben physischen Collider wie die 2D-Bäume.
@@ -15292,17 +15292,17 @@ async function build(){
   fo.push(...scat(2600,HW+36,HW+900,[7,13]).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),...scat(900,HW+36,HW+130,[7,12]));
   addTreeColliders(fo.filter(t=>!inPool(t.x,t.y)),.58,8,18);
   {let okB=false;if(BIOME3[bst3()]){try{biomeProps(bst3(),fo,fc,kd);okB=true}catch(e){console.warn('Biom-Props',e)}}if(!okB)addProps(fo,fc,kd)}
-  setRaceBuildProgress(48,'Streckenrand und Streckendekoration aufbauen …');await nextBuildFrame();
+  setRaceBuildProgress(48,uiT("Streckenrand und Streckendekoration aufbauen …","Building track edges and decoration …"));await nextBuildFrame();
   addFences();try{addBarriers()}catch(e){console.warn('Banden',e)}addRallyCrowds();
-  setRaceBuildProgress(59,'Zuschauer und Streckensicherung platzieren …');await nextBuildFrame();
+  setRaceBuildProgress(59,uiT("Zuschauer und Streckensicherung platzieren …","Placing spectators and barriers …"));await nextBuildFrame();
   try{addRoadLamps()}catch(e){console.warn('Straßenlaternen',e)}try{addAlpinePassDetails()}catch(e){console.warn('Alpenpass-Details',e)}try{addNightReflectors()}catch(e){console.warn('Nacht-Reflektoren',e)}setupGrass(!BI.ice&&BI.n!=='Schnee');addScenicHouses();
-  setRaceBuildProgress(70,'Vegetation und Umgebung gestalten …');await nextBuildFrame();
+  setRaceBuildProgress(70,uiT("Vegetation und Umgebung gestalten …","Shaping vegetation and surroundings …"));await nextBuildFrame();
   try{addBiomeLandmarks()}catch(e){console.warn('Biom-Objekte',e)}try{addMicroLandscapeProps()}catch(e){console.warn('Kleine Landschaftsdetails',e)}buildBg();
-  setRaceBuildProgress(80,'Felsen und Bäume einfügen …');await nextBuildFrame();
+  setRaceBuildProgress(80,uiT("Felsen und Bäume einfügen …","Adding rocks and trees …"));await nextBuildFrame();
   const rockList=ot.filter(t=>!inPool(t.x,t.y));
   world.add(await instAsync(rock,col((BI.deco&&BI.deco[1])||'#888'),rockList,.5,.7));
   buildSolidGrid();buildFenceGrid();
-  setRaceBuildProgress(90,'Kollisionen und Streckenobjekte vorbereiten …');await nextBuildFrame();
+  setRaceBuildProgress(90,uiT("Kollisionen und Streckenobjekte vorbereiten …","Preparing collisions and track objects …"));await nextBuildFrame();
   try{setupFloodPool()}catch(e){console.warn('Lichtpool',e)}
   // Die Forschungs-Gates erst hier ergänzen: Der neue Track und seine Höhen sind jetzt
   // aufgebaut, und die Gates wurden bereits in resSetupEnv() auf den neuen Track gelegt.
@@ -15311,9 +15311,9 @@ async function build(){
   S.add(world);
   /* Die Welt ist statisch: Matrizen einmal berechnen, danach nicht mehr jeden Frame durch tausende Objekte laufen */
   try{world.updateMatrixWorld(true);world.matrixWorldAutoUpdate=false}catch(e){}
-  setRaceBuildProgress(92,'Beleuchtung und Tunnel-Shader vorbereiten …');await nextBuildFrame();
+  setRaceBuildProgress(92,uiT("Beleuchtung und Tunnel-Shader vorbereiten …","Preparing lighting and tunnel shaders …"));await nextBuildFrame();
   try{await prewarmShaders()}catch(e){console.warn('Shader-Vorbereitung',e)}
-  setRaceBuildProgress(100,'Strecke bereit – Startsequenz wird geladen …');
+  setRaceBuildProgress(100,uiT("Strecke bereit – Startsequenz wird geladen …","Stage ready – loading start sequence …"));
 }
 const car3=new T.Group();
 const PM=(c,rough=.72,metal=.04)=>new T.MeshStandardMaterial({color:c,roughness:rough,metalness:metal,flatShading:true});
@@ -18942,10 +18942,24 @@ window.setRally3DMode=function(v){on=!!v;try{localStorage.setItem('rally3d',on?'
 async function cgBoot(){
   const CG=window.CG;
   if(!langChosen){
-    // Erster Start im Portal: Englisch als Standard (Sprache ist im Menü änderbar).
-    LANG='en';langChosen=true;
+    /* Portal-Sprache aus der SDK-Systeminfo: Deutsch nur, wenn locale mit "de" beginnt,
+       sonst Englisch (so verlangt es CrazyGames). Auf CG.ready wird kurz gewartet, damit
+       locale gesetzt ist – bei blockiertem SDK bricht das Warten nach 1,2 s ab. */
+    let loc='';
+    try{
+      const ready=(CG.ready&&CG.ready.then)?CG.ready:Promise.resolve();
+      loc=await Promise.race([ready.then(()=>CG.locale),new Promise(r=>setTimeout(()=>r(CG.locale),1200))]);
+    }catch(e){}
+    LANG=/^de/i.test(String(loc||''))?'de':'en';
+    langChosen=true;
   }
   applyLang();
+  /* Die erste Karte kann schon vor der Sprachwahl gezeichnet worden sein – dann neu
+     zeichnen, sonst steht das Menü in der falschen Sprache. */
+  try{
+    const ov=document.getElementById('ov');
+    if(typeof state==='string'&&state==='menu'&&ov&&!ov.classList.contains('off'))window.menuCard();
+  }catch(e){}
   const touch=CG.device?CG.device!=='desktop':matchMedia('(pointer: coarse)').matches;
   document.body.classList.add('cg',touch?'cg-touch':'cg-desktop');
   if(touch){
