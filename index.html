@@ -18291,12 +18291,12 @@ function hlAnalyze(){
     if(sp>maxV){maxV=sp;maxI=i}
   }
   const ev=[];
-  // Drifts
-  for(const [i0,i1] of hlRuns(n,i=>spd[i]>240&&slip[i]>.30,tt,.3)){
-    const dur=tt(i1)-tt(i0);if(dur<1)continue;
+  // Drifts – gleiche Schwelle wie die Fahrspuren (auch langsamer/kurze Slides)
+  for(const [i0,i1] of hlRuns(n,i=>spd[i]>130&&slip[i]>.22,tt,.35)){
+    const dur=tt(i1)-tt(i0);if(dur<.6)continue;
     let pk=0,pi=i0;for(let i=i0;i<=i1;i++)if(slip[i]>pk){pk=slip[i];pi=i}
     const deg=Math.round(pk*57.3);
-    ev.push({type:'drift',icon:'🔥',de:dur>=3?'Mega-Drift':'Drift',en:dur>=3?'Mega drift':'Drift',info:dur.toFixed(1)+' s · '+deg+'°',s:tt(i0),e:tt(i1),pk:tt(pi),score:dur*2+pk*3,slow:[],shots:['track','chase','onboard']});
+    ev.push({type:'drift',icon:'🔥',de:dur>=3?'Mega-Drift':'Drift',en:dur>=3?'Mega drift':'Drift',info:dur.toFixed(1)+' s · '+deg+'°',s:tt(i0),e:tt(i1),pk:tt(pi),score:dur*2.2+pk*3+1,slow:[],shots:['track','chase','onboard']});
   }
   // Sprünge
   for(const [i0,i1] of hlRuns(n,i=>air[i]===1,tt,.12)){
@@ -18333,11 +18333,24 @@ function hlAnalyze(){
   }
   ev.sort((a,b)=>b.score-a.score);
   const pick=[];
-  for(const c of ev){
-    if(pick.length>=6)break;
-    if(c.end-c.start<2)continue;
-    if(pick.some(p=>c.start<p.end+.4&&c.end>p.start-.4))continue;
-    pick.push(c);
+  const take=c=>{
+    if(pick.length>=6)return false;
+    if(c.end-c.start<2)return false;
+    if(pick.some(p=>c.start<p.end+.4&&c.end>p.start-.4))return false;
+    pick.push(c);return true;
+  };
+  for(const c of ev){if(pick.length>=6)break;take(c)}
+  // Der stärkste Drift bleibt drin, auch wenn andere Ereignisse ihn verdrängt hätten.
+  if(!pick.some(c=>c.type==='drift')){
+    const bd=ev.find(c=>c.type==='drift');
+    if(bd){
+      let worst=-1;
+      for(let k=0;k<pick.length;k++)if(!pick[k].fixed&&(worst<0||pick[k].score<pick[worst].score))worst=k;
+      if(worst>=0&&pick[worst].score<bd.score){
+        const others=pick.filter((_,k)=>k!==worst);
+        if(!others.some(p=>bd.start<p.end+.4&&bd.end>p.start-.4))pick[worst]=bd;
+      }
+    }
   }
   pick.sort((a,b)=>a.start-b.start);
   HL.clips=pick;
@@ -18419,12 +18432,13 @@ v86css.textContent=`
 `;
 document.head.appendChild(v86css);
 const rpRoot=document.createElement('div');rpRoot.id='rpUI';
-rpRoot.innerHTML='<div class="rp-vig"></div><div class="rp-bar t"></div><div class="rp-bar b"></div><div class="rp-tag"><i></i>REPLAY</div><div class="rp-slow">SLOW-MO</div><div class="rp-count"></div><div class="rp-title"><b></b><span></span></div><div class="rp-speed"><b>0</b><small>km/h</small></div><div class="rp-btns"><button data-a="prev">⏮</button><button data-a="next">⏭</button><button data-a="close"></button></div><div class="rp-fade"></div><div class="rp-end"><b></b><div><button data-a="again"></button><button data-a="close"></button></div></div>';
+rpRoot.innerHTML='<div class="rp-vig"></div><div class="rp-bar t"></div><div class="rp-bar b"></div><div class="rp-tag"><i></i>REPLAY</div><div class="rp-slow">SLOW-MO</div><div class="rp-count"></div><div class="rp-title"><b></b><span></span></div><div class="rp-speed"><b>0</b><small>km/h</small></div><div class="rp-btns"><button data-a="prev">⏮</button><button data-a="next">⏭</button><button data-a="export"></button><button data-a="close"></button></div><div class="rp-fade"></div><div class="rp-end"><b></b><div><button data-a="again"></button><button data-a="export"></button><button data-a="close"></button></div></div>';
 document.body.appendChild(rpRoot);
 const rpEl={fade:rpRoot.querySelector('.rp-fade'),slow:rpRoot.querySelector('.rp-slow'),v:rpRoot.querySelector('.rp-speed b'),end:rpRoot.querySelector('.rp-end'),title:rpRoot.querySelector('.rp-title b'),sub:rpRoot.querySelector('.rp-title span'),count:rpRoot.querySelector('.rp-count')};
 rpRoot.addEventListener('click',e=>{
   const a=e.target&&e.target.dataset&&e.target.dataset.a;if(!a)return;
   if(a==='close')rpClose();else if(a==='next')rpNext(1);else if(a==='prev')rpNext(-1);
+  else if(a==='export')hlExportFile();
   else if(a==='again'){rpEl.end.style.display='none';rpStartClip(0)}
 });
 function rpUiClip(){
@@ -18435,8 +18449,42 @@ function rpUiClip(){
 }
 function rpLabels(){
   rpRoot.querySelector('[data-a=close]').textContent=LX('✕ Schließen','✕ Close');
+  rpRoot.querySelectorAll('[data-a=export]').forEach(x=>{x.textContent=LX('⤓ Datei','⤓ File');x.title=LX('Highlights als JSON-Datei speichern','Save highlights as a JSON file')});
   rpEl.end.querySelector('b').textContent=LX('🎬 Highlights beendet','🎬 Highlights finished');
-  const bs=rpEl.end.querySelectorAll('button');bs[0].textContent=LX('↺ Nochmal','↺ Again');bs[1].textContent=LX('✕ Schließen','✕ Close');
+  const bs=rpEl.end.querySelectorAll('button');bs[0].textContent=LX('↺ Nochmal','↺ Again');bs[2].textContent=LX('✕ Schließen','✕ Close');
+}
+/* --- Highlights als Datei exportieren --- */
+function hlExportData(){
+  const d=HL.d,n=d.length/HS|0,r2=v=>Math.round(v*100)/100;
+  const clips=HL.clips.map((c,i)=>{
+    const frames=[];
+    for(let k=0;k<n;k++){
+      const o=k*HS,tk=d[o];if(tk<c.start-1e-6||tk>c.end+1e-6)continue;
+      const vx=d[o+4],vy=d[o+5];
+      frames.push({t:r2(tk),x:r2(d[o+1]),y:r2(d[o+2]),heading:Math.round(d[o+3]*1000)/1000,vx:r2(vx),vy:r2(vy),z:r2(d[o+6]),air:d[o+6]>3,hp:Math.round(d[o+8]),checkpoint:d[o+9]|0,progress:r2(d[o+10]),kmh:Math.round(Math.hypot(vx,vy)*.32)});
+    }
+    return {index:i+1,type:c.type,icon:c.icon,label:LX(c.de,c.en),info:c.info||'',start:r2(c.start),end:r2(c.end),peak:r2(c.pk),score:r2(c.score),shots:c.shots.slice(),frames};
+  });
+  return {
+    format:'rallye-stage-highlights',version:1,exportedAt:new Date().toISOString(),
+    lang:(typeof LANG!=='undefined'?LANG:'de'),
+    track:{biome:(typeof BI!=='undefined'&&BI?BI.n:''),points:(pts?pts.length:0),stage:(typeof wmActive!=='undefined'&&wmActive?(wmStage|0)+1:null),weather:(typeof weather!=='undefined'?weather:null),timeOfDay:(typeof tod!=='undefined'?tod:null)},
+    run:{duration:n>1?r2(d[(n-1)*HS]-d[0]):0,samples:n,clips:clips.length},
+    clips
+  };
+}
+function hlExportFile(){
+  try{
+    if(!HL.clips.length){toast(LX('Keine Highlights zum Export','No highlights to export'));return}
+    const d=new Date(),p=v=>String(v).padStart(2,'0');
+    const stamp=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes());
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(hlExportData(),null,2)],{type:'application/json'}));
+    a.download='rally_highlights_'+stamp+'.json';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+    toast(LX('Highlights als Datei gespeichert','Highlights saved as a file'));
+  }catch(e){console.warn('Highlight-Export fehlgeschlagen',e);toast(LX('Export nicht möglich','Export failed'))}
 }
 function rpOpen(){
   if(RP.active||!HL.clips.length||pts!==HL.pts)return;
