@@ -6403,7 +6403,7 @@ const CT_BRUSH=[
  {s:0,n:'Flach',ic:'➖',c:'#9fb09a',g:'0 %'},
  {s:1,n:'Bergauf',ic:'🔼',c:'#ffb84d',g:'+12 %'},
  {s:2,n:'Steil bergauf',ic:'⏫',c:'#ff5a3d',g:'+25 %'}];
-const ED_MAX=1300,ED_R=120,ED_MINLEN=130,ED_PAD=32;
+const ED_R=120,ED_MINLEN=130,ED_PAD=32; /* kein Längenlimit: die Strecke darf so lang werden, wie gezeichnet wird */
 const CT_K=[-3,-1.4,0,1.4,3];function ctK(s){return CT_K[s+2]}
 let CBG=null;
 function customHeights(){
@@ -6459,7 +6459,11 @@ function ctUnb64(code){
 }
 function ctEncode(){
   if(!customTrack||!customTrack.p||customTrack.p.length<40)return '';
-  const P=customTrack.p,S=customTrack.s||[],n=P.length,buf=new Uint8Array(18+7*(n-1)),dv=new DataView(buf.buffer);
+  const P=customTrack.p,S=customTrack.s||[],n=P.length;
+  /* Der Teilen-Code speichert die Punktzahl als 16-Bit-Wert; darüber ist die
+     Strecke zu lang für einen Code (die Strecke selbst bleibt unbegrenzt). */
+  if(n>65535)return '';
+  const buf=new Uint8Array(18+7*(n-1)),dv=new DataView(buf.buffer);
   buf[0]=82;buf[1]=83;buf[2]=50;buf[3]=Math.max(0,Math.min(BIOMES.length-1,customTrack.b|0));
   dv.setUint16(4,n,true);dv.setFloat32(6,P[0].x,true);dv.setFloat32(10,P[0].y,true);dv.setFloat32(14,P[0].h,true);
   let o=18;
@@ -6481,7 +6485,7 @@ function ctDecode(code){
   const buf=ctUnb64(s);
   if(buf.length<21||buf[0]!==82||buf[1]!==83||buf[2]!==50)throw new Error('Format');
   const dv=new DataView(buf.buffer),b=buf[3],n=dv.getUint16(4,true);
-  if(n<40||n>ED_MAX||buf.length<18+7*(n-1))throw new Error('Länge');
+  if(n<40||buf.length<18+7*(n-1))throw new Error('Länge');
   const P=[{x:dv.getFloat32(6,true),y:dv.getFloat32(10,true),h:dv.getFloat32(14,true)}],S=[0];
   let o=18;
   for(let i=1;i<n;i++){
@@ -6563,7 +6567,6 @@ function edStep(dt){
   ED.acc+=600*dt;
   while(ED.acc>=STEP){
     ED.acc-=STEP;
-    if(ED.P.length>=ED_MAX){ED.msg='Maximale Länge erreicht';ED.msgT=2;ED.drawing=false;break}
     const L=ED.P[ED.P.length-1];
     const dx=ED.ptr.x-ED.w/2,dy=ED.ptr.y-ED.h/2;let h=L.h;
     if(Math.hypot(dx,dy)>24){const m=STEP/ED_R;h+=Math.max(-m,Math.min(m,ctWrap(Math.atan2(dy,dx)-h)))}
@@ -12051,7 +12054,6 @@ Object.assign(I18N.en,{
 "❌ Code nicht erkannt": "❌ Code not recognised",
 "🔗 Geteilte Strecke geladen ·": "🔗 Shared track loaded ·",
 "Geteilte Strecke aus dem Link konnte nicht geladen werden:": "Shared track from the link could not be loaded:",
-"Maximale Länge erreicht": "Maximum length reached",
 "⚠️ Zu nah an der eigenen Strecke – weiter wegsteuern": "⚠️ Too close to your own track – steer further away",
 "Höhenprofil": "Elevation profile",
 "Finger/Maus gedrückt halten – der Stift fährt in Richtung Zeiger": "Hold finger/mouse – the pen drives towards the pointer",
