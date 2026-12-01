@@ -8930,6 +8930,18 @@ function detachWheel(prefSide){
   return wIdx;
 }
 
+/* Anzeige-Grund des Ausfalls: die internen Gründe bleiben deutsch, weil Logik und
+   Tutorial sie vergleichen – nur die Karte folgt der Portal-Sprache. */
+function dnfCause(reason){
+  const r=String(reason||'');
+  if(LANG==='de')return r;
+  if(r==='Rennen aufgegeben')return 'Race retired';
+  if(r==='Tank leer (Kein Sprit mehr)')return 'Out of fuel';
+  const m=/^(.*)-(Schaden|Aufprall|Kontakt)$/.exec(r);
+  if(m)return tr(m[1])+' · '+(m[2]==='Schaden'?'damage':(m[2]==='Aufprall'?'impact':'contact'));
+  return tr(r);
+}
+
 function triggerDNF(reason){
   /* Im Fahr-Tutorial darf ein Felsen oder ein harter Aufprall das Onboarding nicht beenden:
      Auto wieder flicken und weiterfahren, statt den Spieler in den Ausfall-Bildschirm zu werfen. */
@@ -8956,12 +8968,17 @@ function triggerDNF(reason){
 
   if(!wmActive){
     const retired=reason==='Rennen aufgegeben';
-    let h=(retired?'<h1>🏳️ Testfahrt beendet</h1><div class="big" style="color:#ffb21f">ABGEBROCHEN</div>':'<h1>💥 Testfahrt · Ausfall!</h1><div class="big" style="color:#ff4d3d">TOTALSCHADEN</div>')+
-          '<p>Ursache: <b>'+reason+'</b><br><small>Im Einzelrennen-Testmodus gibt es keine Gegner oder Abzüge.'+(endlessRun?'<br>♾️ '+uiT('Endlos','Endless')+': '+(endlessDist/1000).toFixed(1)+' km':'')+'</small></p>'+
+    /* Einzelrennen und Endlos liefern dem Portal Englisch aus: die Karte wird deshalb
+       direkt zweisprachig aufgebaut statt über die Ersatzpaare der Textübersetzung. */
+    let h=(retired?'<h1>🏳️ '+uiT('Testfahrt beendet','Test drive ended')+'</h1><div class="big" style="color:#ffb21f">'+uiT('ABGEBROCHEN','RETIRED')+'</div>'
+                 :'<h1>💥 '+uiT('Testfahrt · Ausfall!','Test drive · retired!')+'</h1><div class="big" style="color:#ff4d3d">'+uiT('TOTALSCHADEN','TOTAL LOSS')+'</div>')+
+          '<p>'+uiT('Ursache:','Cause:')+' <b>'+dnfCause(reason)+'</b><br><small>'+
+          uiT('Im Einzelrennen-Testmodus gibt es keine Gegner oder Abzüge.','Single-race test mode: no opponents, no penalties.')+
+          (endlessRun?'<br>♾️ '+uiT('Endlos','Endless')+': '+(endlessDist/1000).toFixed(1)+' km':'')+'</small></p>'+
           /* Einzelrennen und Endlos kennen kein Fahrzeug-Setup: hier nur Strecke und Menü anbieten. */
-          '<button class="btn" onclick="requestStart()">🔄 Sofort neu starten</button>'+
-          '<button class="btn sec" onclick="openSingleSetup()">⚙️ Strecken-Setup</button>'+
-          '<button class="btn sec" onclick="menuCard()">Hauptmenü</button>';
+          '<button class="btn" onclick="requestStart()">🔄 '+uiT('Sofort neu starten','Restart now')+'</button>'+
+          '<button class="btn sec" onclick="openSingleSetup()">⚙️ '+uiT('Strecken-Setup','Track setup')+'</button>'+
+          '<button class="btn sec" onclick="menuCard()">'+uiT('Hauptmenü','Main menu')+'</button>';
     showCard(h);
     return;
   }
