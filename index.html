@@ -1682,7 +1682,7 @@ let BI=BIOMES[0], trackType='normal', trackLenMod='medium', weatherSel=-1, tod=0
    Die Farbwerte werden erst beim Rennstart erzeugt, weil THREE erst später im
    Skript verfügbar ist. */
 let endlessMode=false,endlessRun=false,endlessDist=0,endlessNextChange=0;
-let endlessTargetBiome=null,endlessTint=null,endlessFlora=[],endlessFoliageTarget=1,endlessLineTarget=0;
+let endlessTargetBiome=null,endlessTint=null,endlessLineTarget=0;
 let endlessTargetColors=null;
 let endlessZones=[],endlessZoneIx=0,endlessTodCounter=0,endlessMiniAt=0,endlessMiniDist=0;
 let endlessZoneGrid=null,endlessBgSync=null,endlessGrassSync=null,endlessBgZone=-1,endlessGrassOn=true;
@@ -4862,11 +4862,6 @@ function genTrack(){
    dadurch schon vor der Grenze in der Landschaft, statt im Moment der Einfahrt
    umzuschalten. */
 const ENDLESS_BLEND=520; /* Meter vor der Grenze, in denen die Umfärbung sichtbar wird */
-function endlessFoliageOpacity(b){
-  if(!b)return 1;
-  if(b.noTrees)return .16;
-  return Math.max(.3,Math.min(1,(Number(b.dens)||.2)/.26));
-}
 /* Raster über die Biomzonen: liefert zu einer Weltposition das Biom, mit dem dort
    gebaut wurde. Gras und Vegetation fragen es beim Aufbau ab. */
 function endlessZoneIndexAt(x,z){
@@ -4912,12 +4907,10 @@ function endlessBegin(){
   if(!endlessTargetColors)endlessTargetColors={g:new THREE.Color('#ffffff'),road:new THREE.Color('#ffffff'),edge:new THREE.Color('#ffffff')};
   endlessBgZone=-1;endlessGrassOn=!(BI.ice||BI.n==='Schnee');
   endlessLineTarget=BI.asphalt?1:0;
-  endlessFoliageTarget=endlessFoliageOpacity(BI);
   if(endlessTint){
     endlessTargetColors.g.set(BI.g);endlessTargetColors.road.set(BI.road);endlessTargetColors.edge.set(BI.edge||BI.road);
     endlessTint.gnd.color.set(BI.g);endlessTint.road.color.set(BI.road);endlessTint.edge.color.set(BI.edge||BI.road);
     for(const m of endlessTint.lines)m.opacity=BI.asphalt?1:0;
-    if(endlessTint.folMats)for(const m of endlessTint.folMats)m.opacity=endlessFoliageTarget;
   }
   endlessMiniMap(true);
 }
@@ -4966,16 +4959,13 @@ function endlessTick(dt){
   }
   if(endlessDist-endlessMiniDist>260){endlessMiniDist=endlessDist;endlessMiniMap()}
   if(!endlessTint)return;
-  const alphaBase=endlessFoliageOpacity(BI),alphaAhead=endlessFoliageOpacity(ahead);
   endlessMixCol(endlessTint.gnd.color,BI.g,ahead.g,ap);
   endlessMixCol(endlessTint.road.color,BI.road,ahead.road,ap);
   endlessMixCol(endlessTint.edge.color,BI.edge||BI.road,ahead.edge||ahead.road,ap);
   endlessLineTarget=(BI.asphalt?1:0)+((ahead.asphalt?1:0)-(BI.asphalt?1:0))*ap;
-  endlessFoliageTarget=alphaBase+(alphaAhead-alphaBase)*ap;
   endlessTargetBiome=ahead;
   const kf=1-Math.exp(-dt*.5);
   for(const m of endlessTint.lines)m.opacity+=(endlessLineTarget-m.opacity)*kf;
-  if(endlessTint.folMats)for(const m of endlessTint.folMats)m.opacity+=(endlessFoliageTarget-m.opacity)*kf;
 }
 /* Klimazonen: Ein Biomwechsel verschiebt die Temperatur höchstens um eine
    Stufe. So folgt auf Schnee kein Wüstenbiom und auf die Wüste kein Eissee. */
@@ -6686,7 +6676,7 @@ window.openSingleSetup=function(){
   inGarage=false;inWM=false;wmActive=false;
   showCard('<h1>🏁 '+uiT('Einzelrennen · Schnellstart','Single race · Quick start')+'</h1>'+
     '<p>'+uiT('Einfach fahren: Strecke wählen und los. Kein Setup, keine Forschung, kein Tank-Management – nur du und die Strecke.','Just drive: pick a stage and go. No car setup, no research, no fuel management – only you and the road.')+'</p>'+
-    endlessHtml()+(endlessMode?'':mapsHtml()+weatherHtml())+todHtml()+trackTypeHtml()+(endlessMode?'':trackLenHtml())+customHtml()+
+    endlessHtml()+(endlessMode?'':mapsHtml()+weatherHtml()+todHtml()+trackTypeHtml()+trackLenHtml()+customHtml())+
     '<button class="btn" onclick="requestStart()">🏁 '+uiT('Rennen starten','Start race')+'</button>'+
     '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>');
 };
@@ -6705,7 +6695,7 @@ function endlessHtml(){
 window.setEndless=function(on){
   endlessMode=!!Number(on);
   /* Im Endlos-Modus werden Wetter und Biomfolge unterwegs bestimmt, nicht im Menü. */
-  if(endlessMode){useCustom=false;weatherSel=-1;}
+  if(endlessMode){useCustom=false;weatherSel=-1;todSel=-1;trackType='normal';}
   saveGame();window.openSingleSetup();
 };
 function mapsHtml(){return '<div class="sec-l">Karte</div><div class="maps"><button class="chip'+(mapSel===-1?' on':'')+'" onclick="setMap(-1)">🎲 Karte</button>'+BIOMES.map((b,i)=>'<button class="chip'+(i===mapSel?' on':'')+'" onclick="setMap('+i+')">'+b.ic+' '+b.n+'</button>').join('')+'</div>'}
@@ -15608,7 +15598,7 @@ window.updateResearchGateModelStatus=function(g,ok){
 async function build(){
   // Shaderprogramme werden pro Biom einmal vorgewärmt und danach vom Renderer wiederverwendet.
   shadersWarm=shadersWarmBiomes.has((BI&&BI.n?BI.n:'default')+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open'));
-  endlessTint=null;endlessFlora=[];
+  endlessTint=null;
   researchGateVisualGroup=null;
   cameraBlockers=[];
   if(world){
@@ -15649,7 +15639,7 @@ async function build(){
     world.add(sideRibbon(-(HW-3.2),2.0,.28,lineMat));
     world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3]));
   }
-  if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats,folBase:new T.Color((BI.fDeco&&BI.fDeco[0])||'#5a8a4a')};
+  if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats};
   (typeof ramps!=='undefined'?ramps:[]).forEach(r=>world.add(ramp(r)));
   world.add(finish(FI));
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
@@ -15686,8 +15676,7 @@ async function build(){
      sie erreicht – beim Überfahren der Grenze ändert sich dadurch nichts mehr.
      Das muss hier im 3D-Modul passieren, weil `world` nur hier sichtbar ist. */
   if(endlessRun){
-    endlessFlora=[];
-    const folMats=new Set(),folBase=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a'),facCache=new Map();
+    const folBase=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a'),facCache=new Map();
     const factorOf=b=>{
       const key=b&&b.n?b.n:'';
       let f=facCache.get(key);
@@ -15708,10 +15697,7 @@ async function build(){
         arr[i*3]=base[i*3]*f.r;arr[i*3+1]=base[i*3+1]*f.g;arr[i*3+2]=base[i*3+2]*f.b;
       }
       o.instanceColor.needsUpdate=true;
-      if(o.material)folMats.add(o.material);
     });
-    for(const fm of folMats){fm.transparent=true;fm.opacity=1;fm.needsUpdate=true}
-    if(endlessTint)endlessTint.folMats=[...folMats];
     endlessGrassOn=!(BI.ice||BI.n==='Schnee');
     endlessBgZone=-1;
   }
