@@ -4884,21 +4884,31 @@ function genTrack(){
     }
     return false;
   };
-  if(BI.style==='volcano'){
-    for(let i=18;i<pts.length-18;i+=8){
-      if(Math.random()<.32){
-        const rx=50+Math.random()*58,ry=39+Math.random()*43;
-        addBiomePool(lavaFields,pts[i],rx,ry);
+  const fillBiomePools=(style,lo,hi)=>{
+    if(style==='volcano'){
+      for(let i=Math.max(18,lo);i<Math.min(pts.length-18,hi);i+=8){
+        if(Math.random()<.32){
+          const rx=50+Math.random()*58,ry=39+Math.random()*43;
+          addBiomePool(lavaFields,pts[i],rx,ry);
+        }
+      }
+    }else if(style==='swamp'){
+      for(let i=Math.max(14,lo);i<Math.min(pts.length-14,hi);i+=7){
+        if(Math.random()<.38){
+          const rx=52+Math.random()*72,ry=40+Math.random()*52;
+          addBiomePool(waterPools,pts[i],rx,ry);
+        }
       }
     }
-  }else if(BI.style==='swamp'){
-    for(let i=14;i<pts.length-14;i+=7){
-      if(Math.random()<.38){
-        const rx=52+Math.random()*72,ry=40+Math.random()*52;
-        addBiomePool(waterPools,pts[i],rx,ry);
-      }
+  };
+  /* Endlos: Lavafelder und Tümpel gehören zur jeweiligen Zone. Vorher lagen
+     sie – je nach Startbiom – überall auf der Strecke, z. B. Lava im Wald. */
+  if(endlessRun){
+    for(const z of endlessZones){
+      const zbn=z.biome;if(!zbn)continue;
+      fillBiomePools(zbn.style,z.s+4,z.e-4);
     }
-  }
+  }else fillBiomePools(BI.style,0,pts.length);
 }
 
 /* ===== Endlos-Modus: Einbahnstrecke & Biomwechsel =====
@@ -14800,8 +14810,8 @@ function pushRiverSeg(a,b,lev,half,bed){
     const key=gx+','+gz;let arr=riverGrid.get(key);if(!arr){arr=[];riverGrid.set(key,arr)}arr.push(s);
   }
 }
-function riverWater(path,levs,half){
-  const nm=BI.n,col=BI.ice?'#bfe3ef':nm==='Sumpf'?'#46603f':nm==='Dschungel'?'#3f6f57':'#2f86a4';
+function riverWater(path,levs,half,b){
+  const rb=b||BI,nm=rb.n,col=rb.ice?'#bfe3ef':nm==='Sumpf'?'#46603f':nm==='Dschungel'?'#3f6f57':'#2f86a4';
   const mat=new T.MeshPhongMaterial({color:col,specular:'#dff4ff',shininess:72,transparent:true,opacity:.9,side:T.DoubleSide});
   const P=[],I=[];
   for(let i=0;i<path.length;i++){
@@ -14887,67 +14897,83 @@ function riverClearsCaves(path,half){
   }
   return true;
 }
+/* Ein Flusslauf im feuchten Biom. lo/hi begrenzen den Lauf auf einen
+   Streckenabschnitt – im Endlos-Modus auf die Biomzone, damit ein Fluss nicht
+   quer durch Vulkan- oder Wüstenzonen läuft. */
+function addWetRiverRun(b,lo,hi){
+  const span=Math.max(1,hi-lo);
+  const side=Math.random()<.5?1:-1;
+  const i0=lo+Math.floor(span*(.10+Math.random()*.16));
+  const len=Math.floor(span*(.30+Math.random()*.24));
+  const ph=Math.random()*6.283,base=HW+200+Math.random()*110;
+  const runs=[];let cur=[];
+  for(let i=i0;i<Math.min(hi,i0+len);i+=3){
+    const p=pts[i];let ok=!p.cv&&!nearCaveIdx(i,30);
+    if(ok){
+      const off=base+60*Math.sin(i*.032+ph)+26*Math.sin(i*.009+ph*1.7);
+      const x=p.x-Math.sin(p.h)*off*side,z=p.y+Math.cos(p.h)*off*side;
+      /* Kerbe (2,1 × halbe Breite) plus Bankett muss neben der Fahrbahn bleiben. */
+      if(inRallyClearZone(x,z,70)||roadGap(x,z)<HW+110)ok=false;else cur.push({x,z});
+    }
+    /* Jede Ablehnung beendet den Lauf, sonst verbindet der nächste Abschnitt
+       Tunnelzonen geradlinig. */
+    if(!ok){if(cur.length>6)runs.push(cur);cur=[];}
+  }
+  if(cur.length>6)runs.push(cur);
+  for(const path of runs){
+    const half=30+Math.random()*12;
+    if(!riverClearsCaves(path,half))continue;
+    const levs=[];
+    for(let i=0;i<path.length;i++){
+      const raw=tH(path[i].x,path[i].z)-3.4;
+      levs.push(i?Math.min(raw,levs[i-1]-0.06):raw);
+    }
+    for(let s=0;s<2;s++)for(let i=1;i<levs.length-1;i++)levs[i]=(levs[i-1]+levs[i]*2+levs[i+1])/4;
+    for(let i=1;i<path.length;i++)pushRiverSeg(path[i-1],path[i],(levs[i-1]+levs[i])*.5,half,2.8);
+    riverWater(path,levs,half,b);
+    rivers.push({path,levs,half});
+  }
+}
+/* Schlucht mit Brücke quer unter der Strecke – nur in Gebirgs- und Canyonzonen. */
+function addCanyonRiverRun(b,lo,hi){
+  const cand=(typeof straights!=='undefined'&&straights?straights:[]).filter(st=>st&&st.e-st.s>18&&st.s>=lo&&st.e<=hi);
+  const st=cand.length?cand[Math.floor(Math.random()*cand.length)]:null;
+  const ci=st?Math.floor((st.s+st.e)/2):Math.floor((lo+hi)*.5);
+  const i=Math.max(4,Math.min(pts.length-6,ci)),p=pts[i];
+  if(!p||p.cv||nearCaveIdx(i,34))return;
+  const half=26+Math.random()*6,roadY=rh[i]||0,lev=roadY-30;
+  const path=[];
+  for(let t=-330;t<=330;t+=22){
+    const w=Math.sin(t*.0045+1.1)*22;
+    path.push({x:p.x-Math.sin(p.h)*t+Math.cos(p.h)*w,z:p.y+Math.cos(p.h)*t+Math.sin(p.h)*w});
+  }
+  /* Der Querlauf ist 660 Einheiten breit; auf Serpentinen kann er eine
+     benachbarte Tunnelröhre schneiden. Dann Fluss und Brücke weglassen. */
+  if(!riverClearsCaves(path,half))return;
+  const levs=path.map(()=>lev);
+  for(let k=1;k<path.length;k++)pushRiverSeg(path[k-1],path[k],lev,half,4.5);
+  riverWater(path,levs,half,b);
+  rivers.push({path,levs,half});
+  buildCanyonBridge(i,lev);
+}
 function addRivers(){
   rivers=[];riverSegs=[];riverGrid.clear();
   if(pts.length<60)return;
-  const nm=BI.n;
-  if(RIVER_WET[nm]){
-    const side=Math.random()<.5?1:-1;
-    const i0=Math.floor(pts.length*(.10+Math.random()*.16));
-    const len=Math.floor(pts.length*(.30+Math.random()*.24));
-    const ph=Math.random()*6.283,base=HW+200+Math.random()*110;
-    const runs=[];let cur=[];
-    for(let i=i0;i<Math.min(pts.length-8,i0+len);i+=3){
-      const p=pts[i];let ok=!p.cv&&!nearCaveIdx(i,30);
-      if(ok){
-        const off=base+60*Math.sin(i*.032+ph)+26*Math.sin(i*.009+ph*1.7);
-        const x=p.x-Math.sin(p.h)*off*side,z=p.y+Math.cos(p.h)*off*side;
-        /* Kerbe (2,1 × halbe Breite) plus Bankett muss neben der Fahrbahn bleiben. */
-        if(inRallyClearZone(x,z,70)||roadGap(x,z)<HW+110)ok=false;else cur.push({x,z});
-      }
-      /* v128: Jede Ablehnung beendet den Lauf. Vorher blieb ein kurzer Rest
-         stehen, und der nächste Abschnitt verband die Tunnelzone geradlinig –
-         genau dadurch lief der Fluss manchmal mitten durch die Röhre. */
-      if(!ok){if(cur.length>6)runs.push(cur);cur=[];}
+  if(endlessRun){
+    /* Vorher entschied nur das Startbiom über Flüsse – lag es im Wald, liefen
+       sie durch jede Zone, auch mitten durch die Vulkanlandschaft. Jetzt bekommt
+       jede Zone nur die Flüsse ihres eigenen Bioms. */
+    for(const z of endlessZones){
+      const b=z.biome;if(!b)continue;
+      const lo=Math.max(3,z.s+4),hi=Math.min(pts.length-8,z.e-4);
+      if(hi-lo<60)continue;
+      if(RIVER_WET[b.n])addWetRiverRun(b,lo,hi);
+      if(RIVER_CANYON[b.n])addCanyonRiverRun(b,lo,hi);
     }
-    if(cur.length>6)runs.push(cur);
-    for(const path of runs){
-      const half=30+Math.random()*12;
-      if(!riverClearsCaves(path,half))continue;
-      const levs=[];
-      for(let i=0;i<path.length;i++){
-        const raw=tH(path[i].x,path[i].z)-3.4;
-        levs.push(i?Math.min(raw,levs[i-1]-0.06):raw);
-      }
-      for(let s=0;s<2;s++)for(let i=1;i<levs.length-1;i++)levs[i]=(levs[i-1]+levs[i]*2+levs[i+1])/4;
-      for(let i=1;i<path.length;i++)pushRiverSeg(path[i-1],path[i],(levs[i-1]+levs[i])*.5,half,2.8);
-      riverWater(path,levs,half);
-      rivers.push({path,levs,half});
-    }
+    return;
   }
-  if(RIVER_CANYON[nm]){
-    const cand=(typeof straights!=='undefined'&&straights?straights:[]).filter(st=>st&&st.e-st.s>18);
-    const st=cand.length?cand[Math.floor(Math.random()*cand.length)]:null;
-    const ci=st?Math.floor((st.s+st.e)/2):Math.floor(pts.length*.5);
-    const i=Math.max(4,Math.min(pts.length-6,ci)),p=pts[i];
-    if(p&&!p.cv&&!nearCaveIdx(i,34)){
-      const half=26+Math.random()*6,roadY=rh[i]||0,lev=roadY-30;
-      const path=[];
-      for(let t=-330;t<=330;t+=22){
-        const w=Math.sin(t*.0045+1.1)*22;
-        path.push({x:p.x-Math.sin(p.h)*t+Math.cos(p.h)*w,z:p.y+Math.cos(p.h)*t+Math.sin(p.h)*w});
-      }
-      /* v128: Der Querlauf ist 660 Einheiten breit; auf Serpentinen kann er
-         eine benachbarte Tunnelröhre schneiden. Dann Fluss und Brücke weglassen. */
-      if(riverClearsCaves(path,half)){
-        const levs=path.map(()=>lev);
-        for(let k=1;k<path.length;k++)pushRiverSeg(path[k-1],path[k],lev,half,4.5);
-        riverWater(path,levs,half);
-        rivers.push({path,levs,half});
-        buildCanyonBridge(i,lev);
-      }
-    }
-  }
+  if(RIVER_WET[BI.n])addWetRiverRun(BI,0,pts.length-8);
+  if(RIVER_CANYON[BI.n])addCanyonRiverRun(BI,0,pts.length-8);
 }
 function addBarriers(){
   const A=[],B=[];
@@ -16021,7 +16047,21 @@ async function build(){
   try{addBiomeLandmarks()}catch(e){console.warn('Biom-Objekte',e)}try{addMicroLandscapeProps()}catch(e){console.warn('Kleine Landschaftsdetails',e)}buildBg();
   setRaceBuildProgress(80,uiT("Felsen und Bäume einfügen …","Adding rocks and trees …"));await nextBuildFrame();
   const rockList=ot.filter(t=>!inPool(t.x,t.y));
-  world.add(await instAsync(rock,col((BI.deco&&BI.deco[1])||'#888'),rockList,.5,.7));
+  if(endlessRun){
+    /* Felsbrocken färben sich nach dem Biom ihrer Lage. Vorher trugen alle
+       Steine die Farbe des Startbioms – im Endlos-Lauf standen dadurch grüne
+       Waldfelsen auch im Vulkan und in der Wüste. */
+    const rockGroups=new Map();
+    for(const t of rockList){
+      const b3=endlessBiomeAt(t.x,t.y),key=(b3&&b3.n)||'';
+      let g=rockGroups.get(key);
+      if(!g)rockGroups.set(key,g={c:col((b3&&b3.deco&&b3.deco[1])||(BI.deco&&BI.deco[1])||'#888'),list:[]});
+      g.list.push(t);
+    }
+    for(const g of rockGroups.values())world.add(await instAsync(rock,g.c,g.list,.5,.7));
+  }else{
+    world.add(await instAsync(rock,col((BI.deco&&BI.deco[1])||'#888'),rockList,.5,.7));
+  }
   buildSolidGrid();buildFenceGrid();
   setRaceBuildProgress(90,uiT("Kollisionen und Streckenobjekte vorbereiten …","Preparing collisions and track objects …"));await nextBuildFrame();
   try{setupFloodPool()}catch(e){console.warn('Lichtpool',e)}
