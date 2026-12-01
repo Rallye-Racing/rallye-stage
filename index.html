@@ -5033,7 +5033,8 @@ function genEndlessTrack(){
   while(pts.length<targetPts){
     const start=pts.length;
     const biome=endlessZones.length?endlessNextBiome(endlessZones[endlessZones.length-1].biome):BI;
-    const zonePts=Math.max(36,Math.round((780+Math.random()*420)/STEP));
+    /* Lange Biomabschnitte: rund 2,6–4 km pro Zone. */
+    const zonePts=Math.max(36,Math.round((2600+Math.random()*1400)/STEP));
     const end=Math.min(targetPts,start+zonePts);
     let guard=0;
     while(pts.length<end&&guard++<4000){
@@ -5097,21 +5098,27 @@ function genEndlessTrack(){
   }
   resetSolidColliders();addTreeColliders(trees,.72,8);buildSolidGrid();
   /* Ein paar Tunnel in den Gebirgszonen und Sprungrampen auf geraden Stücken. */
-  for(let zi=6;zi<endlessZones.length-2;zi+=7){
+  /* Tunnel und Rampen werden über die Strecke verteilt, nicht über die Zonennummer:
+     bei langen Zonen sonst viel zu selten. */
+  let lastCave=-1e9;
+  for(let zi=1;zi<endlessZones.length-1;zi++){
     const z=endlessZones[zi];
     if(!z.biome.caveCount||z.e-z.s<55)continue;
+    if(z.startDist-lastCave<5200)continue;
     const s=z.s+10,e=Math.min(z.e-8,s+42);
-    if(e>s+18){caves.push({s,e});for(let i=s;i<=e;i++)pts[i].cv=1}
+    if(e>s+18){caves.push({s,e});for(let i=s;i<=e;i++)pts[i].cv=1;lastCave=z.startDist}
   }
-  for(let zi=4;zi<endlessZones.length-2;zi+=6){
+  let lastRamp=-1e9;
+  for(let zi=1;zi<endlessZones.length-1;zi++){
     const z=endlessZones[zi];
-    if(zi!==4&&zi%12!==4)continue;
+    if(z.startDist-lastRamp<5200)continue;
     const st=straights.find(q=>q.s>z.s+20&&q.e<z.e-20&&q.e-q.s>25);
     if(!st)continue;
     const idx0=st.s+Math.floor((st.e-st.s)*.35),room=Math.min((st.e-idx0)*STEP-90,900);
     if(room<300)continue;
     ramps.push({idx:idx0,x:pts[idx0].x,y:pts[idx0].y,h:pts[idx0].h,used:false,room});
     notes.push({dir:0,sv:6,s:Math.max(4,idx0-4),e:Math.min(pts.length-5,idx0+6),len:80,said:false,isTight:false,isJump:true});
+    lastRamp=z.startDist;
   }
   notes.sort((a,b)=>a.s-b.s);
   road=new Path2D();pts.forEach((p,i)=>i?road.lineTo(p.x,p.y):road.moveTo(p.x,p.y));
@@ -6679,7 +6686,7 @@ window.openSingleSetup=function(){
   inGarage=false;inWM=false;wmActive=false;
   showCard('<h1>🏁 '+uiT('Einzelrennen · Schnellstart','Single race · Quick start')+'</h1>'+
     '<p>'+uiT('Einfach fahren: Strecke wählen und los. Kein Setup, keine Forschung, kein Tank-Management – nur du und die Strecke.','Just drive: pick a stage and go. No car setup, no research, no fuel management – only you and the road.')+'</p>'+
-    endlessHtml()+mapsHtml()+weatherHtml()+todHtml()+trackTypeHtml()+trackLenHtml()+customHtml()+
+    endlessHtml()+(endlessMode?'':mapsHtml()+weatherHtml())+todHtml()+trackTypeHtml()+(endlessMode?'':trackLenHtml())+customHtml()+
     '<button class="btn" onclick="requestStart()">🏁 '+uiT('Rennen starten','Start race')+'</button>'+
     '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>');
 };
@@ -6693,11 +6700,12 @@ function endlessHtml(){
   return '<div class="sec-l">'+uiT('Modus','Mode')+'</div><div class="maps">'+
     '<button class="chip'+(endlessMode?'':' on')+'" onclick="setEndless(0)">🏁 '+uiT('Einzelrennen','Single race')+'</button>'+
     '<button class="chip'+(endlessMode?' on':'')+'" onclick="setEndless(1)">♾️ '+uiT('Endlos','Endless')+'</button></div>'+
-    (endlessMode?'<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+uiT('Einbahnstrecke ohne Ziel: Du fährst immer weiter, das Biom wechselt fließend und bringt sein eigenes Höhenprofil mit. Die Reihenfolge bleibt klimatisch passend, Wetter und Tageszeit ändern sich mit. Karte, Wetter und Tageszeit gelten für den Start.','A one-way road without a finish: you keep driving, the biome blends seamlessly and keeps its own elevation profile. The sequence stays climate-appropriate, and weather and time of day change along the way. Map, weather and time of day apply at the start.')+'</p>':'');
+    (endlessMode?'<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+uiT('Einbahnstrecke ohne Ziel: Du fährst immer weiter, das Biom wechselt fließend und bringt sein eigenes Höhenprofil mit. Die Reihenfolge bleibt klimatisch passend, Wetter und Tageszeit ändern sich mit. Länge, Biomfolge und Wetter ergeben sich hier automatisch.','A one-way road without a finish: you keep driving, the biome blends seamlessly and keeps its own elevation profile. The sequence stays climate-appropriate, and weather and time of day change along the way. Length, biome sequence and weather are set automatically here.')+'</p>':'');
 }
 window.setEndless=function(on){
   endlessMode=!!Number(on);
-  if(endlessMode)useCustom=false;
+  /* Im Endlos-Modus werden Wetter und Biomfolge unterwegs bestimmt, nicht im Menü. */
+  if(endlessMode){useCustom=false;weatherSel=-1;}
   saveGame();window.openSingleSetup();
 };
 function mapsHtml(){return '<div class="sec-l">Karte</div><div class="maps"><button class="chip'+(mapSel===-1?' on':'')+'" onclick="setMap(-1)">🎲 Karte</button>'+BIOMES.map((b,i)=>'<button class="chip'+(i===mapSel?' on':'')+'" onclick="setMap('+i+')">'+b.ic+' '+b.n+'</button>').join('')+'</div>'}
