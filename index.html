@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v133 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v134 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -3242,7 +3242,7 @@ window.openResearch=function(){
     '<div class="rh"><b>🔬 '+researchPoints+' FP</b><b>📡 '+telemetryPoints+' TP</b><b>⭐ '+rep+' '+uiT('Ruf','Reputation')+'</b></div>'+
     '<div class="rs">'+uiT('Freigeschaltet','Unlocked')+' '+resCnt()+'/'+RESEARCH.length+'</div>'+
     '<div id="resDet" class="res-det">'+resDetailPanel(resSel)+'</div>'+
-    '<p style="margin:6px 0"><small>'+uiT('Zeile = Ast, Spalte = Stufe: von links nach rechts forschen. Tippe einen Knoten an – Wirkung, Kosten und Voraussetzungen stehen oben.','Row = branch, column = tier: research from left to right. Tap a node – effect, cost and prerequisites are shown above.')+'</small></p>'+
+    '<p style="margin:6px 0"><small>'+uiT('Von links nach rechts forschen. Knoten antippen für Details.','Research left to right. Tap a node for details.')+'</small></p>'+
     '<button class="btn sec" onclick="openResearchDay()">🧪 '+uiT('Forschungstag starten','Start research day')+'</button>'+
     '<button class="btn sec" onclick="window.openBriefing(\'research\')">ℹ️ '+uiT('Ablauf','How it works')+'</button>'+
     '<div class="res-treewrap"><div class="res-tree">'+
@@ -6362,13 +6362,13 @@ function renderMenuCardUI(){
       '<div class="save-bar"><span>💾 <b>Automatisch gespeichert</b></span></div>'
     : '<div class="save-bar"><span>💾 '+(hasCareer?uiT('Automatisch gespeichert','Saved automatically'):uiT('Noch kein Spielstand angelegt','No save created yet'))+'</span></div>';
   const teamHtml=hasCareer
-    ? '<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · Karriere-Saison <b>'+careerSeason+'</b><br><small>Team-Performance: +'+Math.round(((team.pace||1)-1)*100)+' % · Rennbudget: +'+team.budgetBonus.toLocaleString(LANGSP())+' € · Upgrade-Rabatt: '+Math.round(team.upgradeDiscount*100)+' %</small><br>🤝 Sponsoren: <b>'+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</b> · ⭐ Ruf: <b>'+rep+'</b></div>'
+    ? '<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · Saison <b>'+careerSeason+'</b> · ⭐ <b>'+rep+'</b><br><small>🤝 '+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</small></div>'
     : '<div class="up" style="display:block;border-left:4px solid #7ee9a2"><b style="color:#8debb0">👋 '+uiT('Willkommen bei Rallye Stage','Welcome to Rallye Stage')+'</b><br><small>'+uiT('Deine erste Meisterschaft startest du unter <b>Karriere</b>. Zum Üben gibt es ein Einzelrennen und das Training.','Start your first championship under <b>Career</b>. Use a single race or Training to practise first.')+'</small></div>';
   showCard('<h1>Rallye Stage</h1><p>'+uiT('Wähle dein nächstes Rennen.','Choose your next race.')+'</p>'+
     teamHtml+
     transferBtn+
     '<button class="btn" onclick="openCareerHub()">🏆 '+(LANG==='de'?'Karriere':'Career')+'</button>'+
-    '<button class="btn sec" onclick="openSingleSetup()">🏁 '+(LANG==='de'?'Einzelrennen (Schnellstart)':'Single race (quick start)')+'</button>'+
+    '<button class="btn sec" onclick="openSingleSetup()">🏁 '+(LANG==='de'?'Einzelrennen':'Single race')+'</button>'+
     '<button class="btn sec" onclick="openSchool()">🎓 '+(LANG==='de'?'Training':'Training')+' ('+schoolDoneCount()+'/'+SCHOOL_LESSONS.length+')</button>'+
     '<button class="btn sec" onclick="window.mmToggleMore()">'+(menuMore?'▴ '+(LANG==='de'?'Weniger':'Less'):'▾ '+(LANG==='de'?'Mehr':'More'))+'</button>'+
     moreHTML);
@@ -6384,7 +6384,7 @@ window.openCareerHub=function(){
   const hasCareer=!!activeSaveSlot;
   let h='<h1>🏆 '+uiT('Karriere','Career')+'</h1>';
   if(hasCareer)h+='<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block;text-align:left"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · '+uiT('Saison','Season')+' <b>'+careerSeason+'</b><br><small>'+uiT('Sponsoren','Sponsors')+': <b>'+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</b> · ⭐ '+uiT('Ruf','Reputation')+': <b>'+rep+'</b> · 🔬 <b>'+researchPoints+' FP</b></small></div>';
-  h+='<div class="up" style="display:block;text-align:left;border-left:4px solid var(--accent)"><b>🌍 '+(window.champName?window.champName():uiT('Meisterschaft','Championship'))+'</b><br><small>'+uiT('Ein Wochenende besteht aus Freitag (Testlauf), Samstag (Testlauf) und Sonntag (Hauptrennen). Nur der Sonntag zählt für die Meisterschaft.','A weekend consists of Friday (test), Saturday (test) and Sunday (main race). Only Sunday counts for the championship.')+'</small><br><button class="btn sm sec" style="margin-top:6px" onclick="window.openBriefing(\'weekend\')">ℹ️ '+uiT('Ablauf im Detail','How it works')+'</button></div>';
+  h+='<div class="up" style="display:block;text-align:left;border-left:4px solid var(--accent)"><b>🌍 '+(window.champName?window.champName():uiT('Meisterschaft','Championship'))+'</b><br><small>'+uiT('Fr + Sa sind Testläufe, nur der Sonntag zählt für die Meisterschaft.','Fri + Sat are test runs, only Sunday counts for the championship.')+'</small><br><button class="btn sm sec" style="margin-top:6px" onclick="window.openBriefing(\'weekend\')">ℹ️ '+uiT('Ablauf im Detail','How it works')+'</button></div>';
   if(!hasCareer){
     h+='<button class="btn" onclick="openSaveSlots()">🏆 '+uiT('Erste Meisterschaft starten','Start first championship')+'</button>'+
        '<p><small>'+uiT('Lege zuerst eine Karriere an: Team wählen, Schwierigkeit bestätigen – danach startet die erste Meisterschaft.','First create a career: pick a team and confirm the difficulty – then your first championship begins.')+'</small></p>';
@@ -6395,15 +6395,13 @@ window.openCareerHub=function(){
     if(wmData.length)h+=window.globeBannerHTML();
     else if(careerHome>=0)h+='<div class="up" style="display:block;text-align:left;border-left:4px solid #ffc53d"><b>'+uiT('Nächste Saison: ','Next season: ')+window.champName()+'</b>'+window.champLadderHTML()+'</div>';
   }
-  h+='<div class="mm-sec"><span>'+uiT('Team & Entwicklung','Team & development')+'</span></div>'+
+  h+='<div class="mm-sec"><span>'+uiT('Team & Verwaltung','Team & admin')+'</span></div>'+
     '<div class="mm-grid">'+
       '<button class="btn sec" onclick="openGarage()">🔧 '+uiT('Garage','Garage')+' ('+coins+' €)</button>'+
       '<button class="btn sec" onclick="openResearch()">🔬 '+uiT('Forschung','Research')+' ('+researchPoints+' FP)</button>'+
       (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 '+uiT('Postfach','Mailbox')+(unreadCareerMailCount()?' ('+unreadCareerMailCount()+')':'')+'</button>':'')+
       '<button class="btn sec" onclick="openTrophyHall()">🏆 Trophy-Hall ('+wmTrophies.length+')</button>'+
       '<button class="btn sec" onclick="openWMCalendar()">📅 '+uiT('Saison-Kalender','Season calendar')+'</button>'+
-    '</div>'+
-    '<div class="mm-grid">'+
       '<button class="btn sec" onclick="openSaveSlots()">💾 '+uiT('Spielstände','Saves')+'</button>'+
       '<button class="btn sec" onclick="renameTeam(\'career\')">🏷️ '+uiT('Teamname ändern','Change team name')+'</button>'+
     '</div>'+
@@ -6434,13 +6432,23 @@ window.openTrophyHall=function(){
 };
 window.openSettings=function(){
   const backRace=paused?'<button class="btn" onclick="window.resumeFromPause()">▶ Zurück ins Rennen</button>':'';
-  showCard('<h1>⚙️ Einstellungen</h1><p>Hier kannst du Anzeige, Grafik, Gameplay, Spielsound und Sprache anpassen.</p><button class="btn" onclick="openHudSettings()">🎛️ HUD-Einstellungen</button><button class="btn" onclick="openGfxSettings()">🖥️ Grafik-Einstellungen</button><button class="btn" onclick="openGameplaySettings()">🎮 Gameplay-Einstellungen</button><button class="btn" onclick="openSoundSettings()">🔊 Sound-Einstellungen</button><button class="btn" onclick="openLanguagePicker(\'settings\')">🌐 Sprache / Language</button><button class="btn sec" onclick="window.openCredits()">📜 Credits</button>'+
-    (window.CG?'':'<button class="btn sec" onclick="window.toggleFullscreen()">'+((document.fullscreenElement||document.webkitFullscreenElement)?'⛶ Vollbild aus':'⛶ Vollbild an')+'</button>'+
+  const appRow=(window.CG?'':'<button class="btn sec" onclick="window.toggleFullscreen()">'+((document.fullscreenElement||document.webkitFullscreenElement)?'⛶ Vollbild aus':'⛶ Vollbild an')+'</button>'+
     '<button class="btn sec" onclick="window.installPwa()">📲 App installieren</button>')+
-    '<button class="btn sec" onclick="window.setUiFont(\'toggle\')">🔠 Schriftgröße: <b>'+Math.round(uiFontScale*100)+' %</b></button>'+
+    '<button class="btn sec" onclick="window.setUiFont(\'toggle\')">🔠 Schriftgröße: <b>'+Math.round(uiFontScale*100)+' %</b></button>';
+  showCard('<h1>⚙️ Einstellungen</h1>'+
+    '<div class="mm-grid">'+
+      '<button class="btn sec" onclick="openHudSettings()">🎛️ HUD</button>'+
+      '<button class="btn sec" onclick="openGfxSettings()">🖥️ Grafik</button>'+
+      '<button class="btn sec" onclick="openGameplaySettings()">🎮 Gameplay</button>'+
+      '<button class="btn sec" onclick="openSoundSettings()">🔊 Sound</button>'+
+      '<button class="btn sec" onclick="openLanguagePicker(\'settings\')">🌐 Sprache</button>'+
+      '<button class="btn sec" onclick="window.openCredits()">📜 Credits</button>'+
+    '</div>'+
     backRace+
-    '<button class="btn sec" onclick="menuCard()">Zurück zum Hauptmenü</button>');
+    '<details style="text-align:left;margin-top:8px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.75;padding:6px 2px">Anzeige & App</summary>'+appRow+'</details>'+
+    '<button class="btn sec" onclick="menuCard()">← Hauptmenü</button>');
 };
+
 window.openCredits=function(){
   const link=window.CG?'':'<a href="https://sketchfab.com/3d-models/lancia-delta-integrale-low-poly-af72e924e8c24d3e938b57767c632710" target="_blank" rel="noopener noreferrer" style="color:#8ddcff">Modell auf Sketchfab ansehen</a>';
   showCard('<h1>📜 Credits</h1>'+
@@ -6451,14 +6459,20 @@ window.openCredits=function(){
 window.openHudSettings=function(){
   applyHudVisibility();
   const rows=HUD_PARTS.map(([id,label])=>'<label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;margin:5px 0;background:rgba(255,255,255,.045);border-radius:9px;text-align:left"><span>'+label+'</span><input type="checkbox" '+(hudVisibility[id]!==false?'checked':'')+' onchange="setHudPartVisibility(\''+id+'\',this.checked)" style="width:20px;height:20px;accent-color:#5fd68a"></label>').join('');
-  showCard('<h1>🎛️ HUD-Einstellungen</h1><p>Blende einzelne Anzeigen unabhängig voneinander ein oder aus. Änderungen werden sofort übernommen und gespeichert.</p><div style="max-height:42vh;overflow:auto">'+rows+'</div><label style="display:block;text-align:left;margin:16px 4px 6px">HUD-Größe: <b id="hudScaleValue">'+Math.round(hudScale*100)+' %</b></label><input id="hudScaleInput" type="range" min="80" max="130" step="5" value="'+Math.round(hudScale*100)+'" style="width:100%" oninput="document.getElementById(\'hudScaleValue\').textContent=this.value+\' %\';setHudScaleFromUI(Number(this.value)/100)"><div style="display:flex;gap:8px"><button class="btn sec" onclick="resetHudSettings()">Alles zurücksetzen</button><button class="btn" onclick="finishHudSettings()">Fertig</button></div><button class="btn sec" onclick="openSettings()">Zurück</button>');
+  showCard('<h1>🎛️ HUD</h1><div style="max-height:42vh;overflow:auto">'+rows+'</div><label style="display:block;text-align:left;margin:16px 4px 6px">HUD-Größe: <b id="hudScaleValue">'+Math.round(hudScale*100)+' %</b></label><input id="hudScaleInput" type="range" min="80" max="130" step="5" value="'+Math.round(hudScale*100)+'" style="width:100%" oninput="document.getElementById(\'hudScaleValue\').textContent=this.value+\' %\';setHudScaleFromUI(Number(this.value)/100)"><div style="display:flex;gap:8px"><button class="btn sec" onclick="resetHudSettings()">Alles zurücksetzen</button><button class="btn" onclick="finishHudSettings()">Fertig</button></div><button class="btn sec" onclick="openSettings()">Zurück</button>');
 };
 window.openSoundSettings=function(){
-  showCard('<h1>🔊 Sound-Einstellungen</h1><p>Stelle Motor-, Umgebungs- und Titelmusik-Lautstärke unabhängig voneinander ein. Die Regler wirken sofort und bleiben gespeichert.</p>'+
-    '<label style="display:block;text-align:left;margin:18px 4px 6px">🎵 '+uiT('Titelmusik','Title music')+': <b id="musicVolValue">'+Math.round(musicVolume*100)+' %</b></label>'+
+  showCard('<h1>🔊 Sound</h1>'+
+    '<label style="display:block;text-align:left;margin:16px 4px 4px">🎵 Titelmusik: <b id="musicVolValue">'+Math.round(musicVolume*100)+' %</b></label>'+
     '<input type="range" min="0" max="100" step="5" value="'+Math.round(musicVolume*100)+'" style="width:100%" oninput="document.getElementById(\'musicVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'music\',this.value)">'+
-    '<label style="display:block;text-align:left;margin:18px 4px 6px">🏎️ Motorgeräusche: <b id="motorVolValue">'+Math.round(motorVolume*100)+' %</b></label><input type="range" min="0" max="150" step="5" value="'+Math.round(motorVolume*100)+'" style="width:100%" oninput="document.getElementById(\'motorVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'motor\',this.value)"><label style="display:block;text-align:left;margin:18px 4px 6px">🌲 Ambient- & Fahrgeräusche: <b id="ambientVolValue">'+Math.round(ambientVolume*100)+' %</b></label><input type="range" min="0" max="150" step="5" value="'+Math.round(ambientVolume*100)+'" style="width:100%" oninput="document.getElementById(\'ambientVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'ambient\',this.value)"><div style="display:flex;gap:8px"><button class="btn sec" onclick="resetSoundSettings()">Zurücksetzen</button><button class="btn" onclick="finishSoundSettings()">Fertig</button></div><button class="btn sec" onclick="openSettings()">Zurück</button>');
+    '<label style="display:block;text-align:left;margin:16px 4px 4px">🏎️ Motor: <b id="motorVolValue">'+Math.round(motorVolume*100)+' %</b></label>'+
+    '<input type="range" min="0" max="150" step="5" value="'+Math.round(motorVolume*100)+'" style="width:100%" oninput="document.getElementById(\'motorVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'motor\',this.value)">'+
+    '<label style="display:block;text-align:left;margin:16px 4px 4px">🌲 Umgebung: <b id="ambientVolValue">'+Math.round(ambientVolume*100)+' %</b></label>'+
+    '<input type="range" min="0" max="150" step="5" value="'+Math.round(ambientVolume*100)+'" style="width:100%" oninput="document.getElementById(\'ambientVolValue\').textContent=this.value+\' %\';setSoundVolumeFromUI(\'ambient\',this.value)">'+
+    '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn sec" onclick="resetSoundSettings()">Zurücksetzen</button><button class="btn" onclick="finishSoundSettings()">Fertig</button></div>'+
+    '<button class="btn sec" onclick="openSettings()">Zurück</button>');
 };
+
 window.openGfxSettings=function(){
   const L=(en,de)=>LANG==='en'?en:de;
   if(!document.getElementById('gxCss')){const st=document.createElement('style');st.id='gxCss';st.textContent='.gx-h{display:flex;justify-content:space-between;align-items:baseline;text-align:left;margin:14px 2px 4px;font:700 13px "Chakra Petch",sans-serif}.gx-h b{color:var(--accent)}.gx-r{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.gx-r .chip{flex:1 1 auto;padding:6px 10px;min-height:34px;font-size:12.5px}.gx-d{margin-top:12px;text-align:left}.gx-d summary{cursor:pointer;font:700 13px "Chakra Petch",sans-serif;opacity:.8;padding:6px 2px}.gx-n{font-size:11.5px;opacity:.65;margin:2px;text-align:left}.gx-c input[type=range]{width:100%}';document.head.appendChild(st)}
@@ -6500,51 +6514,52 @@ window.updateGfxAAUI=function(){
 };
 window.reloadForGfxAA=function(){try{if(typeof saveGame==='function')saveGame();}catch(e){}window.location.reload();};
 window.openGameplaySettings=function(){
-  const lab='display:block;text-align:left;margin:18px 4px 6px',pc=Math.round(camDistScale*100),sh=Math.round(egoShake*100);
+  const lab='display:block;text-align:left;margin:14px 4px 4px;font-weight:700',hint='font-size:12px;opacity:.7;text-align:left;margin:4px 4px 0';
+  const pc=Math.round(camDistScale*100),sh=Math.round(egoShake*100);
   const camNames=['📷 Verfolger','📷 Cockpit','📷 Stoßstange'];
   const camMode=(typeof window.getCamMode==='function')?window.getCamMode():0;
-  const camBtns=camNames.map((n,i)=>'<button class="btn sm '+(i===camMode?'':'sec')+'" style="flex:1 1 110px" onclick="window.pickCamMode('+i+')">'+n+'</button>').join('');
+  const camBtns=camNames.map((n,i)=>'<button class="btn sm '+(i===camMode?'':'sec')+'" style="flex:1 1 100px" onclick="window.pickCamMode('+i+')">'+n+'</button>').join('');
   const terrList=(typeof window.getTerrainOptions==='function')?window.getTerrainOptions():[['auto','Auto']];
   const terrCur=(typeof window.getTerrainSetting==='function')?window.getTerrainSetting():'auto';
   const terrBtns=terrList.map(m=>'<button class="btn sm '+(m[0]===terrCur?'':'sec')+'" onclick="window.pickTerrain(\''+m[0]+'\')">'+m[1]+'</button>').join('');
-  showCard('<h1>🎮 Gameplay-Einstellungen</h1><p>Stelle Perspektive, Terrainrelief, Kamera-Abstand, Kamerawackeln, Ansagen-Genauigkeit und die Geisterrivalen ein. Änderungen bleiben gespeichert.</p>'+
-    '<label style="'+lab+'">📷 Kamera-Abstand zum Auto: <b id="camDistValue">'+pc+' %</b></label>'+
-    '<input type="range" min="60" max="180" step="5" value="'+pc+'" style="width:100%" oninput="window.updateGfxSlider(\'cam\',this.value,\'camDistValue\')">'+
-    '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:.65;margin:2px 4px 0"><span>60 %</span><span>100 %</span><span>180 %</span></div>'+
-    '<label style="'+lab+'">🎥 Kamerawackeln (Ego): <b id="egoShakeValue">'+sh+' %</b></label>'+
-    '<input type="range" min="0" max="150" step="5" value="'+sh+'" style="width:100%" oninput="window.updateGfxSlider(\'shake\',this.value,\'egoShakeValue\')">'+
-    '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:.65;margin:2px 4px 0"><span>0 % (ruhig)</span><span>100 %</span><span>150 % (stark)</span></div>'+
-    '<label style="'+lab+'">🎥 Kamera-Perspektive</label>'+
+  showCard('<h1>🎮 Gameplay</h1>'+
+    '<label style="'+lab+'">📷 Kamera</label>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap">'+camBtns+'</div>'+
-    '<p style="font-size:12px;opacity:.7;text-align:left;margin:6px 4px 0">Im Rennen kannst du die Perspektive weiterhin mit <b>C</b> durchschalten.</p>'+
-    '<label style="'+lab+'">⛰ Terrainrelief der Strecke</label>'+
-    '<div style="display:flex;gap:6px;flex-wrap:wrap">'+terrBtns+'</div>'+
-    '<p style="font-size:12px;opacity:.7;text-align:left;margin:6px 4px 0">„Auto“ wählt das Relief passend zur Karte. Eine Änderung baut die Strecke beim nächsten Start neu auf.</p>'+
+    '<label style="'+lab+'">Abstand: <b id="camDistValue">'+pc+' %</b></label>'+
+    '<input type="range" min="60" max="180" step="5" value="'+pc+'" style="width:100%" oninput="window.updateGfxSlider(\'cam\',this.value,\'camDistValue\')">'+
+    '<label style="'+lab+'">Wackeln: <b id="egoShakeValue">'+sh+' %</b></label>'+
+    '<input type="range" min="0" max="150" step="5" value="'+sh+'" style="width:100%" oninput="window.updateGfxSlider(\'shake\',this.value,\'egoShakeValue\')">'+
     '<label style="'+lab+'">🏁 Schwierigkeit</label>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap">'+DIFFICULTIES.map(d=>'<button class="btn sm '+(gameDifficulty===d.id?'':'sec')+'" onclick="window.setDifficulty(\''+d.id+'\')">'+d.ic+' '+d.n+'</button>').join('')+'</div>'+
-    '<p style="font-size:12px;opacity:.7;text-align:left;margin:6px 4px 0">'+difficultyInfo().desc+' „Adaptiv“ passt die Gegner still an; die anderen Stufen sind fest.</p>'+
-    '<label style="'+lab+'">🚦 Fahrhilfen & Steuerung</label>'+
+    '<p style="'+hint+'">'+difficultyInfo().desc+'</p>'+
+    '<label style="'+lab+'">🚦 Fahrhilfen</label>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
       '<button class="btn sm '+(assistLine?'':'sec')+'" onclick="window.setAssist(\'line\','+(!assistLine)+')">🛑 Bremspunkt-Hinweis</button>'+
       '<button class="btn sm '+(assistBrake?'':'sec')+'" onclick="window.setAssist(\'brake\','+(!assistBrake)+')">🦶 Bremsassistent</button>'+
       '<button class="btn sm '+(ghostMine?'':'sec')+'" onclick="window.setAssist(\'mine\','+(!ghostMine)+')">👻 Bestzeit-Geist</button>'+
     '</div>'+
-    '<label style="'+lab+'">🎙️ Ansagen-Genauigkeit</label>'+
-    '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
-      '<button class="btn sm '+(voice?'':'sec')+'" onclick="window.setVoice('+(!voice)+')">'+(voice?'🔊':'🔇')+' Sprachansagen</button>'+
-      NOTE_DETAILS.map(d=>'<button class="btn sm '+(noteDetail===d.id?'':'sec')+'" style="flex:1 1 110px" onclick="window.setNoteDetail('+d.id+')">'+d.ic+' '+d.n+'</button>').join('')+
-    '</div>'+
-    '<p style="font-size:12px;opacity:.7;text-align:left;margin:6px 4px 0">'+noteDetailInfo().desc+'</p>'+
-    '<label style="'+lab+'">🎚️ Lenk-Empfindlichkeit: <b id="steerSensValue">'+Math.round(steerSens*100)+' %</b></label>'+
-    '<input type="range" min="50" max="150" step="5" value="'+Math.round(steerSens*100)+'" style="width:100%" oninput="window.setAssistValue(\'steer\',this.value)">'+
-    '<label style="'+lab+'">🎮 Gamepad-Totzone: <b id="padDzValue">'+Math.round(padDeadzone*100)+' %</b></label>'+
-    '<input type="range" min="0" max="35" step="1" value="'+Math.round(padDeadzone*100)+'" style="width:100%" oninput="window.setAssistValue(\'padDz\',this.value)">'+
-    '<label style="'+lab+'">👻 Geisterrivalen auf der Strecke: <b id="ghostCountValue">'+ghostRivals+'</b></label>'+
-    '<input type="range" min="0" max="6" step="1" value="'+ghostRivals+'" style="width:100%" oninput="window.setGhostCountFromUI(this.value)">'+
-    '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:.65;margin:2px 4px 0"><span>0 (aus)</span><span>3</span><span>6</span></div>'+
-    '<p style="font-size:12px;opacity:.7;text-align:left;margin:6px 4px 0">Die nächstgelegenen Konkurrenten fahren als durchscheinende Geister mit Namen live neben dir – sie sind nur sichtbar und blockieren nicht.</p>'+
-    '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn sec" onclick="resetGameplaySettings()">Zurücksetzen</button><button class="btn" onclick="finishGameplaySettings()">Fertig</button></div><button class="btn sec" onclick="openSettings()">Zurück</button>');
+    '<details style="text-align:left;margin-top:12px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.8;padding:6px 2px">Erweitert: Strecke, Eingabe & Ansagen</summary>'+
+      '<label style="'+lab+'">⛰ Terrainrelief</label>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+terrBtns+'</div>'+
+      '<p style="'+hint+'">„Auto“ passt sich der Karte an. Eine Änderung baut die Strecke neu auf.</p>'+
+      '<label style="'+lab+'">🎚️ Lenk-Empfindlichkeit: <b id="steerSensValue">'+Math.round(steerSens*100)+' %</b></label>'+
+      '<input type="range" min="50" max="150" step="5" value="'+Math.round(steerSens*100)+'" style="width:100%" oninput="window.setAssistValue(\'steer\',this.value)">'+
+      '<label style="'+lab+'">🎮 Gamepad-Totzone: <b id="padDzValue">'+Math.round(padDeadzone*100)+' %</b></label>'+
+      '<input type="range" min="0" max="35" step="1" value="'+Math.round(padDeadzone*100)+'" style="width:100%" oninput="window.setAssistValue(\'padDz\',this.value)">'+
+      '<label style="'+lab+'">🎙️ Ansagen & Geister</label>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+        '<button class="btn sm '+(voice?'':'sec')+'" onclick="window.setVoice('+(!voice)+')">'+(voice?'🔊':'🔇')+' Sprachansagen</button>'+
+        NOTE_DETAILS.map(d=>'<button class="btn sm '+(noteDetail===d.id?'':'sec')+'" style="flex:1 1 100px" onclick="window.setNoteDetail('+d.id+')">'+d.ic+' '+d.n+'</button>').join('')+
+      '</div>'+
+      '<p style="'+hint+'">'+noteDetailInfo().desc+'</p>'+
+      '<label style="'+lab+'">👻 Geisterrivalen: <b id="ghostCountValue">'+ghostRivals+'</b></label>'+
+      '<input type="range" min="0" max="6" step="1" value="'+ghostRivals+'" style="width:100%" oninput="window.setGhostCountFromUI(this.value)">'+
+      '<p style="'+hint+'">Nur sichtbar, sie blockieren nicht.</p>'+
+    '</details>'+
+    '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn sec" onclick="resetGameplaySettings()">Zurücksetzen</button><button class="btn" onclick="finishGameplaySettings()">Fertig</button></div>'+
+    '<button class="btn sec" onclick="openSettings()">Zurück</button>');
 };
+
 window.pickCamMode=function(i){
   if(typeof window.setCamModeFromUI==='function')window.setCamModeFromUI(i);
   window.openGameplaySettings();
@@ -6898,9 +6913,9 @@ function customHtml(){
 
 window.openSingleSetup=function(){
   inGarage=false;inWM=false;wmActive=false;
-  showCard('<h1>🏁 '+uiT('Einzelrennen · Schnellstart','Single race · Quick start')+'</h1>'+
-    '<p>'+uiT('Einfach fahren: Strecke wählen und los. Kein Setup, keine Forschung, kein Tank-Management – nur du und die Strecke.','Just drive: pick a stage and go. No car setup, no research, no fuel management – only you and the road.')+'</p>'+
-    endlessHtml()+(endlessMode?trackTypeHtml():mapsHtml()+weatherHtml()+todHtml()+trackTypeHtml()+trackLenHtml()+customHtml())+
+  showCard('<h1>🏁 '+uiT('Einzelrennen','Single race')+'</h1>'+
+    '<p>'+uiT('Strecke wählen und los.','Pick a stage and go.')+'</p>'+
+    endlessHtml()+(endlessMode?trackTypeHtml():mapsHtml()+trackLenHtml()+'<details style="text-align:left;margin-top:10px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.8;padding:6px 2px">'+uiT('Wetter, Tageszeit & Streckentyp','Weather, time of day & track type')+'</summary>'+weatherHtml()+todHtml()+trackTypeHtml()+customHtml()+'</details>')+
     '<button class="btn" onclick="requestStart()">🏁 '+uiT('Rennen starten','Start race')+'</button>'+
     '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>');
 };
@@ -6920,7 +6935,7 @@ function endlessHtml(){
   return '<div class="sec-l">'+uiT('Modus','Mode')+'</div><div class="maps">'+
     '<button class="chip'+(endlessMode?'':' on')+'" onclick="setEndless(0)">🏁 '+uiT('Einzelrennen','Single race')+'</button>'+
     '<button class="chip'+(endlessMode?' on':'')+'" onclick="setEndless(1)">♾️ '+uiT('Endlos','Endless')+'</button></div>'+
-    (endlessMode?(function(){const eb=endlessBest();return (eb?'<p style="font-size:12px;color:var(--accent);font-weight:700;margin:2px 0">🏆 '+uiT('Bestweite: ','Best distance: ')+(eb/1000).toFixed(1)+' km</p>':'')})()+'<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+uiT('Einbahnstrecke ohne Ziel: Du fährst immer weiter, das Biom wechselt fließend und bringt sein eigenes Höhenprofil mit. Die Reihenfolge bleibt klimatisch passend, Wetter und Tageszeit ändern sich mit. Länge, Biomfolge und Wetter ergeben sich hier automatisch.','A one-way road without a finish: you keep driving, the biome blends seamlessly and keeps its own elevation profile. The sequence stays climate-appropriate, and weather and time of day change along the way. Length, biome sequence and weather are set automatically here.')+'</p>':'');
+    (endlessMode?(function(){const eb=endlessBest();return (eb?'<p style="font-size:12px;color:var(--accent);font-weight:700;margin:2px 0">🏆 '+uiT('Bestweite: ','Best distance: ')+(eb/1000).toFixed(1)+' km</p>':'')})()+'<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+uiT('Einbahnstraße ohne Ziel: Biom, Wetter und Länge wechseln automatisch.','A one-way road without a finish: biome, weather and length change automatically.')+'</p>':'');
 }
 window.setEndless=function(on){
   if(!Number(on))endlessSaveBest();
