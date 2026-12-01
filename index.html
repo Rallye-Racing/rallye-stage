@@ -1564,7 +1564,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)for(const i
 
 /* Rückwärtsgang: eigener Gang, damit die Bremse nur bis zum Stillstand
    verzögert und nicht mehr automatisch rückwärts beschleunigt. */
-let reverseGear=false,brakeRev=false,hudGearTopRef=460;
+let reverseGear=false,brakeRev=false,brakeStillT=0,hudGearTopRef=460;
 /* Automatik-Getriebe: dieselbe Übersetzung wie der Motorsound (6 Gänge), nur zur Anzeige. */
 function autoGearText(){
   const sp=Math.hypot(car.vx,car.vy),fwd=car.vx*Math.cos(car.a)+car.vy*Math.sin(car.a);
@@ -10022,7 +10022,7 @@ function update(dt){
     return;
   }
   const play=state==='play';
-  if(!play){brakeRev=false;if(reverseGear)setReverseGear(false);}
+  if(!play){brakeRev=false;brakeStillT=0;if(reverseGear)setReverseGear(false);}
   chameleonTick(dt);
   let gas=0,brake=0,hb=0,tgt=0;
   if(play){
@@ -10159,16 +10159,20 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     const eb=(4+2.6*DRIVE.gear)*(0.5+0.5*Math.min(1,DRIVE.rpm/6800));
     vf-=Math.sign(vf)*eb*dt;
   }
-  /* Ohne Vorwärtsmomentum schiebt die Bremse das Auto rückwärts, ohne dass der
-     Rückwärtsgang eingelegt werden muss. Das gilt nur innerhalb eines
-     Bremsvorgangs: wird die Bremse gelöst, bremst sie eine laufende Rückwärtsfahrt
-     wieder ab statt sie weiter zu beschleunigen. */
-  if(brake<=0) brakeRev=false;
+  /* Bremse: erst bis zum Stillstand verzögern. Wer die Bremse im Stand kurz
+     hält, rollt danach langsam rückwärts – ohne Rückwärtsgang. Wird sie gelöst,
+     bremst sie eine laufende Rückwärtsfahrt wieder ab. */
+  if(brake<=0){ brakeRev=false; brakeStillT=0; }
   if(brake > 0 && !airborne){
     const bd = 120 + 60 * Math.min(1, Math.abs(vf) / 380);
-    if(vf > 0.5){ brakeRev=false; vf = Math.max(0, vf - bd * dt * brake); }
-    else if(vf < -0.5 && !brakeRev) vf = Math.min(0, vf + bd * 0.75 * dt * brake);
-    else if(play){ brakeRev=true; vf = Math.max(-REV_MAX, vf - 62 * dt * brake); }
+    if(vf > 0.5){ brakeRev=false; brakeStillT=0; vf = Math.max(0, vf - bd * dt * brake); }
+    else if(brakeRev) vf = Math.max(-REV_MAX, vf - 62 * dt * brake);
+    else if(vf < -0.5) vf = Math.min(0, vf + bd * 0.75 * dt * brake);
+    else if(play){
+      vf = 0;
+      brakeStillT += dt;
+      if(brakeStillT >= 0.4) brakeRev = true;   /* kurz stehen bleiben, dann rückwärts */
+    }
   }
   let slopeCap=1,slopeNow=0;
   /* Endlos-Modus: keine Steigungsanzeige und kein Tempo-Bonus bergab bzw. Malus bergauf. */
