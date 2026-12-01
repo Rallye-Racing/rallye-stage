@@ -6679,7 +6679,7 @@ window.openSingleSetup=function(){
   inGarage=false;inWM=false;wmActive=false;
   showCard('<h1>🏁 '+uiT('Einzelrennen · Schnellstart','Single race · Quick start')+'</h1>'+
     '<p>'+uiT('Einfach fahren: Strecke wählen und los. Kein Setup, keine Forschung, kein Tank-Management – nur du und die Strecke.','Just drive: pick a stage and go. No car setup, no research, no fuel management – only you and the road.')+'</p>'+
-    endlessHtml()+(endlessMode?'':mapsHtml()+weatherHtml()+todHtml()+trackTypeHtml()+trackLenHtml()+customHtml())+
+    endlessHtml()+(endlessMode?trackTypeHtml():mapsHtml()+weatherHtml()+todHtml()+trackTypeHtml()+trackLenHtml()+customHtml())+
     '<button class="btn" onclick="requestStart()">🏁 '+uiT('Rennen starten','Start race')+'</button>'+
     '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>');
 };
@@ -6698,7 +6698,7 @@ function endlessHtml(){
 window.setEndless=function(on){
   endlessMode=!!Number(on);
   /* Im Endlos-Modus werden Wetter und Biomfolge unterwegs bestimmt, nicht im Menü. */
-  if(endlessMode){useCustom=false;weatherSel=-1;todSel=-1;trackType='normal';}
+  if(endlessMode){useCustom=false;weatherSel=-1;todSel=-1;}
   saveGame();window.openSingleSetup();
 };
 function mapsHtml(){return '<div class="sec-l">Karte</div><div class="maps"><button class="chip'+(mapSel===-1?' on':'')+'" onclick="setMap(-1)">🎲 Karte</button>'+BIOMES.map((b,i)=>'<button class="chip'+(i===mapSel?' on':'')+'" onclick="setMap('+i+')">'+b.ic+' '+b.n+'</button>').join('')+'</div>'}
@@ -9901,8 +9901,10 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     else if(vf < 0) vf = Math.min(0, vf + bd * 0.75 * dt * brake);
   }
   let slopeCap=1,slopeNow=0;
-  if(trackSlopes){{const sr=trackSlopes[Math.min(trackSlopes.length-1,idx)]||0;slopeSm+=(sr-slopeSm)*Math.min(1,dt*4);slopeNow=slopeSm}if(!airborne)vf-=slopeNow*28*dt;slopeCap=1-slopeNow*.02;}
-  {const he=document.getElementById('slopeHud');if(he){if(trackSlopes){const br=CT_BRUSH[Math.round(slopeNow)+2],k=br.ic+' '+br.n+' '+br.g;if(he._k!==k){he._k=k;he.textContent=k;he.style.borderColor=br.c}he.classList.add('on')}else he.classList.remove('on')}}
+  /* Endlos-Modus: keine Steigungsanzeige und kein Tempo-Bonus bergab bzw. Malus bergauf. */
+  const slopeOn=!!trackSlopes&&!endlessRun;
+  if(slopeOn){{const sr=trackSlopes[Math.min(trackSlopes.length-1,idx)]||0;slopeSm+=(sr-slopeSm)*Math.min(1,dt*4);slopeNow=slopeSm}if(!airborne)vf-=slopeNow*28*dt;slopeCap=1-slopeNow*.02;}
+  {const he=document.getElementById('slopeHud');if(he){if(slopeOn){const br=CT_BRUSH[Math.round(slopeNow)+2],k=br.ic+' '+br.n+' '+br.g;if(he._k!==k){he._k=k;he.textContent=k;he.style.borderColor=br.c}he.classList.add('on')}else he.classList.remove('on')}}
   
   /* Schwache Beschleunigung darf das Höchsttempo nicht per Luftwiderstand deckeln: Drag wird so begrenzt, dass der Deckel erreichbar bleibt (dauert dann nur länger). */
   const capRef = 348.3 * st.topSpd * wheelPenalty / st.aeroDrag;
@@ -14275,14 +14277,19 @@ function scat(n,a,b,mm){
     if(!M1.has(mk(x,y))&&!(seaG&&seaAt(x,y)>.08)&&!inRallyClearZone(x,y,8)&&!inRiver(x,y,6))out.push({x,y,r:mm[0]+Math.random()*(mm[1]-mm[0])})}
   return out;
 }
-function addProps(fo,fc,kd){
-  const T3=[[],[],[]];fo.forEach(t=>{const r=Math.random();T3[r<.5?0:r<.8?1:2].push(t)});
-  const groundTone=new T.Color((BI&&BI.g)||'#5f9048'),groveBase=fc.clone().lerp(groundTone,.18);
-  const fcs=[groveBase,groveBase.clone().offsetHSL(.018,.015,.045),groveBase.clone().offsetHSL(-.02,-.025,-.045)],C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
+/* Wald-Standardbäume (drei Laub-/Nadelformen) auf eine Positionsliste setzen. */
+function stdTrees(list,b,fc){
+  const T3=[[],[],[]];list.forEach(t=>{const r=Math.random();T3[r<.5?0:r<.8?1:2].push(t)});
+  const groundTone=new T.Color((b&&b.g)||(BI&&BI.g)||'#5f9048'),groveBase=fc.clone().lerp(groundTone,.18);
+  const fcs=[groveBase,groveBase.clone().offsetHSL(.018,.015,.045),groveBase.clone().offsetHSL(-.02,-.025,-.045)],TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
   // Drei neue Grundformen werden gemischt, damit der Wald nicht aus Klonen besteht.
   putI(treeGeo(fcs[0],'meadow-conifer'),T3[0],1.08,.88,1,.4,TP,1);
   putI(treeGeo(fcs[1],'meadow-round'),T3[1],1.02,.92,1,.4,TP,1);
   putI(treeGeo(fcs[2],'meadow-layered'),T3[2],1.00,.86,1,.4,TP,1);
+}
+/* Dekoration des Standardwaldes (Büsche, Felsbrocken, Blumen, Leitpfosten). */
+function stdDeco(fc,kd){
+  const C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
   const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col((BI.deco&&BI.deco[1])||'#888');
   const decoBushes=scat(4200,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,5,'Buschwerk');
   putI(mgeo([[new T.IcosahedronGeometry(1,1),.6,bc,1.2,1],[new T.IcosahedronGeometry(.7,1),1,bc.clone().offsetHSL(0,0,.05),1,1]]),decoBushes,.7,1,0,.5,TP,1);
@@ -14293,10 +14300,12 @@ function addProps(fo,fc,kd){
   const po=[];for(let i=4;i<pts.length-4;i+=5){const p=pts[i],s=(i/5|0)%2?1:-1;if(cvk[i]>.02)continue;po.push({x:p.x-Math.sin(p.h)*(HW+20)*s,y:p.y+Math.cos(p.h)*(HW+20)*s,r:1})}
   putI(mgeo([[new T.BoxGeometry(1.6,10,1.6),5,C('#f4f4f0'),10,0],[new T.BoxGeometry(1.7,2.4,1.7),8.6,C('#d83a2a'),2.4,0]]),po,1,1,0,.1);
 }
+function addProps(fo,fc,kd){stdTrees(fo,BI,fc);stdDeco(fc,kd);}
 
 /* ===== Biom-Landschaft: Meer, Lava, Tümpel, Bäume je Biom, Banden ===== */
 const BIOME3={volcano:1,swamp:1,jungle:1,coast:1,desert:1,savanna:1};
-const bst3=()=>BI.style||({Küste:'coast'}[BI.n])||'';
+const styleOf3=b=>b?(b.style||({Küste:'coast'}[b.n])||''):'';
+const bst3=()=>styleOf3(BI);
 function initSea(){
   seaG=null;lavaMats=[];PL=[];
   let mn=1e9;for(let i=0;i<rh.length;i++)if(rh[i]<mn)mn=rh[i];seaY=(mn===1e9?0:mn)-9;
@@ -14677,10 +14686,12 @@ function addBarriers(){
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;world.add(m);
   }
 }
-function biomeProps(st,fo,fc,kd){
+/* Bäume eines Biomstils auf eine Positionsliste setzen. Im Endlos-Modus wird das
+   je Biomzone aufgerufen, damit jede Zone ihre eigenen Baumarten trägt. */
+function biomeTrees(st,b,fo,fc){
   const C=x=>col(x),rnd=Math.random,P=T;
-  const Cy=(a,b,h,n)=>new P.CylinderGeometry(a,b,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
-  const frac={volcano:.12,swamp:.85,jungle:1,coast:.17,desert:0,savanna:.4}[st];
+  const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
+  const frac={volcano:.12,swamp:.85,jungle:1,coast:.17,desert:1,savanna:.4}[st];
   const trees=fo.filter(()=>rnd()<frac);
   const split=(arr,w)=>{const o=w.map(()=>[]);for(const t of arr){let r=rnd(),k=0;while(k<w.length-1&&r>w[k]){r-=w[k];k++}o[k].push(t)}return o};
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
@@ -14688,35 +14699,49 @@ function biomeProps(st,fo,fc,kd){
   const greens=[fc,fc.clone().offsetHSL(.03,0,.05),fc.clone().offsetHSL(-.02,.05,-.04)];
   const palmParts=(fcol)=>{const t=[[Cy(.1,.14,1.3).translate(0,0,0),.65,C('#7a5d3c'),1.3,0],[Cy(.08,.1,1.3).translate(.12,0,0),1.9,C('#7a5d3c'),1.3,0],[Cy(.07,.08,1.2).translate(.3,0,0),3.1,C('#86683f'),1.2,0]];
     for(const g of frond(8,1.9,1.15,.34))t.push([g,3.7,fcol,1.9,0]);t.push([Ic(.13,0).translate(.38,0,.05),3.55,C('#5a3b22'),.2,0]);return t};
-  const flat=(r,sx,sy,sz,dx,dz)=>Ic(r,1).scale(sx,sy,sz).translate(dx||0,0,dz||0);
-  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,5,'Buschwerk');put([[Ic(1,1).scale(1,.75,1),.6,colr,1.2,1],[Ic(.7,1).translate(.6,0,.2),.5,colr.clone().offsetHSL(0,0,.05),1,1]],list,.7,1,cast?1:0,.5,null)};
-  const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,7,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
-
+  const nm=(b&&b.n)||BI.n;
   if(st==='volcano'){
     putI(treeGeo(C('#39312c'),'dead'),trees,1.02,.92,1,.3,null,1);
-    rocks(3400,HW+16,HW+420,[3,17],C('#2c2725'));rocks(900,HW+40,HW+500,[6,20],C('#4a3a33'));
-    put([[Co(.5,2.4,5),1.2,C('#201b1a'),2.4,1]],scat(1100,HW+30,HW+420,[4,11]),1,.9,1,.3,null);
   }else if(st==='swamp'){
     const [m,w]=split(trees,[.6,.4]);
     putI(treeGeo(C('#536f43'),'mangrove'),m,1.02,.96,1,.3,null,1);
     putI(treeGeo(C('#738e50'),'cypress'),w,1.08,.82,1,.3,null,1);
+  }else if(st==='jungle'){
+    const [bs,pl,k]=split(trees,[.5,.3,.2]);
+    putI(treeGeo(greens[0],'tropical'),bs,1.03,.96,1,.3,null,1);
+    putI(treeGeo(greens[2],'tropical'),k,1.14,.82,1,.3,null,1);
+    put(palmParts(greens[1]),pl,1.05,.95,1,.25,null);
+  }else if(st==='coast'){
+    // Mediterrane Küste: wenige windgeformte Olivenbäume und einzelne Palmen.
+    const [pl,rg]=split(trees,[.34,.66]);
+    put(palmParts(greens[1]),pl,1.05,.95,1,.25,null);
+    putI(treeGeo(greens[0],'wind'),rg,1.0,.9,1,.3,null,1);
+  }else if(st==='desert'){
+    putI(treeGeo(C(nm==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),trees,.82,.76,1,.25,null,1);
+  }else if(st==='savanna'){
+    putI(treeGeo(C('#8f9a3e'),'acacia'),trees,1.02,.98,1,.3,null,1);
+  }
+}
+/* Büsche, Felsen, Blumen und Gräser eines Biomstils (ohne Bäume). */
+function biomeDeco(st,fc,kd){
+  const C=x=>col(x),P=T;
+  const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
+  const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
+  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,5,'Buschwerk');put([[Ic(1,1).scale(1,.75,1),.6,colr,1.2,1],[Ic(.7,1).translate(.6,0,.2),.5,colr.clone().offsetHSL(0,0,.05),1,1]],list,.7,1,cast?1:0,.5,null)};
+  const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,7,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
+
+  if(st==='volcano'){
+    rocks(3400,HW+16,HW+420,[3,17],C('#2c2725'));rocks(900,HW+40,HW+500,[6,20],C('#4a3a33'));
+    put([[Co(.5,2.4,5),1.2,C('#201b1a'),2.4,1]],scat(1100,HW+30,HW+420,[4,11]),1,.9,1,.3,null);
+  }else if(st==='swamp'){
     const reedParts=[0,1,2,3,4].map(k=>[Co(.045,1.5,4).translate(Math.cos(k*1.3)*.25,0,Math.sin(k*1.3)*.25),.75,C(k%2?'#8a8d4a':'#a09a58'),1.5,0]);reedParts.push([Cy(.06,.06,.32,5).translate(.05,0,.02),1.45,C('#5a3b22'),.3,0]);
     put(reedParts,[...scat(2600,HW+20,HW+280,[7,14]),...(PL.reeds||[])],1,.7,0,.2,null);
     bushes(700,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(400,HW+30,HW+300,[3,9],C('#5b6150'));
   }else if(st==='jungle'){
-    const [b,pl,k]=split(trees,[.5,.3,.2]);
-    putI(treeGeo(greens[0],'tropical'),b,1.03,.96,1,.3,null,1);
-    putI(treeGeo(greens[2],'tropical'),k,1.14,.82,1,.3,null,1);
-    put(palmParts(greens[1]),pl,1.05,.95,1,.25,null);
     put([0,1,2,3,4,5].map(i=>{const g=Co(.13,1.1,4);g.translate(0,.55,0);g.rotateZ(-1.2);g.rotateY(i*1.047);return [g,.25,C('#3fa04a'),1.1,0]}),scat(3600,HW+16,HW+260,[6,13]),.8,1.2,0,.35,null);
     bushes(1800,HW+18,HW+300,[5,11],C('#2f8a3c'),0);
     put([[Ic(.6,0),1.4,C('#ffffff'),1,0]],scat(1500,HW+16,HW+240,[1.4,2.6]),1,1.2,0,.2,['#ff5a3c','#ffd23a','#ff7ab0','#ff8a2a'].map(C));
   }else if(st==='coast'){
-    // Mediterrane Küste: wenige windgeformte Olivenbäume und einzelne Palmen,
-    // dazu silbrig-olivfarbene Macchia statt einer geschlossenen, grellgrünen Buschwand.
-    const [pl,rg]=split(trees,[.34,.66]);
-    put(palmParts(greens[1]),pl,1.05,.95,1,.25,null);
-    putI(treeGeo(greens[0],'wind'),rg,1.0,.9,1,.3,null,1);
     bushes(2600,HW+18,HW+320,[5,12],C('#879078'),0);
     put([0,1,2,3,4].map(i=>{const g=Co(.1,1,4);g.translate(0,.5,0);g.rotateZ(-.5);g.rotateY(i*1.256);return [g,.1,C(i%2?'#a69f78':'#8f9674'),1,0]}),scat(1450,HW+16,HW+260,[5,10]),.9,1.1,0,.3,null);
     rocks(950,HW+20,HW+300,[3,12],C('#d2c5a8'));
@@ -14729,10 +14754,10 @@ function biomeProps(st,fo,fc,kd){
     bushes(320,HW+30,HW+480,[3,7],C(BI.n==='Wüste'?'#a18f58':'#8a8a52'),0);
     rocks(2200,HW+20,HW+520,[4,22],C('#b58a58'));rocks(500,HW+50,HW+560,[10,26],C('#9c7448'));
   }else if(st==='savanna'){
-    putI(treeGeo(C('#8f9a3e'),'acacia'),trees,1.02,.98,1,.3,null,1);
     bushes(2600,HW+18,HW+330,[5,11],C('#9a9a50'),0);rocks(1500,HW+20,HW+400,[3,14],C('#a89870'));
   }
 }
+function biomeProps(st,fo,fc,kd){biomeTrees(st,BI,fo,fc);biomeDeco(st,fc,kd);}
 
 function finish(i){
   const p=pts[i],g=new T.Group(),Mt=m=>new T.MeshLambertMaterial({map:m});
@@ -15656,7 +15681,23 @@ async function build(){
   const rock=new T.DodecahedronGeometry(1,0);rock.translate(0,.3,0);
   fo.push(...scat(2600,HW+36,HW+900,[7,13]).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),...scat(900,HW+36,HW+130,[7,12]));
   addTreeColliders(fo.filter(t=>!inPool(t.x,t.y)),.58,8,18);
-  {let okB=false;if(BIOME3[bst3()]){try{biomeProps(bst3(),fo,fc,kd);okB=true}catch(e){console.warn('Biom-Props',e)}}if(!okB)addProps(fo,fc,kd)}
+  /* Endlos: Jede Zone bekommt ihre eigenen Baumarten. Die Bäume werden dafür
+     nach ihrer Lage gruppiert und je Biom mit der passenden Baumform gebaut,
+     damit z. B. an der Küste Oliven und Palmen stehen und keine Pinien. */
+  {let okB=false;const st3=bst3();
+   if(endlessRun){
+     const groups=new Map();
+     for(const t of fo){
+       const b3=endlessBiomeAt(t.x,t.y),s3=styleOf3(b3),f3=(b3&&b3.fDeco&&b3.fDeco[0])||'',key=s3+'|'+f3+'|'+((b3&&b3.n)||'');
+       let g=groups.get(key);if(!g)groups.set(key,g={b:b3,list:[]});g.list.push(t);
+     }
+     for(const g of groups.values()){
+       const fcol=col((g.b&&g.b.fDeco&&g.b.fDeco[0])||'#2f6e4a'),s3=styleOf3(g.b);
+       try{if(BIOME3[s3])biomeTrees(s3,g.b||BI,g.list,fcol);else stdTrees(g.list,g.b||BI,fcol)}catch(e){console.warn('Biom-Bäume',e)}
+     }
+     try{if(BIOME3[st3])biomeDeco(st3,fc,kd);else stdDeco(fc,kd)}catch(e){console.warn('Biom-Props',e)}
+   }else if(BIOME3[st3]){try{biomeProps(st3,fo,fc,kd);okB=true}catch(e){console.warn('Biom-Props',e)}}
+   if(!endlessRun&&!okB)addProps(fo,fc,kd)}
   setRaceBuildProgress(48,uiT("Streckenrand und Streckendekoration aufbauen …","Building track edges and decoration …"));await nextBuildFrame();
   addFences();try{addBarriers()}catch(e){console.warn('Banden',e)}addRallyCrowds();
   setRaceBuildProgress(59,uiT("Zuschauer und Streckensicherung platzieren …","Placing spectators and barriers …"));await nextBuildFrame();
