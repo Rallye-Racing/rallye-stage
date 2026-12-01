@@ -611,7 +611,14 @@ const initAppGame = () => {
   try{window.__bootStep&&window.__bootStep(.3,'Preparing the world …')}catch(e){}
 const $=id=>document.getElementById(id);
 const cv=$('c'),ctx=cv.getContext('2d'),mmCv=$('mm'),mmCtx=mmCv?mmCv.getContext('2d'):null;
-const HW=68,STEP=12,START_TRACK_INDEX=22;
+const HW_BASE=68,STEP=12,START_TRACK_INDEX=22;
+/* Streckenbreite: eigene Strecken dürfen schmaler oder breiter sein. HW wird beim
+   Streckenaufbau gesetzt; Geometrie, Kollision, Minimap und Deko lesen ihn danach. */
+let HW=HW_BASE,trackWidthMul=1;
+function applyTrackWidth(){
+  const m=(useCustom&&customTrack&&!wmActive&&!resDay)?Math.max(.75,Math.min(1.6,Number(customTrack.w)||1)):1;
+  trackWidthMul=m;HW=HW_BASE*m;
+}
 let trackSlopes=null,useCustom=false,customTrack=null,slopeSm=0;
 let RD=1,VS=.6,qMul=1,frameDt=1/60,simAcc=0;
 let hudScale=1;try{hudScale=Math.max(.8,Math.min(1.3,Number(localStorage.getItem('rallyHudScale'))||1))}catch(e){}
@@ -1324,6 +1331,9 @@ const padInput={steer:0,gas:0,brake:0,handbrake:false,overboost:false};
 let activePadIndex=-1,activePadId='',padWasConnected=false;
 const padPrev={activate:false,rev:false};
 let padCursorX=innerWidth*.5,padCursorY=innerHeight*.5,padCursorReady=false,padCursorHover=null;
+/* padMenuWasOpen haelt fest, ob das aktuelle Menue schon offen war: nur beim
+   Oeffnen wird zentriert, ein Neuaufbau derselben Seite laesst den Zeiger stehen. */
+let padMenuWasOpen=false,padDragTarget=null;
 function padButtonValue(pad,index){
   const b=pad&&pad.buttons&&pad.buttons[index];
   if(!b)return 0;
@@ -1337,7 +1347,16 @@ function focusableGameMenuItems(){
 }
 function padMenuVisible(){
   const ov=$('ov');
-  return !!(ov&& !ov.classList.contains('off') && getComputedStyle(ov).display!=='none');
+  if(ov&&!ov.classList.contains('off')&&getComputedStyle(ov).display!=='none')return true;
+  /* Globus, Streckeneditor und Pause liegen als eigene Ebenen über dem Spiel und
+     waren für den Controller-Zeiger bisher unsichtbar. */
+  for(const id of ['wmGlobe','ted','pauseOv']){
+    const el=document.getElementById(id);
+    if(!el)continue;
+    const cs=getComputedStyle(el);
+    if(cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length)return true;
+  }
+  return false;
 }
 /* Kanten-Scrollen: Steht der Cursor am Bildschirmrand, scrollt der Bereich unter
    ihm automatisch weiter (Maus und virtueller Controller-Zeiger). */
@@ -1367,10 +1386,19 @@ function setPadCursorVisible(visible){
   if(el)el.style.display=visible?'block':'none';
   if(!visible&&padCursorHover){padCursorHover.classList.remove('pad-hover');padCursorHover=null;}
 }
+function padDispatchPointer(el,type,x,y){
+  if(!el||!el.dispatchEvent)return;
+  try{el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,pointerId:999,pointerType:'mouse',buttons:type==='pointerup'?0:1,isPrimary:true}))}catch(e){}
+}
 function movePadCursor(pad,dt){
   const cursor=$('padCursor');
   if(!cursor)return;
-  if(!padMenuVisible()){setPadCursorVisible(false);padCursorReady=false;padPrev.activate=padButtonPressed(pad,0)||padButtonPressed(pad,9);return;}
+  if(!padMenuVisible()){
+    setPadCursorVisible(false);padMenuWasOpen=false;
+    if(padDragTarget){padDispatchPointer(padDragTarget,'pointerup',padCursorX,padCursorY);padDragTarget=null}
+    padPrev.activate=padButtonPressed(pad,0)||padButtonPressed(pad,9);return;
+  }
+  if(!padMenuWasOpen){padMenuWasOpen=true;padCursorReady=false;setPadCursorVisible(true);}
   if(!padCursorReady){
     const first=focusableGameMenuItems().find(el=>el.tagName==='BUTTON')||focusableGameMenuItems()[0];
     if(first){const r=first.getBoundingClientRect();padCursorX=r.left+r.width*.5;padCursorY=r.top+r.height*.5;}
@@ -1412,11 +1440,25 @@ function movePadCursor(pad,dt){
   }
 
   const activate=padButtonPressed(pad,0)||padButtonPressed(pad,9); // A / Cross oder Start = Linksklick
-  if(activate&&!padPrev.activate){
+  /* Ziehen (Streckeneditor): gedrueckt halten zeichnet, loslassen beendet den Strich. */
+  const dragHit=hit&&hit.closest?hit.closest('[data-pad-drag]'):null;
+  if(activate&&dragHit){
+    if(padDragTarget!==dragHit){padDragTarget=dragHit;padDispatchPointer(dragHit,'pointerdown',padCursorX,padCursorY);}
+    else padDispatchPointer(dragHit,'pointermove',padCursorX,padCursorY);
+  }else if(padDragTarget){
+    padDispatchPointer(padDragTarget,'pointerup',padCursorX,padCursorY);padDragTarget=null;
+  }
+  if(activate&&!padPrev.activate&&!padDragTarget){
     const target=hover||hit;
     if(target&&target!==document.body&&target!==document.documentElement){
       const control=target.closest('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role="button"],[onclick]')||target;
-      if(control.tagName==='INPUT'&&control.type==='range'){
+      if(control.tagName==='CANVAS'){
+        /* Canvas-Menues (Globus, Editor) rechnen mit Mauskoordinaten – ein
+           synthetischer Klick bei 0/0 traefe dort die falsche Stelle. */
+        padDispatchPointer(control,'pointerdown',padCursorX,padCursorY);
+        padDispatchPointer(control,'pointerup',padCursorX,padCursorY);
+        padDispatchPointer(control,'click',padCursorX,padCursorY);
+      }else if(control.tagName==='INPUT'&&control.type==='range'){
         const r=control.getBoundingClientRect(),min=Number(control.min||0),max=Number(control.max||100),stepSize=Number(control.step||1);
         const ratio=Math.max(0,Math.min(1,(padCursorX-r.left)/Math.max(1,r.width)));
         let value=min+ratio*(max-min);
@@ -1433,11 +1475,10 @@ function movePadCursor(pad,dt){
   }
   padPrev.activate=activate;
 }
-/* Öffnet sich ein Menü neu, wird der virtuelle Zeiger wieder sichtbar und zentriert. */
-try{
-  const ovEl=$('ov');
-  if(ovEl)new MutationObserver(()=>{if(padMenuVisible()&&padWasConnected){padCursorReady=false;setPadCursorVisible(true);}}).observe(ovEl,{attributes:true,attributeFilter:['class','style']});
-}catch(e){}
+/* Oeffnen/Zentrieren des virtuellen Zeigers steuert movePadCursor selbst: Der
+   fruehere MutationObserver auf #ov setzte den Zeiger nach jedem Neuaufbau eines
+   Menues zurueck auf den ersten Knopf – nach einer Auswahl sprang er dadurch
+   wieder nach oben. */
 function pollGamepad(dt=0){
   let pad=null;
   try{
@@ -1682,6 +1723,7 @@ let BI=BIOMES[0], trackType='normal', trackLenMod='medium', weatherSel=-1, tod=0
    Die Farbwerte werden erst beim Rennstart erzeugt, weil THREE erst später im
    Skript verfügbar ist. */
 let endlessMode=false,endlessRun=false,endlessDist=0,endlessNextChange=0;
+let endlessBestMark=0;
 let endlessTargetBiome=null,endlessTint=null,endlessLineTarget=0;
 let endlessTargetColors=null;
 let endlessZones=[],endlessZoneIx=0,endlessMiniAt=0,endlessMiniDist=0;
@@ -4253,6 +4295,7 @@ function propPatch(ii){
   return vegStep(.33,.63,n);
 }
 function genTrack(){
+  applyTrackWidth();
   const lenObj=TRACK_LENGTHS.find(l=>l.id===trackLenMod)||TRACK_LENGTHS[1];
   /* Endurance-Etappen sind ~38 % länger als eine normale Marathon-Etappe, damit der 100-L-Tank wirklich gebraucht wird. */
   const lenMult=lenObj.mult*(isEnduranceField()?1.38:1);
@@ -4602,7 +4645,7 @@ function genTrack(){
       for(let j=Math.max(0,i-10);j<=Math.min(pts.length-1,i+10);j++)if(pts[j].cv){nearCave=true;break}
       if(nearCave)continue;
       const p=pts[i];
-      roadLamps.push({x:p.x-Math.sin(p.h)*side*(HW+34),y:p.y+Math.cos(p.h)*side*(HW+34),h:p.h,side,big:1});
+      roadLamps.push({x:p.x-Math.sin(p.h)*side*(HW+34),y:p.y+Math.cos(p.h)*side*(HW+34),h:p.h,side,big:1,idx:i});
       side=-side;
     }
   }
@@ -4903,7 +4946,7 @@ function endlessMixCol(out,a,b,t){
   if(t>0)out.lerp(endlessColOf(b),t);
 }
 function endlessBegin(){
-  endlessDist=0;endlessZoneIx=0;endlessMiniDist=0;
+  endlessDist=0;endlessZoneIx=0;endlessMiniDist=0;endlessBestMark=0;
   /* Startwetter muss zum Startbiom passen (kein Gewitter im Schnee). */
   if(endlessWeatherChoices(BI).indexOf(weather)<0)weather=endlessWeatherChoices(BI)[0];
   /* Erste Wetter- und Tageszeitwechsel erst nach ein paar Kilometern. */
@@ -4977,6 +5020,7 @@ function endlessTick(dt){
   }
   if(envMix<1)envMix=Math.min(1,(endlessDist-envMixStart)/ENDLESS_ENV_BLEND);
   if(endlessDist-endlessMiniDist>260){endlessMiniDist=endlessDist;endlessMiniMap()}
+  if(endlessDist-endlessBestMark>400){endlessBestMark=endlessDist;endlessSaveBest()}
   if(!endlessTint)return;
   endlessMixCol(endlessTint.gnd.color,BI.g,ahead.g,ap);
   endlessMixCol(endlessTint.road.color,BI.road,ahead.road,ap);
@@ -6456,6 +6500,7 @@ function clearPauseState(){
   const h=document.getElementById('pauseOv');if(h)h.style.display='none';
 }
 window.menuCard=function(){
+  endlessSaveBest();
   clearPauseState();
   tutorialBackFn=null;
   menuMore=false;
@@ -6487,6 +6532,7 @@ const CT_BRUSH=[
  {s:0,n:'Flach',ic:'➖',c:'#9fb09a',g:'0 %'},
  {s:1,n:'Bergauf',ic:'🔼',c:'#ffb84d',g:'+12 %'},
  {s:2,n:'Steil bergauf',ic:'⏫',c:'#ff5a3d',g:'+25 %'}];
+const CT_WIDTHS=[{w:.85,n:'Schmal'},{w:1,n:'Standard'},{w:1.15,n:'Breit'},{w:1.3,n:'Extra breit'}];
 const ED_R=120,ED_MINLEN=130,ED_PAD=32; /* kein Längenlimit: die Strecke darf so lang werden, wie gezeichnet wird */
 const CT_K=[-3,-1.4,0,1.4,3];function ctK(s){return CT_K[s+2]}
 let CBG=null;
@@ -6524,9 +6570,9 @@ function customStraights(P,N){
   for(const n of N){cut(s,n.s-1);s=n.e+1}
   cut(s,P.length-1);return out;
 }
-function ctSave(){try{localStorage.setItem('rallyCustomTrack',JSON.stringify({b:customTrack.b,p:customTrack.p.map(q=>[Math.round(q.x*10),Math.round(q.y*10),Math.round(q.h*1000)]),s:customTrack.s.map(v=>v+2).join('')}))}catch(e){}}
+function ctSave(){try{localStorage.setItem('rallyCustomTrack',JSON.stringify({b:customTrack.b,w:Math.max(.75,Math.min(1.6,Number(customTrack.w)||1)),p:customTrack.p.map(q=>[Math.round(q.x*10),Math.round(q.y*10),Math.round(q.h*1000)]),s:customTrack.s.map(v=>v+2).join('')}))}catch(e){}}
 function ctLoad(){try{const r=JSON.parse(localStorage.getItem('rallyCustomTrack')||'null');
-  if(r&&r.p&&r.p.length>40&&r.s&&r.s.length===r.p.length)customTrack={b:r.b|0,p:r.p.map(a=>({x:a[0]/10,y:a[1]/10,h:a[2]/1000})),s:r.s.split('').map(v=>Number(v)-2)}}catch(e){}}
+  if(r&&r.p&&r.p.length>40&&r.s&&r.s.length===r.p.length)customTrack={b:r.b|0,w:Math.max(.75,Math.min(1.6,Number(r.w)||1)),p:r.p.map(a=>({x:a[0]/10,y:a[1]/10,h:a[2]/1000})),s:r.s.split('').map(v=>Number(v)-2)}}catch(e){}}
 ctLoad();
 /* v118: Strecken-Code zum Teilen eigener Strecken.
    Aufbau: "RS2-" + base64url. Binär: Kennung, Biom (1 Byte), Punktzahl (uint16),
@@ -6629,14 +6675,23 @@ window.loadTrackCode=function(){
 (function(){
   const st=document.createElement('style');
   st.textContent="#slopeHud{position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:7;display:none;pointer-events:none;padding:5px 12px;border-radius:12px;font:700 13px 'Chakra Petch',sans-serif;background:rgba(10,16,12,.78);border:1px solid rgba(255,255,255,.25);color:#fff}body.play #slopeHud.on{display:block}"+
-  "#ted{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;background:#0b120d;color:#fff;font-family:'Chakra Petch',sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}"+
-  "#ted .tr{display:flex;gap:6px;padding:6px 8px;overflow-x:auto;flex:none;align-items:center}"+
-  "#ted .tb{flex:none;border:1.5px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;border-radius:11px;padding:7px 10px;font:700 12.5px 'Chakra Petch',sans-serif;cursor:pointer;white-space:nowrap}"+
-  "#ted .tb.on{border-color:var(--accent,#ffb82e);background:rgba(255,184,46,.3);box-shadow:0 0 12px rgba(255,184,46,.35)}"+
-  "#ted .br{flex:1 0 auto;min-width:64px;text-align:center;line-height:1.15}#ted .br small{display:block;font-weight:400;opacity:.8;font-size:10.5px}"+
-  "#ted .go{background:linear-gradient(180deg,#ffd05b,#e88d00);color:#131d15;border-color:#fff3}"+
-  "#tedW{flex:1;position:relative;min-height:0}#tedC{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}"+
-  "#tedI{padding:2px 10px;font-size:12px;color:#c9d6c8;flex:none;text-align:center}";
+  "#ted{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;background:radial-gradient(120% 90% at 50% 0%,#152119 0%,#080d09 72%);color:#f4efe1;font-family:'Chakra Petch',sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}"+
+  "#ted .ted-head{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid rgba(255,184,46,.22);background:rgba(10,16,12,.86);flex:none}"+
+  "#ted .ted-tt{font-weight:700;font-size:15px;letter-spacing:.04em;line-height:1.15}"+
+  "#ted .ted-tt small{display:block;font-weight:400;font-size:10.5px;letter-spacing:.02em;color:#95a795;margin-top:2px}"+
+  "#ted .ted-head .tb{margin-left:auto}"+
+  "#ted .ted-sec{display:flex;align-items:center;gap:6px;padding:5px 10px;overflow-x:auto;flex:none;border-bottom:1px solid rgba(255,255,255,.05)}"+
+  "#ted .ted-lab{flex:none;width:58px;font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:#8b9c8d}"+
+  "#ted .tb{flex:none;border:1.5px solid rgba(255,255,255,.18);background:rgba(255,255,255,.055);color:#f4efe1;border-radius:10px;padding:7px 10px;font:700 12.5px 'Chakra Petch',sans-serif;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,box-shadow .15s}"+
+  "#ted .tb:hover{border-color:rgba(255,184,46,.55)}"+
+  "#ted .tb.on{border-color:var(--accent,#ffb82e);background:rgba(255,184,46,.28);box-shadow:0 0 12px rgba(255,184,46,.3)}"+
+  "#ted .br{flex:0 0 auto;min-width:66px;text-align:center;line-height:1.15}#ted .br small{display:block;font-weight:400;opacity:.75;font-size:10.5px}"+
+  "#ted .wd{flex:0 0 auto;min-width:62px;text-align:center;line-height:1.15}#ted .wd small{display:block;font-weight:400;opacity:.72;font-size:10.5px}"+
+  "#ted .go{background:linear-gradient(180deg,#ffd05b,#e88d00);color:#131d15;border-color:rgba(255,255,255,.3)}"+
+  "#ted .ted-foot{display:flex;gap:6px;padding:7px 10px calc(7px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(255,184,46,.22);background:rgba(10,16,12,.9);flex:none;overflow-x:auto}"+
+  "#ted .ted-foot .tb{flex:1 0 auto}"+
+  "#tedW{flex:1;position:relative;min-height:0;margin:6px 8px 0;border:1px solid rgba(255,255,255,.1);border-radius:14px;overflow:hidden;box-shadow:inset 0 0 40px rgba(0,0,0,.45)}#tedC{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}"+
+  "#tedI{padding:5px 12px 4px;font-size:12px;color:#c9d6c8;flex:none;text-align:center;letter-spacing:.02em}";
   document.head.appendChild(st);
   const e=document.createElement('div');e.id='slopeHud';document.body.appendChild(e);
 })();
@@ -6701,9 +6756,9 @@ function edDraw(){
   g.strokeStyle='#ffb82e';g.lineWidth=2;g.stroke();
   g.fillStyle='#c9d6c8';g.font="10px 'Chakra Petch',sans-serif";g.textAlign='left';g.fillText('Höhenprofil',10,12);
   if(ED.msgT>0){g.font="700 14px 'Chakra Petch',sans-serif";g.textAlign='center';g.fillStyle='#ffd28a';g.fillText(ED.msg,w/2,ph+pad*2+22)}
-  if(!ED.over&&P.length<=30&&!ED.drawing){g.font="700 15px 'Chakra Petch',sans-serif";g.textAlign='center';g.fillStyle='#fff';g.fillText('Finger/Maus gedrückt halten – der Stift fährt in Richtung Zeiger',w/2,hh-22);}
+  if(!ED.over&&P.length<=30&&!ED.drawing){g.font="700 15px 'Chakra Petch',sans-serif";g.textAlign='center';g.fillStyle='#fff';g.fillText('Gedrückt halten (Maus/Finger oder A am Controller) – der Stift folgt dem Zeiger',w/2,hh-22);}
   let up=0,dn=0;for(let i=1;i<S.length;i++){{const k=ctK(S[i]);if(k>0)up+=k;else dn-=k}}
-  ED.info.textContent='Länge: '+Math.round(P.length*STEP)+' m · ↗ +'+Math.round(up)+' m · ↘ −'+Math.round(dn)+' m'+(P.length<ED_MINLEN?' · mind. '+Math.round(ED_MINLEN*STEP)+' m':'');
+  ED.info.textContent='Länge: '+Math.round(P.length*STEP)+' m · Breite: '+Math.round(HW*2)+' m · ↗ +'+Math.round(up)+' m · ↘ −'+Math.round(dn)+' m'+(P.length<ED_MINLEN?' · mind. '+Math.round(ED_MINLEN*STEP)+' m':'');
 }
 function edLoop(t){
   if(!ED)return;
@@ -6712,21 +6767,31 @@ function edLoop(t){
   edStep(dt);edDraw();ED.raf=requestAnimationFrame(edLoop);
 }
 function edResize(){if(!ED)return;const r=ED.cv.getBoundingClientRect();ED.dpr=window.devicePixelRatio||1;ED.w=r.width;ED.h=r.height;ED.cv.width=Math.round(r.width*ED.dpr);ED.cv.height=Math.round(r.height*ED.dpr)}
-function edClose(){if(!ED)return;cancelAnimationFrame(ED.raf);window.removeEventListener('resize',edResize);ED.root.remove();ED=null}
+function edClose(){if(!ED)return;cancelAnimationFrame(ED.raf);window.removeEventListener('resize',edResize);ED.root.remove();ED=null;applyTrackWidth()}
 window.openTrackEditor=function(){
   if(ED)return;
   $('ov').classList.add('off');
   const root=document.createElement('div');root.id='ted';
-  root.innerHTML='<div class="tr" id="tedBi"></div><div id="tedW"><canvas id="tedC"></canvas></div><div id="tedI"></div><div class="tr" id="tedBr"></div><div class="tr" id="tedAc"></div>';
+  root.innerHTML='<div class="ted-head"><div class="ted-tt">✏️ Streckeneditor<small>Verlauf zeichnen, Steigung und Breite festlegen</small></div><button class="tb" id="tedX" aria-label="Editor schließen">✕</button></div>'+
+    '<div class="ted-sec" id="tedBi"><span class="ted-lab">Biom</span></div>'+
+    '<div id="tedW"><canvas id="tedC" data-pad-drag="1"></canvas></div><div id="tedI"></div>'+
+    '<div class="ted-sec" id="tedBr"><span class="ted-lab">Steigung</span></div>'+
+    '<div class="ted-sec" id="tedWd"><span class="ted-lab">Breite</span></div>'+
+    '<div class="ted-foot" id="tedAc"></div>';
   document.body.appendChild(root);
-  ED={root,cv:root.querySelector('#tedC'),info:root.querySelector('#tedI'),bi:mapSel>=0?mapSel:0,brush:2,P:[],S:[],drawing:false,over:false,ptr:{x:0,y:0},acc:0,msg:'',msgT:0,t0:performance.now()};
+  ED={root,cv:root.querySelector('#tedC'),info:root.querySelector('#tedI'),bi:mapSel>=0?mapSel:0,brush:2,P:[],S:[],drawing:false,over:false,ptr:{x:0,y:0},acc:0,msg:'',msgT:0,t0:performance.now(),w:Math.max(.75,Math.min(1.6,Number(customTrack&&customTrack.w)||1))};
+  HW=HW_BASE*ED.w;
+  root.querySelector('#tedX').addEventListener('click',()=>{edClose();window.openSingleSetup()});
   ED.g=ED.cv.getContext('2d');
   if(customTrack&&customTrack.p.length>ED_PAD+30){ED.bi=customTrack.b;ED.P=customTrack.p.slice(0,-ED_PAD).map(q=>({...q}));ED.S=customTrack.s.slice(0,-ED_PAD)}else edReset();
-  const bi=root.querySelector('#tedBi'),br=root.querySelector('#tedBr'),ac=root.querySelector('#tedAc');
+  const bi=root.querySelector('#tedBi'),br=root.querySelector('#tedBr'),ac=root.querySelector('#tedAc'),wd=root.querySelector('#tedWd');
   const mk=(par,html,cls,fn)=>{const b=document.createElement('button');b.className=cls;b.innerHTML=html;b.addEventListener('click',fn);par.appendChild(b);return b};
   const biBtns=BIOMES.map((b,i)=>mk(bi,b.ic+' '+b.n,'tb',()=>{ED.bi=i;sync()}));
   const brBtns=CT_BRUSH.map((b,i)=>mk(br,b.ic+' '+b.n+'<small>'+b.g+'</small>','tb br',()=>{ED.brush=i;sync()}));
   brBtns.forEach((b,i)=>b.style.borderBottom='4px solid '+CT_BRUSH[i].c);
+  /* Streckenbreite als Modifier – die Fahrbahn, ihre Kollision und die Deko
+     skalieren gemeinsam, weil alles mit HW arbeitet. */
+  const wBtns=CT_WIDTHS.map((b,i)=>mk(wd,b.n+'<small>'+Math.round(HW_BASE*b.w*2)+' m</small>','tb wd',()=>{ED.w=b.w;HW=HW_BASE*ED.w;sync()}));
   const ovB=mk(ac,'🔍 Übersicht','tb',()=>{ED.over=!ED.over;ED.drawing=false;sync()});
   mk(ac,'↩️ Zurück','tb',()=>{if(ED.P.length>28){ED.P.length=Math.max(26,ED.P.length-24);ED.S.length=ED.P.length}});
   mk(ac,'🗑️ Neu','tb',()=>{if(tapTwice('edreset','Strecke komplett löschen? Nochmal tippen'))edReset()});
@@ -6735,9 +6800,15 @@ window.openTrackEditor=function(){
     if(ED.P.length<ED_MINLEN){ED.msg='Strecke zu kurz – bitte weiter zeichnen';ED.msgT=2;return}
     const P=ED.P.map(q=>({...q})),S=ED.S.slice();
     for(let i=0;i<ED_PAD;i++){const L=P[P.length-1];P.push({x:L.x+Math.cos(L.h)*STEP,y:L.y+Math.sin(L.h)*STEP,h:L.h});S.push(0)}
-    customTrack={b:ED.bi,p:P,s:S};useCustom=true;ctSave();edClose();window.openSingleSetup();
+    customTrack={b:ED.bi,p:P,s:S,w:Math.max(.75,Math.min(1.6,ED.w||1))};useCustom=true;applyTrackWidth();ctSave();edClose();window.openSingleSetup();
   });
-  function sync(){biBtns.forEach((b,i)=>b.classList.toggle('on',i===ED.bi));brBtns.forEach((b,i)=>b.classList.toggle('on',i===ED.brush));ovB.classList.toggle('on',ED.over)}
+  function sync(){
+    biBtns.forEach((b,i)=>b.classList.toggle('on',i===ED.bi));
+    brBtns.forEach((b,i)=>b.classList.toggle('on',i===ED.brush));
+    wBtns.forEach((b,i)=>b.classList.toggle('on',Math.abs(CT_WIDTHS[i].w-(ED.w||1))<.001));
+    ovB.classList.toggle('on',ED.over);
+    HW=HW_BASE*(ED.w||1);
+  }
   sync();
   const rel=e=>{const r=ED.cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
   ED.cv.addEventListener('pointerdown',e=>{e.preventDefault();ED.ptr=rel(e);ED.drawing=true;try{ED.cv.setPointerCapture(e.pointerId)}catch(_){}});
@@ -6755,7 +6826,7 @@ function customHtml(){
   if(has)h+='<button class="chip" onclick="openTrackShare()">🔗 Strecke teilen</button>';
   h+='<button class="chip" onclick="openTrackImport()">📥 Code laden</button>';
   h+='</div>';
-  if(has&&useCustom){const B=BIOMES[customTrack.b]||BIOMES[0];h+='<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+B.ic+' '+B.n+' · '+Math.round(customTrack.p.length*STEP)+' m · Karte, Streckentyp und Länge werden ignoriert</p>'}
+  if(has&&useCustom){const B=BIOMES[customTrack.b]||BIOMES[0];h+='<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+B.ic+' '+B.n+' · '+Math.round(customTrack.p.length*STEP)+' m · Breite '+Math.round(HW_BASE*(Number(customTrack.w)||1)*2)+' m · Karte, Streckentyp und Länge werden ignoriert</p>'}
   return h;
 }
 
@@ -6773,13 +6844,20 @@ window.setTod=function(t){todSel=t;saveGame();window.openSingleSetup()};
 window.setTrackType=function(id){trackType=id;useCustom=false;saveGame();window.openSingleSetup()};
 window.setTrackLen=function(id){trackLenMod=id;useCustom=false;saveGame();window.openSingleSetup()};
 
+/* Beste Endlos-Weite: wird waehrend der Fahrt und beim Verlassen gesichert. */
+function endlessBest(){let v=0;try{v=Number(localStorage.getItem('rallyEndlessBest')||0)}catch(e){}return isFinite(v)&&v>0?v:0}
+function endlessSaveBest(){
+  if(!endlessRun)return;
+  try{if(endlessDist>endlessBest())localStorage.setItem('rallyEndlessBest',String(Math.round(endlessDist)))}catch(e){}
+}
 function endlessHtml(){
   return '<div class="sec-l">'+uiT('Modus','Mode')+'</div><div class="maps">'+
     '<button class="chip'+(endlessMode?'':' on')+'" onclick="setEndless(0)">🏁 '+uiT('Einzelrennen','Single race')+'</button>'+
     '<button class="chip'+(endlessMode?' on':'')+'" onclick="setEndless(1)">♾️ '+uiT('Endlos','Endless')+'</button></div>'+
-    (endlessMode?'<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+uiT('Einbahnstrecke ohne Ziel: Du fährst immer weiter, das Biom wechselt fließend und bringt sein eigenes Höhenprofil mit. Die Reihenfolge bleibt klimatisch passend, Wetter und Tageszeit ändern sich mit. Länge, Biomfolge und Wetter ergeben sich hier automatisch.','A one-way road without a finish: you keep driving, the biome blends seamlessly and keeps its own elevation profile. The sequence stays climate-appropriate, and weather and time of day change along the way. Length, biome sequence and weather are set automatically here.')+'</p>':'');
+    (endlessMode?(function(){const eb=endlessBest();return (eb?'<p style="font-size:12px;color:var(--accent);font-weight:700;margin:2px 0">🏆 '+uiT('Bestweite: ','Best distance: ')+(eb/1000).toFixed(1)+' km</p>':'')})()+'<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+uiT('Einbahnstrecke ohne Ziel: Du fährst immer weiter, das Biom wechselt fließend und bringt sein eigenes Höhenprofil mit. Die Reihenfolge bleibt klimatisch passend, Wetter und Tageszeit ändern sich mit. Länge, Biomfolge und Wetter ergeben sich hier automatisch.','A one-way road without a finish: you keep driving, the biome blends seamlessly and keeps its own elevation profile. The sequence stays climate-appropriate, and weather and time of day change along the way. Length, biome sequence and weather are set automatically here.')+'</p>':'');
 }
 window.setEndless=function(on){
+  if(!Number(on))endlessSaveBest();
   endlessMode=!!Number(on);
   /* Im Endlos-Modus werden Wetter und Biomfolge unterwegs bestimmt, nicht im Menü. */
   if(endlessMode){useCustom=false;weatherSel=-1;todSel=-1;}
@@ -7575,6 +7653,9 @@ function startWeekendTour(){
   if(wmIsFreeWeekend||altEventActive)return;
   if(document.getElementById('wmGlobe'))return;
   if(!document.getElementById('card'))return;
+  /* Nur auf der Wochenend-Seite: von anderen Seiten aus (Hauptmenue, Kalender)
+     hatte die Tour keine Ziele und legte sich ueber den falschen Bildschirm. */
+  if(!document.querySelector('[data-guide-target="weekend-schedule"]'))return;
   startGuidedTour('weekend',['🏁 Erstes Rallye-Wochenende','First rally weekend'],[
       {target:'[data-guide-target="weekend-schedule"]',title:['Der Wochenend-Ablauf','Weekend structure'],body:['Freitag und Samstag sind Testläufe zum Kennenlernen und Abstimmen. Am Sonntag folgt das Hauptrennen – nur dort gibt es Meisterschaftspunkte, Preisgeld und Trophäen.','Friday and Saturday are shakedown and setup runs. Sunday is the main event – only that race awards championship points, prize money and trophies.']},
       {target:'[data-guide-target="weekend-forecast"]',title:['Wetter & Reifenplan','Weather & tyre plan'],body:['Die Prognose zeigt das Wetter für alle drei Tage und empfiehlt passende Reifen. Mit „Reifen für heute montieren“ rüstest du die Empfehlung für den aktuellen Tag aus.','The forecast shows conditions for all three days and recommends suitable tyres. Use “Fit tyres for today” to equip the recommendation for the current day.']},
@@ -8769,9 +8850,11 @@ function sfx(sp,slip,gas,ex){
   au.res1.gain.setTargetAtTime(3+3.5*load-topR*2.0,r,.08);
   au.res2.gain.setTargetAtTime(1.5+4*load,r,.08);
   au.res3.gain.setTargetAtTime((.5+3.2*load)*(.45+.55*rn)*(1-.45*topR),r,.08);
-  /* Ab Top-Speed blendet eine saubere hohe Lage ein, die kratzigen Anteile werden leiser. */
-  au.thF.frequency.setTargetAtTime(f0*8.2,r,.12);
-  au.thG.gain.setTargetAtTime((live?topR*topR*(.004+.010*load):0)*motorVolume,r,.12);
+  /* Ab Top-Speed blendet eine saubere hohe Lage ein, die kratzigen Anteile werden leiser.
+     Sie liegt jetzt deutlich tiefer und leiser: das Pfeifen am Begrenzer war auf Dauer
+     unangenehm, ohne dass der Motor oben dünn klingt. */
+  au.thF.frequency.setTargetAtTime(f0*6.1,r,.18);
+  au.thG.gain.setTargetAtTime((live?topR*topR*(.0012+.0036*load):0)*motorVolume,r,.18);
   au.g4.gain.setTargetAtTime(.3*(1-.35*topR),r,.1);
   au.amD.gain.setTargetAtTime((.06+.1*(1-rn))*(1-.55*topR),r,.12);
   au.lopeAmp.gain.setTargetAtTime(.028*(1-Math.min(1,rpm/3200)),r,.25);
@@ -9954,7 +10037,12 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   const c=Math.cos(car.a),s=Math.sin(car.a);
   let vf=car.vx*c+car.vy*s,vr=-car.vx*s+car.vy*c;
 
-  if(raceStats&&hb&&car.hbSlip<0.05)raceStats.hb=(raceStats.hb||0)+1;
+  if(raceStats){
+    /* Eine Handbremsung zaehlt genau einmal: steigende Flanke der Taste statt
+       jedes Frames mit noch niedrigem Schlupf (das zaehlte ein Antippen doppelt). */
+    if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
+    raceStats.hbDown=!!hb;
+  }
   if(hb && !airborne){car.hbSlip=Math.min(1,car.hbSlip+dt*1.8)}else{car.hbSlip=Math.max(0,car.hbSlip-dt*2.2)}
   const sFactor=car.hbSlip*car.hbSlip*(3-2*car.hbSlip); /* sanfter Anstieg: kurzes Antippen wirkt schwach, langes Halten voll */
 
@@ -13454,7 +13542,9 @@ activeGfxAntialias=gfxAntialias===null?!lowPowerDevice:gfxAntialias;
 try { R=new T.WebGLRenderer({canvas:c3,antialias:activeGfxAntialias,alpha:false,powerPreference:'high-performance'}); }
 catch(err) { console.warn('WebGL nicht verfügbar – Rallye Stage bleibt im 2D-Modus.',err); c3.remove(); return; }
 R.toneMapping=T.NoToneMapping;R.toneMappingExposure=1;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;/* v116: Schattenmap wird nur noch gedrosselt neu gerendert */R.shadowMap.autoUpdate=false;
-const S=new T.Scene(),cam3=new T.PerspectiveCamera(40,1,2,7000),idealCam3=new T.Vector3(),lightMixColor=new T.Color(),cameraWallRay=new T.Raycaster(),cameraFocus3=new T.Vector3(),cameraDir3=new T.Vector3();S.background=new T.Color('#a9685b');
+const S=new T.Scene(),cam3=new T.PerspectiveCamera(40,1,2,7000),idealCam3=new T.Vector3(),lightMixColor=new T.Color(),cameraWallRay=new T.Raycaster(),cameraFocus3=new T.Vector3(),cameraDir3=new T.Vector3();
+/* Geglaetteter Wandabstand der Kamera (Tunnelschutz). */
+let camWallSmooth=Infinity;S.background=new T.Color('#a9685b');
 const hemi=new T.HemisphereLight(0xffffff,0x556655,1.1);S.add(hemi);const caveLight=new T.PointLight('#ffd9a0',0,440,1);S.add(caveLight);
 // Zusätzliche, schattenfreie Bounce-/Rim-Lichter simulieren dezentes indirektes Licht.
 const bounceLight=new T.DirectionalLight(0xc7d9ef,0);bounceLight.castShadow=false;S.add(bounceLight,bounceLight.target);
@@ -14258,17 +14348,37 @@ const gHf=(a,b,k)=>{const s=Math.sin(a*127.1+b*311.7+k*74.7)*43758.5453;return s
 /* Grasfarbe aus dem Biom an der Zelle selbst: Zellen entstehen außerhalb des
    Sichtbereichs, dadurch wächst das nächste Biom schon vor der Grenze heran. */
 const GRASS_BC=new Map();
-function endlessGrassBaseAt(x,z){
-  const b=endlessBiomeAt(x,z);if(!b)return null;
-  const key=b.n||'';
+function grassColOfBiome(b){
+  const key=(b&&b.n)||'';
   let c=GRASS_BC.get(key);
   if(!c){
     if(key==='Wüste')c=col('#b99e6b').offsetHSL(0,-.08,.01);
     else if(key==='Küste')c=col('#a19d7c').offsetHSL(0,-.20,-.015);
-    else c=col(b.g,'#5a7').offsetHSL(0,.1,.06);
+    else c=col((b&&b.g)||'#5a7','#5a7').offsetHSL(0,.1,.06);
     GRASS_BC.set(key,c);
   }
   return c;
+}
+function endlessGrassBaseAt(x,z){
+  const zi=endlessZoneIndexAt(x,z),zn=endlessZones[zi];
+  const b=zn?zn.biome:endlessBiomeAt(x,z);
+  if(!b)return null;
+  const base=grassColOfBiome(b);
+  /* Sanfter Farbverlauf zwischen den Biomen: rund 210 Einheiten vor und nach der
+     Grenze mischt sich das Gras beider Zonen, statt an der Kante umzuspringen. */
+  const W=210;
+  if(zn){
+    const prev=endlessZones[zi-1],next=endlessZones[zi+1];
+    if(prev){
+      const p=pts[zn.s];
+      if(p){const d=Math.hypot(x-p.x,z-p.y);if(d<W)return base.clone().lerp(grassColOfBiome(prev.biome),1-vegStep(0,1,(d+W)/(2*W)));}
+    }
+    if(next){
+      const q=pts[Math.max(0,zn.e-1)];
+      if(q){const d=Math.hypot(x-q.x,z-q.y);if(d<W)return base.clone().lerp(grassColOfBiome(next.biome),1-vegStep(0,1,(d+W)/(2*W)));}
+    }
+  }
+  return base;
 }
 function grassChunkData(cgx,cgz){
   const slots=grassSlots(),chance=grassChance(),m=[],c=[],gcl=new T.Color();
@@ -14368,9 +14478,13 @@ function putI(geo,list,fy,fs,cast,v,pal,sm){
   list.forEach((t,i)=>m.setColorAt(i,pal?pal[Math.random()*pal.length|0]:new T.Color().setScalar(1-v/2+Math.random()*v)));
   m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;world.add(m);
 }
+let scatSpan=null,scatScale=1;
 function scat(n,a,b,mm){
-  n=Math.round(n*gfxPropDensity);const out=[];
-  for(let k=0;k<n*5&&out.length<n;k++){const ii=(Math.random()*(pts.length-6)|0)+3,p=pts[ii],s=Math.random()<.5?-1:1,off=a+Math.pow(Math.random(),1.5)*(b-a);if(cvk[ii]>.02&&off<HW+140)continue;
+  n=Math.round(n*gfxPropDensity*(scatScale||1));const out=[];
+  /* Im Endlos-Modus wird die Deko pro Biomzone gestreut: scatSpan begrenzt die
+     Streuung auf die Punktindizes dieser Zone, scatScale passt die Menge an. */
+  const lo=scatSpan?Math.max(3,scatSpan[0]):3,hi=scatSpan?Math.max(lo+6,Math.min(pts.length-6,scatSpan[1])):pts.length-6;
+  for(let k=0;k<n*5&&out.length<n;k++){const ii=(Math.random()*(hi-lo)|0)+lo,p=pts[ii],s=Math.random()<.5?-1:1,off=a+Math.pow(Math.random(),1.5)*(b-a);if(cvk[ii]>.02&&off<HW+140)continue;
     if(Math.random()>propPatch(ii)*(.45+.55*vegStep(HW+30,HW+150,off)))continue;
     const x=p.x-Math.sin(p.h)*off*s+(Math.random()-.5)*20,y=p.y+Math.cos(p.h)*off*s+(Math.random()-.5)*20;
     if(!M1.has(mk(x,y))&&!(seaG&&seaAt(x,y)>.08)&&!inRallyClearZone(x,y,8)&&!inRiver(x,y,6))out.push({x,y,r:mm[0]+Math.random()*(mm[1]-mm[0])})}
@@ -14396,7 +14510,8 @@ function stdDeco(fc,kd){
   putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
   if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(6000,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
   if(kd!=='snow'&&kd!=='ice')putI(mgeo([[new T.CylinderGeometry(1,1,1.7,8).rotateZ(Math.PI/2),.95,C('#f2c75c'),1.9,1]]),scat(180,HW+24,HW+170,[5,8]),1,1,1,.3);
-  const po=[];for(let i=4;i<pts.length-4;i+=5){const p=pts[i],s=(i/5|0)%2?1:-1;if(cvk[i]>.02)continue;po.push({x:p.x-Math.sin(p.h)*(HW+20)*s,y:p.y+Math.cos(p.h)*(HW+20)*s,r:1})}
+  const po=[];const plo=scatSpan?Math.max(4,scatSpan[0]):4,phi=scatSpan?Math.min(pts.length-4,scatSpan[1]):pts.length-4;
+  for(let i=plo;i<phi;i+=5){const p=pts[i],s=(i/5|0)%2?1:-1;if(cvk[i]>.02)continue;po.push({x:p.x-Math.sin(p.h)*(HW+20)*s,y:p.y+Math.cos(p.h)*(HW+20)*s,r:1})}
   putI(mgeo([[new T.BoxGeometry(1.6,10,1.6),5,C('#f4f4f0'),10,0],[new T.BoxGeometry(1.7,2.4,1.7),8.6,C('#d83a2a'),2.4,0]]),po,1,1,0,.1);
 }
 function addProps(fo,fc,kd){stdTrees(fo,BI,fc);stdDeco(fc,kd);}
@@ -15359,12 +15474,32 @@ function updFloods(){
     else l.intensity=0;
   }
 }
+/* Abstand einer Position zur naechsten anderen Stelle der Strecke. Der eigene
+   Streckenabschnitt (rund um ownIdx) wird ignoriert, damit nur echte Nachbar-
+   abschnitte zaehlen (Kehren, Serpentinen, parallele Passagen). */
+function roadClearance(x,z,ownIdx){
+  let best=Infinity;
+  const gx=Math.floor(x/CS),gz=Math.floor(z/CS);
+  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
+    const arr=GR.get((gx+a+500)*1000+(gz+b+500));
+    if(!arr)continue;
+    for(const i of arr){
+      if(Number.isFinite(ownIdx)&&Math.abs(i-ownIdx)<=40)continue;
+      const dx=pts[i].x-x,dz=pts[i].y-z,d=dx*dx+dz*dz;
+      if(d<best)best=d;
+    }
+  }
+  return Math.sqrt(best);
+}
 function addRoadLamps(){
   // Nachttappen bleiben bewusst frei von seitlichen Straßenlaternen-Masten;
   // Fahrbahnmarkierungen sowie Fahrzeug-/Tunnelbeleuchtung bleiben erhalten.
   if(tod===2)return;
   const list=(typeof roadLamps!=='undefined'?roadLamps:[]).filter(L=>{
-    const g=tH(L.x,L.y);return Number.isFinite(g)&&!inRallyClearZone(L.x,L.y,30)&&!inPool(L.x,L.y)&&seaAt(L.x,L.y)<.3});
+    const g=tH(L.x,L.y);
+    /* Kehren und Serpentinen: eine Laterne am Rand des einen Abschnitts kann
+       mitten auf dem naechsten stehen – solche Masten werden ausgelassen. */
+    return Number.isFinite(g)&&!inRallyClearZone(L.x,L.y,30)&&!inPool(L.x,L.y)&&seaAt(L.x,L.y)<.3&&roadClearance(L.x,L.y,L.idx)>HW+10});
   if(!list.length)return;
   const N=list.length,mk=(geo,mat)=>{const m=new T.InstancedMesh(geo,mat,N);m.frustumCulled=false;m.castShadow=false;m.receiveShadow=false;return m};
   const pole=mk(new T.CylinderGeometry(1.2,1.8,44,7),new T.MeshStandardMaterial({color:'#4d5351',roughness:.7,metalness:.3}));
@@ -15794,7 +15929,19 @@ async function build(){
        const fcol=col((g.b&&g.b.fDeco&&g.b.fDeco[0])||'#2f6e4a'),s3=styleOf3(g.b);
        try{if(BIOME3[s3])biomeTrees(s3,g.b||BI,g.list,fcol);else stdTrees(g.list,g.b||BI,fcol)}catch(e){console.warn('Biom-Bäume',e)}
      }
-     try{if(BIOME3[st3])biomeDeco(st3,fc,kd);else stdDeco(fc,kd)}catch(e){console.warn('Biom-Props',e)}
+     try{
+       /* Jede Zone bekommt ihre eigene Bodenvegetation. Vorher lief stdDeco einmal
+          mit dem Startbiom ueber die ganze Strecke – dadurch standen die Buesche
+          des Waldbioms in jedem Biom. */
+       const ztot=Math.max(1,pts.length-6);
+       for(const z of endlessZones){
+         const b3=z.biome||BI,span=[Math.max(3,z.s),Math.min(pts.length-6,z.e)];
+         if(span[1]<=span[0])continue;
+         scatSpan=span;scatScale=Math.max(.06,Math.min(1,(span[1]-span[0])/ztot));
+         const fcol=col((b3.fDeco&&b3.fDeco[0])||'#2f6e4a'),s3=styleOf3(b3);
+         if(BIOME3[s3])biomeDeco(s3,fcol,kd);else stdDeco(fcol,kd);
+       }
+     }catch(e){console.warn('Biom-Props',e)}finally{scatSpan=null;scatScale=1}
    }else if(BIOME3[st3]){try{biomeProps(st3,fo,fc,kd);okB=true}catch(e){console.warn('Biom-Props',e)}}
    if(!endlessRun&&!okB)addProps(fo,fc,kd)}
   setRaceBuildProgress(48,uiT("Streckenrand und Streckendekoration aufbauen …","Building track edges and decoration …"));await nextBuildFrame();
@@ -16737,15 +16884,28 @@ function updateGhosts(){
   const info=ghostStageInfo(),cd=info.cd,elapsed=Math.max(0,Number(t)||0);
   for(const g of ghostRacers){
     const f=ghostPaceFrac(elapsed,g.time,g.accel);
+    /* Neustart: die Uhr laeuft zurueck, ein eingefrorener Geist muss wieder losfahren. */
+    if(g.seenT!==undefined&&elapsed<g.seenT-.001){g.final=null;g.done=false}
+    g.seenT=elapsed;
+    /* Im Ziel bleibt der Geist an seiner letzten Pose stehen. Erneutes Abtasten
+       von Hoehe und Kurvennormale liess ihn dort sichtbar springen. */
+    if(g.done&&g.final){
+      g.group.visible=true;
+      g.group.position.set(g.final.x,g.final.y,g.final.z);
+      g.group.rotation.y=g.final.rot;
+      continue;
+    }
     // Startaufstellung: die Geister stehen leicht versetzt voraus, damit sie
     // weder sich noch das eigene Auto ueberdecken.
     const gap=Math.min(g.startGap||0,info.len*.5);
     const p=ghostPosAt(info.d0+gap+(info.len-gap)*f,cd);
     const nx=-Math.sin(p.h),ny=Math.cos(p.h);
+    const gx=p.x+nx*g.lane,gy=carYAt(p.x,p.y)+.4,gz=p.y+ny*g.lane;
     g.group.visible=true;
-    g.group.position.set(p.x+nx*g.lane,carYAt(p.x,p.y)+.4,p.y+ny*g.lane);
+    g.group.position.set(gx,gy,gz);
     g.group.rotation.y=-p.h;
     g.done=f>=1;
+    if(g.done)g.final={x:gx,y:gy,z:gz,rot:-p.h};
   }
 }
 S.add(car3);
@@ -18229,26 +18389,34 @@ function render3d(){
   // Zwischenposition weich nachzuziehen (das erzeugte den sichtbaren Flug).
   const justExitedIntro=wasIntroForCamera&&!introCameraActive;
   wasIntroForCamera=introCameraActive;
-  if(!cameraReady||justExitedIntro){cam3.position.copy(idealCam3);cameraReady=true;startCamHandoff=null;}
+  if(!cameraReady||justExitedIntro){camWallSmooth=Infinity;cam3.position.copy(idealCam3);cameraReady=true;startCamHandoff=null;}
   else cam3.position.lerp(idealCam3,1-Math.exp(-frameDt*(4.8+5*cb)));
   if(trackSlopes&&CBG){const gy=tH(cam3.position.x,cam3.position.z)+30;if(cam3.position.y<gy)cam3.position.y=gy}
   // Kamera-Kollisionsschutz: Tunnelwände separat prüfen, damit die Kamera
   // auch bei schnellen Kurven und engem Tunnel nicht durch den Fels schneidet.
+  // Der Wandabstand wird geglättet: vorher setzte ihn der Lerp jeden Frame wieder
+  // zurück und der Strahl zog die Kamera erneut heran – das ruckelte an der Wand.
   if(cameraBlockers.length){
     cameraFocus3.set(car.x+cx*(90-30*cb),y+3+Math.tan(pc)*42,car.y+cz*(90-30*cb));
-    cameraDir3.subVectors(cam3.position,cameraFocus3);
+    cameraDir3.subVectors(idealCam3,cameraFocus3);
     const cameraRayLength=cameraDir3.length();
+    let wantWall=Infinity;
     if(cameraRayLength>1){
       cameraDir3.multiplyScalar(1/cameraRayLength);
       cameraWallRay.set(cameraFocus3,cameraDir3);
       cameraWallRay.near=2;cameraWallRay.far=cameraRayLength;
       const wallHits=cameraWallRay.intersectObjects(cameraBlockers,false);
-      if(wallHits.length){
-        const safeDistance=Math.max(12,wallHits[0].distance-14);
-        cam3.position.copy(cameraFocus3).addScaledVector(cameraDir3,safeDistance);
-      }
+      if(wallHits.length)wantWall=Math.max(12,wallHits[0].distance-14);
     }
-  }
+    if(!isFinite(wantWall)){
+      if(isFinite(camWallSmooth))camWallSmooth+=(Math.max(camWallSmooth,cameraRayLength)-camWallSmooth)*Math.min(1,frameDt*2.2);
+    }else if(!isFinite(camWallSmooth)||wantWall<camWallSmooth)camWallSmooth=wantWall;
+    else camWallSmooth+=(wantWall-camWallSmooth)*Math.min(1,frameDt*3.5);
+    if(isFinite(camWallSmooth)){
+      if(cameraRayLength>camWallSmooth)idealCam3.copy(cameraFocus3).addScaledVector(cameraDir3,camWallSmooth);
+      if(cam3.position.distanceTo(cameraFocus3)>camWallSmooth+.02)cam3.position.copy(cameraFocus3).addScaledVector(cameraDir3,camWallSmooth);
+    }
+  }else camWallSmooth=Infinity;
   if(state==='intro'){
     // Drei harte Einstellungen. Die finale Chase-Einstellung ist auf den Countdown "1" gelegt,
     // damit die Kamera vor dem Start bereits in ihrer normalen Rennposition ankommt.
