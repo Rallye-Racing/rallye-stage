@@ -1678,6 +1678,12 @@ const TIMES=[
  {id:2,n:'Nacht',ic:'🌙',desc:'Keine Straßenbeleuchtung/Scheinwerfer'}
 ];
 let BI=BIOMES[0], trackType='normal', trackLenMod='medium', weatherSel=-1, tod=0, todSel=-1;
+/* Endlos-Modus (Einzelrennen): geschlossener Rundkurs mit fließendem Biomwechsel.
+   Die Farbwerte werden erst beim Rennstart erzeugt, weil THREE erst später im
+   Skript verfügbar ist. */
+let endlessMode=false,endlessRun=false,endlessLap=0,endlessDist=0,endlessNextChange=0,endlessPrevIdx=0,endlessFloraFrame=0;
+let endlessTargetBiome=null,endlessTint=null,endlessFlora=[],endlessFoliageTarget=1,endlessLineTarget=0;
+let endlessTargetColors=null,endlessFolTarget=null,endlessFolCur=null;
 
 /* Power-Scaling: Upgrade-Stufen wirken schwächer, Grundtempo ist niedriger */
 const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=220, SPD_K=.80, REV_MAX=70;
@@ -4847,6 +4853,167 @@ function genTrack(){
   }
 }
 
+/* ===== Endlos-Modus: Rundkurs & fließender Biomwechsel =====
+   Der Kurs ist eine geschlossene, gleichmäßig abgetastete Schleife. Dadurch
+   gibt es keine Ziellinie, an der die Fahrt endet, und der Übergang zurück zum
+   Startpunkt ist geometrisch nahtlos. Das Biom wird während der Fahrt nicht neu
+   geladen, sondern Gelände-, Straßen- und Vegetationsfarben sowie Himmel, Licht
+   und Nebel gleiten weich ineinander. */
+function endlessFoliageOpacity(b){
+  if(!b)return 1;
+  if(b.noTrees)return .16;
+  return Math.max(.3,Math.min(1,(Number(b.dens)||.2)/.26));
+}
+function endlessApplyFlora(){
+  if(!endlessFlora.length||!endlessFolCur)return;
+  const rr=endlessFolCur.r,gg=endlessFolCur.g,bb=endlessFolCur.b;
+  for(const e of endlessFlora){
+    const arr=e.mesh.instanceColor.array,base=e.base;
+    for(let i=0;i<arr.length;i+=3){arr[i]=base[i]*rr;arr[i+1]=base[i+1]*gg;arr[i+2]=base[i+2]*bb}
+    e.mesh.instanceColor.needsUpdate=true;
+  }
+}
+function endlessBegin(){
+  endlessLap=0;endlessDist=0;endlessPrevIdx=0;endlessFloraFrame=0;
+  endlessNextChange=380+Math.random()*260;
+  endlessTargetBiome=BI;
+  if(!endlessTargetColors)endlessTargetColors={g:new THREE.Color('#ffffff'),road:new THREE.Color('#ffffff'),edge:new THREE.Color('#ffffff')};
+  if(!endlessFolTarget){endlessFolTarget=new THREE.Color(1,1,1);endlessFolCur=new THREE.Color(1,1,1)}
+  endlessFolTarget.setRGB(1,1,1);endlessFolCur.setRGB(1,1,1);
+  endlessLineTarget=BI.asphalt?1:0;
+  endlessFoliageTarget=endlessFoliageOpacity(BI);
+  if(endlessTint){
+    endlessTargetColors.g.set(BI.g);endlessTargetColors.road.set(BI.road);endlessTargetColors.edge.set(BI.edge||BI.road);
+    endlessTint.gnd.color.set(BI.g);endlessTint.road.color.set(BI.road);endlessTint.edge.color.set(BI.edge||BI.road);
+    for(const m of endlessTint.lines)m.opacity=BI.asphalt?1:0;
+    if(endlessTint.folMats)for(const m of endlessTint.folMats)m.opacity=endlessFoliageTarget;
+  }
+  endlessApplyFlora();
+}
+function endlessSetTarget(biome){
+  if(!biome)return;
+  endlessTargetBiome=biome;
+  if(endlessTargetColors){
+    endlessTargetColors.g.set(biome.g);
+    endlessTargetColors.road.set(biome.road);
+    endlessTargetColors.edge.set(biome.edge||biome.road);
+  }
+  endlessLineTarget=biome.asphalt?1:0;
+  endlessFoliageTarget=endlessFoliageOpacity(biome);
+  const fb=endlessTint&&endlessTint.folBase;
+  if(fb&&(fb.r+fb.g+fb.b)>.001&&endlessFolTarget){
+    const fc=new THREE.Color((biome.fDeco&&biome.fDeco[0])||biome.g),cl=v=>Math.max(.35,Math.min(1.9,v));
+    endlessFolTarget.setRGB(cl(fc.r/fb.r),cl(fc.g/fb.g),cl(fc.b/fb.b));
+  }
+}
+function endlessTick(dt){
+  if(!endlessRun||state!=='play')return;
+  const sp=Math.hypot(car.vx,car.vy);
+  endlessDist+=sp*dt;
+  if(endlessDist>=endlessNextChange){
+    let nb=BIOMES[Math.floor(Math.random()*BIOMES.length)];
+    if(nb===BI||nb===endlessTargetBiome){
+      const at=Math.max(0,BIOMES.indexOf(BI));
+      nb=BIOMES[(at+1+Math.floor(Math.random()*(BIOMES.length-1)))%BIOMES.length];
+    }
+    BI=nb; /* Himmel, Licht, Nebel und Fahrbahngeräusche gleiten weich nach */
+    endlessSetTarget(nb);
+    try{makeGrass()}catch(e){}
+    endlessNextChange=endlessDist+520+Math.random()*260;
+    noteKey.i=-1; /* HUD sofort auf das neue Biom umstellen */
+    toast('♾️ '+uiT('Biomwechsel: ','Biome change: ')+nb.ic+' '+nb.n);
+    try{say(nb.n)}catch(e){}
+  }
+  if(!endlessTint||!endlessTargetColors)return;
+  const k=1-Math.exp(-dt*.32),kf=1-Math.exp(-dt*.5);
+  endlessTint.gnd.color.lerp(endlessTargetColors.g,k);
+  endlessTint.road.color.lerp(endlessTargetColors.road,k);
+  endlessTint.edge.color.lerp(endlessTargetColors.edge,k);
+  for(const m of endlessTint.lines)m.opacity+=(endlessLineTarget-m.opacity)*kf;
+  if(endlessTint.folMats)for(const m of endlessTint.folMats)m.opacity+=(endlessFoliageTarget-m.opacity)*kf;
+  endlessFolCur.lerp(endlessFolTarget,k);
+  if((++endlessFloraFrame%3)===0)endlessApplyFlora();
+}
+function genEndlessTrack(){
+  // Geschlossene Catmull-Rom-Schleife, gleichmäßig im Abstand STEP abgetastet.
+  const K=9,base=880+Math.random()*170,ph=Math.random()*Math.PI*2,ctrl=[];
+  for(let k=0;k<K;k++){const a=ph+k*Math.PI*2/K,r=base*(.84+Math.random()*.28);ctrl.push({x:Math.cos(a)*r,y:Math.sin(a)*r})}
+  const dense=[],SEG=64;
+  const cr=(a,b,c,d,t)=>{const t2=t*t,t3=t2*t;return{x:.5*(2*b.x+(-a.x+c.x)*t+(2*a.x-5*b.x+4*c.x-d.x)*t2+(-a.x+3*b.x-3*c.x+d.x)*t3),y:.5*(2*b.y+(-a.y+c.y)*t+(2*a.y-5*b.y+4*c.y-d.y)*t2+(-a.y+3*b.y-3*c.y+d.y)*t3)}};
+  for(let k=0;k<K;k++){const p0=ctrl[(k-1+K)%K],p1=ctrl[k],p2=ctrl[(k+1)%K],p3=ctrl[(k+2)%K];for(let s=0;s<SEG;s++)dense.push(cr(p0,p1,p2,p3,s/SEG))}
+  const cd=[0];
+  for(let i=1;i<=dense.length;i++){const a=dense[i-1],b=dense[i%dense.length];cd.push(cd[i-1]+Math.hypot(b.x-a.x,b.y-a.y))}
+  const total=cd[dense.length],n=Math.max(320,Math.round(total/STEP));
+  const out=[];let di=0;
+  for(let i=0;i<n;i++){
+    const target=i*total/n;
+    while(di<dense.length-1&&cd[di+1]<target)di++;
+    const seg=Math.max(1e-6,cd[di+1]-cd[di]),u=(target-cd[di])/seg,a=dense[di],b=dense[(di+1)%dense.length];
+    out.push({x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,h:0});
+  }
+  for(let i=0;i<n;i++){const a=out[(i-1+n)%n],b=out[(i+1)%n];out[i].h=Math.atan2(b.y-a.y,b.x-a.x)}
+  // Startpunkt auf den geradesten Abschnitt legen, damit der Countdown nicht in einer Kurve beginnt.
+  const wrapAng=v=>Math.atan2(Math.sin(v),Math.cos(v));
+  let best=0,bestTurn=1e9;
+  for(let i=0;i<n;i++){
+    const a=out[(i-16+n)%n],b=out[(i+16)%n],turn=Math.abs(wrapAng(b.h-a.h));
+    if(turn<bestTurn){bestTurn=turn;best=i}
+  }
+  pts=out.slice(best).concat(out.slice(0,best));
+  /* Startpunkt als Doppelpunkt am Ende: Dadurch wird auch das letzte
+     Straßensegment (Nahtstelle) gebaut und vom Gelände flachgehalten. */
+  pts.push({x:pts[0].x,y:pts[0].y,h:pts[0].h});
+  trackSlopes=null;slopeSm=0;
+  notes=customNotes(pts);straights=customStraights(pts,notes);
+  ramps=[];caves=[];caveRocks=[];caveLamps=[];decor=[];
+  rallyCrowdSpots=[];rallyBannerSpots=[];rallySponsorFlags=[];rallyArchGates=[];rallyClearZones=[];
+  lavaFields=[];waterPools=[];riverSegs=[];riverGrid.clear();rivers=[];
+  fenceColliders=[];fenceGrid.clear();caveSightCache=null;activeCaveCache=null;
+  landP=null;coastP=null;forestP=null;iceLakeP=null;iceCrackP=null;iceFractureP=null;iceFish=[];
+  seaSd=Math.random()<.5?1:-1;
+  trackLen=pts.length*STEP;
+  // Bäume abseits der Fahrbahn; Dichte und Größe folgen dem Startbiom.
+  trees=[];
+  if(!BI.noTrees){
+    const dens=Math.max(.08,BI.dens||.2),rm=BI.rm||1;
+    for(let i=0;i<pts.length;i+=2){
+      const p=pts[i];
+      for(const sd of[-1,1])for(let c=0;c<3;c++){
+        if(Math.random()>dens*1.7)continue;
+        const off=HW+100+c*105+Math.random()*60,along=(Math.random()-.5)*80;
+        trees.push({x:p.x-Math.sin(p.h)*sd*off+Math.cos(p.h)*along,y:p.y+Math.cos(p.h)*sd*off+Math.sin(p.h)*along,r:(15+Math.random()*13)*rm,f:Math.random()<.4?1:0});
+      }
+    }
+  }
+  trees=trees.slice(0,4200);
+  resetSolidColliders();addTreeColliders(trees,.72,8);buildSolidGrid();
+  // Zwei Sprungrampen auf möglichst geraden Abschnitten.
+  for(let tries=0;tries<2;tries++){
+    let rIdx=-1,bestStraight=1e9;
+    for(let i=40;i<pts.length-70;i+=6){
+      if(ramps.some(r=>Math.abs(r.idx-i)<120))continue;
+      const turn=Math.abs(wrapAng(pts[Math.min(pts.length-2,i+10)].h-pts[Math.max(1,i-10)].h));
+      if(turn<bestStraight){bestStraight=turn;rIdx=i}
+    }
+    const room=rIdx>0?Math.min((pts.length-2-rIdx)*STEP-90,900):0;
+    if(rIdx>0&&bestStraight<.13&&room>=300){
+      ramps.push({idx:rIdx,x:pts[rIdx].x,y:pts[rIdx].y,h:pts[rIdx].h,used:false,room});
+      notes.push({dir:0,sv:6,s:Math.max(4,rIdx-4),e:Math.min(pts.length-5,rIdx+6),len:80,said:false,isTight:false,isJump:true});
+    }
+  }
+  notes.sort((a,b)=>a.s-b.s);
+  road=new Path2D();pts.forEach((p,i)=>i?road.lineTo(p.x,p.y):road.moveTo(p.x,p.y));
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+  for(const p of pts){if(p.x<x0)x0=p.x;if(p.x>x1)x1=p.x;if(p.y<z0)z0=p.y;if(p.y>z1)z1=p.y}
+  mmB={x:x0,y:z0,s:Math.min(110/(x1-x0||1),110/(z1-z0||1))};
+  if(!mmBg){mmBg=document.createElement('canvas');mmBg.width=mmBg.height=130}
+  const mc=mmBg.getContext('2d'),B=mmB;mc.clearRect(0,0,130,130);mc.save();mc.translate(10,10);
+  mc.strokeStyle='#e8d5b0';mc.lineWidth=3;mc.lineJoin='round';mc.lineCap='round';mc.beginPath();
+  pts.forEach((p,i)=>{const X=(p.x-B.x)*B.s,Y=(p.y-B.y)*B.s;i?mc.lineTo(X,Y):mc.moveTo(X,Y)});mc.closePath();mc.stroke();
+  const fp=pts[0];if(fp){mc.fillStyle='#ff3b30';mc.beginPath();mc.arc((fp.x-B.x)*B.s,(fp.y-B.y)*B.s,5,0,7);mc.fill();mc.strokeStyle='#fff';mc.lineWidth=1.5;mc.stroke()}
+  mc.restore();
+}
+
 const pat=document.createElement('canvas');pat.width=pat.height=256;
 const rPat=document.createElement('canvas');rPat.width=rPat.height=256;
 let grass=null,roadTex=null;
@@ -6389,7 +6556,7 @@ window.openSingleSetup=function(){
   inGarage=false;inWM=false;wmActive=false;
   showCard('<h1>🏁 '+uiT('Einzelrennen · Schnellstart','Single race · Quick start')+'</h1>'+
     '<p>'+uiT('Einfach fahren: Strecke wählen und los. Kein Setup, keine Forschung, kein Tank-Management – nur du und die Strecke.','Just drive: pick a stage and go. No car setup, no research, no fuel management – only you and the road.')+'</p>'+
-    mapsHtml()+weatherHtml()+todHtml()+trackTypeHtml()+trackLenHtml()+customHtml()+
+    endlessHtml()+mapsHtml()+weatherHtml()+todHtml()+trackTypeHtml()+trackLenHtml()+customHtml()+
     '<button class="btn" onclick="requestStart()">🏁 '+uiT('Rennen starten','Start race')+'</button>'+
     '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>');
 };
@@ -6399,6 +6566,17 @@ window.setTod=function(t){todSel=t;saveGame();window.openSingleSetup()};
 window.setTrackType=function(id){trackType=id;useCustom=false;saveGame();window.openSingleSetup()};
 window.setTrackLen=function(id){trackLenMod=id;useCustom=false;saveGame();window.openSingleSetup()};
 
+function endlessHtml(){
+  return '<div class="sec-l">'+uiT('Modus','Mode')+'</div><div class="maps">'+
+    '<button class="chip'+(endlessMode?'':' on')+'" onclick="setEndless(0)">🏁 '+uiT('Einzelrennen','Single race')+'</button>'+
+    '<button class="chip'+(endlessMode?' on':'')+'" onclick="setEndless(1)">♾️ '+uiT('Endlos','Endless')+'</button></div>'+
+    (endlessMode?'<p style="font-size:12px;color:#a9b8a8;margin:2px 0">'+uiT('Geschlossener Rundkurs ohne Ziel: Das Biom wechselt während der Fahrt fließend. Karte, Wetter und Tageszeit gelten für den Start.','A closed circuit without a finish: the biome blends seamlessly as you drive. Map, weather and time of day apply at the start.')+'</p>':'');
+}
+window.setEndless=function(on){
+  endlessMode=!!Number(on);
+  if(endlessMode)useCustom=false;
+  saveGame();window.openSingleSetup();
+};
 function mapsHtml(){return '<div class="sec-l">Karte</div><div class="maps"><button class="chip'+(mapSel===-1?' on':'')+'" onclick="setMap(-1)">🎲 Karte</button>'+BIOMES.map((b,i)=>'<button class="chip'+(i===mapSel?' on':'')+'" onclick="setMap('+i+')">'+b.ic+' '+b.n+'</button>').join('')+'</div>'}
 function weatherHtml(){return '<div class="sec-l">Wetter</div><div class="maps"><button class="chip'+(weatherSel===-1?' on':'')+'" onclick="setWeather(-1)">🎲 Wetter</button>'+WEATHERS.map((w,i)=>'<button class="chip'+(i===weatherSel?' on':'')+'" onclick="setWeather('+i+')">'+w.ic+' '+w.n+'</button>').join('')+'</div>'}
 function todHtml(){return '<div class="sec-l">Tageszeit</div><div class="maps"><button class="chip'+(todSel===-1?' on':'')+'" onclick="setTod(-1)">🎲 Tageszeit</button>'+TIMES.map((w,i)=>'<button class="chip'+(i===todSel?' on':'')+'" onclick="setTod('+i+')">'+w.ic+' '+w.n+'</button>').join('')+'</div>'}
@@ -8432,20 +8610,30 @@ window.start=async function(){
   if(raceStartBusy)return;raceStartBusy=true;
   try{
   clearPauseState();
+  endlessRun=!!endlessMode&&!wmActive&&!resDay&&!schoolActive;
   activeQuest=questOffers.find(q=>q.id===selectedQuestId)||null;
   questOffers=[];selectedQuestId=null;
   saveGame();
-  audio();inGarage=false;nextSplit=1;
+  audio();inGarage=false;nextSplit=endlessRun?99:1;
   state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,uiT("Streckenlayout wird vorbereitet …","Preparing track layout …"));await window.nextRaceBuildFrame();
   if(resDay){
     resSetupEnv();
   }else if(!wmActive){
     wmTrackStage=-1;
-    BI=(useCustom&&customTrack)?(BIOMES[customTrack.b]||BIOMES[0]):(mapSel<0?BIOMES[Math.floor(Math.random()*BIOMES.length)]:BIOMES[mapSel]);
-    weather=weatherSel<0?rollWeather(BI):weatherSel;
-    tod=todSel<0?Math.floor(Math.random()*TIMES.length):todSel;
-    makeGrass();
-    genTrack();
+    if(endlessRun){
+      /* Endlos: geschlossener Rundkurs, Startbiom aus der Kartenauswahl. */
+      BI=(mapSel<0?BIOMES[Math.floor(Math.random()*BIOMES.length)]:BIOMES[mapSel]);
+      weather=weatherSel<0?rollWeather(BI):weatherSel;
+      tod=todSel<0?Math.floor(Math.random()*TIMES.length):todSel;
+      makeGrass();
+      genEndlessTrack();
+    }else{
+      BI=(useCustom&&customTrack)?(BIOMES[customTrack.b]||BIOMES[0]):(mapSel<0?BIOMES[Math.floor(Math.random()*BIOMES.length)]:BIOMES[mapSel]);
+      weather=weatherSel<0?rollWeather(BI):weatherSel;
+      tod=todSel<0?Math.floor(Math.random()*TIMES.length):todSel;
+      makeGrass();
+      genTrack();
+    }
   }else if(wmActive && !wmIsFreeWeekend){
     const st=wmData[wmStage];
     BI=st.biome;trackType=st.tType;trackLenMod=st.tLen||'medium';
@@ -8475,7 +8663,8 @@ window.start=async function(){
   const lObj=TRACK_LENGTHS.find(x=>x.id===trackLenMod)||TRACK_LENGTHS[1];
   const dayPrefix=wmActive?(WM_DAYS[wmDay].day+' · '):'';
   toast(dayPrefix+BI.ic+' '+BI.n+' · '+lObj.name+' · '+wObj.ic+' '+wObj.n);
-  const p=pts[START_TRACK_INDEX];
+  const startIdx=endlessRun?0:START_TRACK_INDEX;
+  const p=pts[startIdx];
   Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,
   hp:100,wheels:[1,1,1,1],fuel:(arcadeRun()?getTankCapacity():fuelLoad),lowFuelWarn:false,limpWarn:false});
   cam.x=p.x;cam.y=p.y;setReverseGear(false);driveReset();
@@ -8485,13 +8674,14 @@ window.start=async function(){
   if(!assistHintEl){assistHintEl=document.createElement('div');assistHintEl.id='assistHint';
     assistHintEl.style.cssText='position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:94;display:none;padding:8px 18px;border-radius:8px;background:rgba(150,32,24,.82);border:1px solid rgba(255,180,160,.7);color:#fff2ec;font:600 16px "Chakra Petch",sans-serif;letter-spacing:.12em;text-transform:uppercase;pointer-events:none';
     document.body.appendChild(assistHintEl);}
-  idx=START_TRACK_INDEX;t=0;pen=0;cutCd=0;cutTime=0;cutWarned=false;marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
+  idx=startIdx;t=0;pen=0;cutCd=0;cutTime=0;cutWarned=false;marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
   wxP=[];
   for(let i=0;i<58;i++) wxP.push({x:Math.random()*2000,y:Math.random()*2000,s:0.6+Math.random()*0.8});
   if(window.speechSynthesis)speechSynthesis.cancel();
   try{if(window.rallyCockpitWarmup)window.rallyCockpitWarmup()}catch(e){}
   window.setRaceBuildProgress(12,uiT("3D-Strecke und Umgebung aufbauen …","Building 3D stage and surroundings …"));
   await window.ensureTrackWorldBuilt(true);
+  if(endlessRun)endlessBegin();
   window.hideRaceBuildLoader();
   beginStartCinematic();
   renderQuestHUD();
@@ -8558,7 +8748,7 @@ function triggerDNF(reason){
   if(!wmActive){
     const retired=reason==='Rennen aufgegeben';
     let h=(retired?'<h1>🏳️ Testfahrt beendet</h1><div class="big" style="color:#ffb21f">ABGEBROCHEN</div>':'<h1>💥 Testfahrt · Ausfall!</h1><div class="big" style="color:#ff4d3d">TOTALSCHADEN</div>')+
-          '<p>Ursache: <b>'+reason+'</b><br><small>Im Einzelrennen-Testmodus gibt es keine Gegner oder Abzüge.</small></p>'+
+          '<p>Ursache: <b>'+reason+'</b><br><small>Im Einzelrennen-Testmodus gibt es keine Gegner oder Abzüge.'+(endlessRun?'<br>♾️ '+uiT('Endlos','Endless')+': '+endlessLap+' '+uiT('Runden','laps')+' · '+(endlessDist/1000).toFixed(1)+' km':'')+'</small></p>'+
           '<button class="btn" onclick="requestStart()">🔄 Sofort neu starten</button>'+
           '<div class="btngrid">'+
             '<button class="btn sec" onclick="openSingleSetup()">⚙️ Strecken-Setup</button>'+
@@ -8781,6 +8971,7 @@ window.startNextAltStage=async function(){
 };
 
 function finish(){
+  if(endlessRun)return; /* Im Endlos-Modus gibt es keine Ziellinie. */
   window.__tutFin=true; // Tutorial: Etappe regulär beendet
   if(!resDay)sndEvent('finish');
   if(resDay){resDayEnd(true);return;}
@@ -9468,7 +9659,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(state==='menu'||state==='end')return;
 
   let bd=1e18,bi=idx;
-  for(let i=Math.max(0,idx-15);i<Math.min(pts.length,idx+65);i++){
+  if(endlessRun){
+    /* Rundkurs: die Suche läuft über die Nahtstelle hinweg weiter. */
+    const nP=pts.length;
+    for(let o=-15;o<65;o++){
+      const i=((idx+o)%nP+nP)%nP,dx=pts[i].x-car.x,dy=pts[i].y-car.y,d=dx*dx+dy*dy;
+      if(d<bd){bd=d;bi=i}
+    }
+  }else for(let i=Math.max(0,idx-15);i<Math.min(pts.length,idx+65);i++){
     const dx=pts[i].x-car.x,dy=pts[i].y-car.y,d=dx*dx+dy*dy;if(d<bd){bd=d;bi=i}
   }
   if(bd > 180*180){
@@ -9477,6 +9675,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     }
   }
   idx=bi;dist=Math.sqrt(bd);
+  if(endlessRun){
+    if(endlessPrevIdx>pts.length*.7&&idx<pts.length*.3){
+      endlessLap++;
+      toast('♾️ '+uiT('Runde ','Lap ')+endlessLap+' · '+(endlessDist/1000).toFixed(1)+' km');
+    }
+    endlessPrevIdx=idx;
+    endlessTick(dt);
+  }
   resTick(dt);
   document.body.classList.toggle('hasOver',!!resV('works_engine'));
   if(resDay)resGateCheck();
@@ -9993,7 +10199,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   const fp = pts[finIdx];
   const fProj = (car.x - fp.x)*Math.cos(fp.h) + (car.y - fp.y)*Math.sin(fp.h);
   const fLat = Math.abs(-(car.x - fp.x)*Math.sin(fp.h) + (car.y - fp.y)*Math.cos(fp.h));
-  if(idx >= finIdx || (idx >= finIdx - 30 && fProj >= 0 && fLat < HW * 3.5)) finish();
+  if(!endlessRun && (idx >= finIdx || (idx >= finIdx - 30 && fProj >= 0 && fLat < HW * 3.5))) finish();
 }
 
 const COL=['','#ff4d3d','#ff6a3a','#ffa21f','#ffd23f','#8fdc5a','#5fd68a'];
@@ -10025,6 +10231,10 @@ function updateNotes(){
     const isInterStage = !!(wmActive && wmIsFreeWeekend && altEventActive && altStageIdx < altEventActive.stages.length - 1);
     if(isInterStage){
       h='<div class="n main" style="--c:#4fd8ff"><div class="a">⛽ Tankstopp</div><div class="d">'+(rem>0?rem+' m':'In die Box!')+'</div><div class="t">Etappe '+(altStageIdx+1)+'</div></div>';
+    }else if(endlessRun){
+      const remNext=Math.max(0,Math.round((endlessNextChange-endlessDist)/10)*10);
+      const nb=endlessTargetBiome||BI;
+      h='<div class="n main" style="--c:#ffd23f"><div class="a">♾️ '+uiT('Endlos','Endless')+' · '+nb.ic+' '+nb.n+'</div><div class="d">'+(remNext>0?remNext+' m':'…')+'</div><div class="t">'+uiT('Biomwechsel','Biome change')+'</div></div>';
     }else{
       h='<div class="n main" style="--c:#5fd68a"><div class="a">🏁 Ziel</div><div class="d">'+(rem>0?rem+' m':'Vollgas!')+'</div></div>';
     }
@@ -13374,7 +13584,15 @@ function lfStyleFor(n){
 }
 let LF_BI=null,LF_STY=LF_STYLES.forest,LF_CELLS=new Map(),tLf=0,tLfSlope=0;
 const lfHash=(a,b,k)=>{const s=Math.sin(a*127.1+b*311.7+k*74.7+7.13)*43758.5453;return s-Math.floor(s)};
-function lfCheck(){if(LF_BI!==BI){LF_BI=BI;LF_STY=LF_STYLES[lfStyleFor(BI&&BI.n||'Wald')]||LF_STYLES.forest;LF_CELLS.clear()}}
+function lfCheck(){
+  /* Im Endlos-Modus bleibt die Grundform der Landschaft bestehen; nur Farben,
+     Licht und Bewuchs wechseln. Sonst würden Felsformationen mitten in der
+     Fahrt ihre Form verlieren. */
+  if(LF_BI!==BI){
+    if(endlessRun&&LF_BI)return;
+    LF_BI=BI;LF_STY=LF_STYLES[lfStyleFor(BI&&BI.n||'Wald')]||LF_STYLES.forest;LF_CELLS.clear()
+  }
+}
 function lfCell(gx,gz){
   const key=(gx+4096)*8192+(gz+4096),hit=LF_CELLS.get(key);
   if(hit!==undefined)return hit;
@@ -13770,7 +13988,7 @@ function treeGeo(fc,style='pine'){
   }else{
     trunk();for(let j=0;j<5;j++){const a=j*2.399;crown(Math.cos(a)*.6,3.2,Math.sin(a)*.6,.65,.7,.65,fc,1)}
   }
-  return mgeo(parts);
+  const g=mgeo(parts);g.userData.isFoliage=1;return g;
 }
 function grassTex(){
   const Z=128,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d');
@@ -14389,7 +14607,7 @@ function finish(i){
   const ct=new T.CanvasTexture(c);ct.colorSpace=T.SRGBColorSpace;ct.magFilter=T.NearestFilter;
   const sg=new T.PlaneGeometry(17,2*HW);sg.rotateX(-Math.PI/2);const st=new T.Mesh(sg,Mt(ct));st.position.y=.45;st.receiveShadow=true;g.add(st);
   const bc=document.createElement('canvas');bc.width=1024;bc.height=72;{const b=bc.getContext('2d');for(let a=0;a<57;a++)for(let k=0;k<4;k++){b.fillStyle=(a+k)%2?'#111':'#fff';b.fillRect(a*18,k*18,18,18)}
-    b.fillStyle='#d4231c';b.fillRect(392,6,240,60);b.fillStyle='#fff';b.font='bold 46px sans-serif';b.textAlign='center';b.textBaseline='middle';b.fillText('ZIEL',512,38)}
+    b.fillStyle='#d4231c';b.fillRect(392,6,240,60);b.fillStyle='#fff';b.font='bold 46px sans-serif';b.textAlign='center';b.textBaseline='middle';b.fillText(endlessRun?'START':'ZIEL',512,38)}
   const bt=new T.CanvasTexture(bc);bt.colorSpace=T.SRGBColorSpace;
   const beam=new T.Mesh(new T.BoxGeometry(3,12,2*HW+28),Mt(bt));beam.position.y=64;g.add(beam);
   for(const s of[-1,1]){const po=new T.Mesh(new T.BoxGeometry(5,64,5),new T.MeshLambertMaterial({color:'#2a2a2a'}));po.position.set(0,32,s*(HW+14));g.add(po)}
@@ -14411,12 +14629,14 @@ function rampLift(){
 }
 function carY(){
   if(rh.length<6)return 0;
-  const i=Math.max(0,Math.min(rh.length-4,idx|0)),p=pts[i],q=pts[i+1];
+  const N=rh.length;
+  const i=endlessRun?((idx|0)%N):Math.max(0,Math.min(N-4,idx|0)),j=(i+1)%N,k3=(i+3)%N;
+  const p=pts[i],q=pts[j];
   const t=Math.max(0,Math.min(1,((car.x-p.x)*(q.x-p.x)+(car.y-p.y)*(q.y-p.y))/(STEP*STEP)));
-  pc+=(Math.atan2(rh[i+3]-rh[i],3*STEP)-pc)*Math.min(1,frameDt*8);
+  pc+=(Math.atan2(rh[k3]-rh[i],3*STEP)-pc)*Math.min(1,frameDt*8);
   // Die Straße bleibt auf ihrer eigenen Oberfläche; neben der Strecke folgt das Auto
   // dagegen dem lokalen Höhenfeld, statt seitlich in Böschungen und Hügel einzutauchen.
-  const roadY=rh[i]+(rh[i+1]-rh[i])*t;
+  const roadY=rh[i]+(rh[j]-rh[i])*t;
   const lateral=Number.isFinite(dist)?dist:0;
   const ground=(typeof tH==='function')?tH(car.x,car.y):NaN;
   if(!Number.isFinite(ground))return roadY;
@@ -15245,6 +15465,7 @@ window.updateResearchGateModelStatus=function(g,ok){
 async function build(){
   // Shaderprogramme werden pro Biom einmal vorgewärmt und danach vom Renderer wiederverwendet.
   shadersWarm=shadersWarmBiomes.has((BI&&BI.n?BI.n:'default')+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open'));
+  endlessTint=null;endlessFlora=[];
   researchGateVisualGroup=null;
   cameraBlockers=[];
   if(world){
@@ -15257,26 +15478,34 @@ async function build(){
   addSolidList(caveRocks,.82,8,'Fels');
   world=new T.Group();FLOOD_SPOTS.length=0;for(const l of FLOOD_POOL)S.remove(l);FLOOD_POOL.length=0;CHK=[];
   {CPH=Math.random()*6.28;FI=Math.max(4,pts.length-12);const p1=Math.random()*6.28,p2=Math.random()*6.28;tgSetup();rh=pts.map((p,i)=>(TGA[0]*Math.sin(i*TGA[2]+p1)+TGA[1]*Math.sin(i*TGA[2]*2.9+p2))*sm(0,25,i)+TGX*(p.x-TGO.x)+TGZ*(p.y-TGO.y));
+   /* Endlos-Rundkurs: den Höhenunterschied an der Nahtstelle gleichmäßig über
+      die ganze Runde verteilen, damit am Start/Ziel keine Stufe entsteht. */
+   if(endlessRun&&rh.length>8){const dEnd=rh[rh.length-1]-rh[0],nEnd=rh.length-1;for(let ri=0;ri<=nEnd;ri++)rh[ri]-=dEnd*ri/nEnd;}
    if(trackSlopes&&trackSlopes.length===pts.length)rh=customHeights();else CBG=null;
    cvk=new Float32Array(pts.length);for(const c of (typeof caves!=='undefined'?caves:[]))for(let i=Math.max(0,c.s-14);i<=Math.min(pts.length-1,c.e+14);i++)cvk[i]=Math.max(cvk[i],sm(c.s-12,c.s+2,i)*(1-sm(c.e-2,c.e+12,i)));
-   GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}}
+   GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}
+   if(endlessRun)FI=0;}
   setRaceBuildProgress(24,uiT("Fahrbahn und Streckenhöhe aufbauen …","Building road surface and elevation …"));await nextBuildFrame();
   const desert=BI.n==='Wüste'||BI.n==='Küste'; // Wüste und Küste verwenden dieselbe Sand-Boden- und Fahrbahntextur.
    const kd=BI.ice?'ice':BI.n==='Schnee'?'snow':(['Küste','Wüste','Vulkan','Savanne','Roter Canyon'].includes(BI.n)?'sand':'grass');
-  gnd.material.map=tex(BI.ice?'#dcecf2':BI.n==='Schnee'?'#eef3f6':(desert?'#d4bd94':BI.g),kd);gnd.material.map.repeat.set(4000/TL,4000/TL);gnd.material.color.set('#fff');gnd.material.needsUpdate=true;
+  gnd.material.map=tex(endlessRun?'#f5f2ea':(BI.ice?'#dcecf2':BI.n==='Schnee'?'#eef3f6':(desert?'#d4bd94':BI.g)),kd);gnd.material.map.repeat.set(4000/TL,4000/TL);gnd.material.color.set(endlessRun?BI.g:'#fff');gnd.material.needsUpdate=true;
   const rk=BI.asphalt?'asphalt':BI.ice?'ice':desert?'sand':'dirt',rm=col(BI.road,'#444');
   const eg=BI.asphalt?col(BI.edge||BI.road,'#333'):BI.ice?col('#f4fbff'):rm.clone().lerp(col(BI.g,'#5a7'),.55);
-  world.add(ribbon(HW+10,.05,eg));
-   const roadBase=desert?'#c9a574':(BI.ice?'#bcd9e6':BI.road);
-  const roadMat=new T.MeshPhongMaterial({map:tex(roadBase,rk),color:'#fffaf0',specular:desert?'#241b12':'#171b20',shininess:desert?3:8,side:T.DoubleSide});
+  const edgeRibbonMat=new T.MeshLambertMaterial({color:eg,side:T.DoubleSide});
+  world.add(ribbon(HW+10,.05,edgeRibbonMat));
+   const roadBase=endlessRun?'#f2ede2':(desert?'#c9a574':(BI.ice?'#bcd9e6':BI.road));
+  const roadMat=new T.MeshPhongMaterial({map:tex(roadBase,rk),color:endlessRun?BI.road:'#fffaf0',specular:desert?'#241b12':'#171b20',shininess:desert?3:8,side:T.DoubleSide});
    if(desert){roadMat.emissive=new T.Color('#3e2810');roadMat.emissiveIntensity=.045;}
   world.add(ribbon(HW,.15,roadMat));
-  if(BI.asphalt){
-    const lineMat=new T.MeshLambertMaterial({color:BI.n==='Vulkan'?'#d5a18a':'#e9e7d8'});
+  const endlessLineMats=[];
+  const lineTint=c=>{const lm=new T.MeshLambertMaterial({color:c,transparent:!!endlessRun,opacity:(endlessRun&&!BI.asphalt)?0:1});if(endlessRun)endlessLineMats.push(lm);return lm};
+  if(BI.asphalt||endlessRun){
+    const lineMat=lineTint(BI.n==='Vulkan'?'#d5a18a':'#e9e7d8');
     world.add(sideRibbon(HW-3.2,2.0,.28,lineMat));
     world.add(sideRibbon(-(HW-3.2),2.0,.28,lineMat));
-    world.add(ribbon(2.2,.31,col('#e8e8d0'),[6,3]));
+    world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3]));
   }
+  if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats,folBase:new T.Color((BI.fDeco&&BI.fDeco[0])||'#5a8a4a')};
   (typeof ramps!=='undefined'?ramps:[]).forEach(r=>world.add(ramp(r)));
   world.add(finish(FI));
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
@@ -15308,6 +15537,19 @@ async function build(){
   // aufgebaut, und die Gates wurden bereits in resSetupEnv() auf den neuen Track gelegt.
   try{if(resDay&&resDay.gates&&resDay.gates.length)addResearchGateModels3D()}catch(e){console.warn('R&D-Mess-Tore',e)}
   try{await chunkInstances(world)}catch(e){console.warn('Chunking',e);CHK=[]}
+  /* Endlos: die Baum-Instanzen für den weichen Farbwechsel einsammeln. Das muss
+     hier im 3D-Modul passieren, weil `world` nur hier sichtbar ist. */
+  if(endlessRun){
+    endlessFlora=[];
+    const folMats=new Set();
+    world.traverse(o=>{
+      if(!o.isInstancedMesh||!o.instanceColor||!o.geometry||!o.geometry.userData||!o.geometry.userData.isFoliage)return;
+      endlessFlora.push({mesh:o,base:Float32Array.from(o.instanceColor.array)});
+      if(o.material)folMats.add(o.material);
+    });
+    for(const fm of folMats){fm.transparent=true;fm.opacity=1;fm.needsUpdate=true}
+    if(endlessTint)endlessTint.folMats=[...folMats];
+  }
   S.add(world);
   /* Die Welt ist statisch: Matrizen einmal berechnen, danach nicht mehr jeden Frame durch tausende Objekte laufen */
   try{world.updateMatrixWorld(true);world.matrixWorldAutoUpdate=false}catch(e){}
@@ -17500,7 +17742,7 @@ function lighting(ic,wx,y){
   if(BI.n==='Küste')L={...L,c:tod===2?'#91b8c8':tod===1?'#ffc08f':'#ffe0b5',hs:tod===2?'#829ca2':tod===1?'#dfb99b':'#d7dfd0',hg:tod===2?'#48575a':tod===1?'#88735f':'#897d65',s:L.s*1.04};
   if(FXC.cool&&tod!==2)L={...L,hs:tod===1?'#a58fcf':BI.n==='Herbstwald'?'#c4b4aa':BI.n==='Küste'?'#b9c9bd':'#a9bfd8'};
   if(FXC.sun)L={...L,d:fxSunDrift(L.d)};
-  const dt=Math.min(.05,Math.max(0,frameDt||1/60)),smooth=lightingReady?1-Math.exp(-dt*(gfxAdvancedLighting?1.85:5.5)):1;
+  const dt=Math.min(.05,Math.max(0,frameDt||1/60)),smooth=lightingReady?1-Math.exp(-dt*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5))):1;
   const targetDir=_lD.copy(L.d).normalize();if(!lightingReady)_smSunDir.copy(targetDir);else _smSunDir.lerp(targetDir,smooth).normalize();
   skyU.sd.value.copy(_smSunDir);skyU.sc.value.lerp(cc(L.c),smooth);
   const egoD=1-.8*egoDark;
@@ -17742,7 +17984,7 @@ function render3d(){
   if(BI.n==='Herbstwald'&&tod!==2)pal=tod===1?['#7a6094','#ffc48e']:['#8fc5c8','#f7dca6'];
   if(BI.n==='Küste')pal=tod===2?['#0d2136','#33566e']:tod===1?['#7b6c96','#ffcba4']:['#63b8cf','#f5e5c5'];
   if(['Alpenpässe','Hochgebirge','Berge','Eissee'].includes(BI.n))pal=tod===2?['#0b1730','#38517b']:tod===1?['#6f6390','#ffc9a3']:['#7fb6cf','#ebf3f5'];
-  if(tod===0&&(BI.n==='Savanne'||BI.n==='Toskana'||BI.n==='Wüste'||BI.n==='Roter Canyon'))pal=['#86c2c9','#f8e2b2'];const sky=pal[1],skyBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))* (gfxAdvancedLighting?1.85:5.5));
+  if(tod===0&&(BI.n==='Savanne'||BI.n==='Toskana'||BI.n==='Wüste'||BI.n==='Roter Canyon'))pal=['#86c2c9','#f8e2b2'];const sky=pal[1],skyBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5)));
   // Nachts im Cockpit auch Himmel und Nebel deutlich mitabdunkeln.
   const skyEgo=1-.62*egoDark;
   skyU.top.value.lerp(_targetSkyTop.set(pal[0]).multiplyScalar(skyEgo),skyBlend);skyU.hor.value.lerp(_targetSkyHor.set(pal[1]).multiplyScalar(skyEgo),skyBlend);
@@ -17751,7 +17993,7 @@ function render3d(){
   _targetBg.set(sky).multiplyScalar(skyEgo).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=tod===2&&weather===0&&ic<.9;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):S.background,skyBlend);
   let outdoorFogFar=(weather===2)?980:(weather===4||weather===5?1450:wx?1750:2450);if(BI.n==='Küste')outdoorFogFar=Math.min(outdoorFogFar,weather===0?1850:1320);if(BI.n==='Herbstwald')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2050:1450);if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2250:1500);
   if(FXC.sun&&weather===0)outdoorFogFar*=fxHaze(y);outdoorFogFar*=gfxViewDist;
-  const fogNearTarget=300-235*ic,fogFarTarget=outdoorFogFar+(760-outdoorFogFar)*ic,fogBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(gfxAdvancedLighting?1.85:5.5));
+  const fogNearTarget=300-235*ic,fogFarTarget=outdoorFogFar+(760-outdoorFogFar)*ic,fogBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5)));
   S.fog.near+=(fogNearTarget-S.fog.near)*fogBlend;S.fog.far+=(fogFarTarget-S.fog.far)*fogBlend;
   lighting(ic,wx,y);updateExitGlow();updateGlare();updateWorldFx(y,ic);
   streamGrass(cam3.position.x,cam3.position.z);cullChunks();cullGrass();updFloods();
