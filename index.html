@@ -1564,7 +1564,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)for(const i
 
 /* Rückwärtsgang: eigener Gang, damit die Bremse nur bis zum Stillstand
    verzögert und nicht mehr automatisch rückwärts beschleunigt. */
-let reverseGear=false,hudGearTopRef=460;
+let reverseGear=false,brakeRev=false,hudGearTopRef=460;
 /* Automatik-Getriebe: dieselbe Übersetzung wie der Motorsound (6 Gänge), nur zur Anzeige. */
 function autoGearText(){
   const sp=Math.hypot(car.vx,car.vy),fwd=car.vx*Math.cos(car.a)+car.vy*Math.sin(car.a);
@@ -7601,8 +7601,7 @@ window.skipFreeWeekend=function(){
   wmStage++;
   wmDay=0;
   wmShowTrackInfo=false;
-  saveGame();
-  window.loadWMStage();
+  window.goToWeekendGlobe();
 };
 
 window.loadAltStage=function(){
@@ -7690,19 +7689,20 @@ window.finishFreeWeekend=function(){
   window.loadWMStage();
 };
 
-/* Nach einem Endurance-Rennen führt „Weiter“ zur Globus-Karte: dort wählt der
-   Spieler sein nächstes Rennwochenende selbst, statt direkt hineingeschickt zu
-   werden. Das Wochenende liegt schon bereit, falls die Karte geschlossen wird. */
-window.enduranceNextWeekend=function(){
-  if(wmStage>=wmLen){showWMFinal();return}
+/* Jeder Wechsel zum naechsten Rennwochenende – nach einem Endurance-Rennen, nach
+   dem Aufgeben eines Etappenrennens oder ueber „Wochenende auslassen“ – startet
+   mit der Globus-Karte im Vollbild. Die Wochenend-Seite wird vorher aufgebaut und
+   bleibt als Fallback, falls die Karte nicht verfuegbar ist. */
+window.goToWeekendGlobe=function(){
   saveGame();
-  window.closeWMGlobe();
+  if(wmStage>=wmLen){showWMFinal();return}
+  try{window.closeWMGlobe()}catch(e){}
   try{window.loadWMStage()}catch(e){console.warn('Wochenende',e)}
-  /* Erst nach dem Aufbau der Wochenend-Seite oeffnen, damit die Karte wirklich
-     im Vollbild ueber dem Menue liegt. */
   try{window.openWMGlobe({intro:true})}catch(e){console.warn('Globus',e)}
   if(!document.getElementById('wmGlobe'))window.loadWMStage();
 };
+window.enduranceNextWeekend=function(){window.goToWeekendGlobe()};
+window.afterEnduranceFailure=function(){window.goToWeekendGlobe()};
 
 window.skipWMTest=function(){
   if(!wmActive||wmDay>=2)return;
@@ -9159,7 +9159,7 @@ function triggerDNF(reason){
     const retired = reason === 'Rennen aufgegeben';
     let h=(retired?'<h1>🏳️ '+evTitle+' aufgegeben</h1>':'<h1>💥 Ausfall in '+evTitle+' (Etappe '+failStage+')</h1>')+
       '<p>Ursache: <b>'+reason+'</b><br>Das Etappenrennen und dieses freie Wochenende sind damit beendet (<b>0 € Preisgeld</b>). Deine Crew transportiert das Auto zurück, um es für das kommende Meisterschafts-Wochenende vorzubereiten.</p>'+
-      '<button class="btn" onclick="'+(wmStage<wmLen?'loadWMStage()':'showWMFinal()')+'">➡️ Weiter zu Meisterschaftslauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
+      '<button class="btn" onclick="afterEnduranceFailure()">➡️ Weiter zu Meisterschaftslauf '+(wmStage+1)+' (Woche '+(wmStage*2+1)+')</button>'+
       '<div class="btngrid">'+
         '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
         '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
@@ -10022,7 +10022,7 @@ function update(dt){
     return;
   }
   const play=state==='play';
-  if(!play&&reverseGear)setReverseGear(false);
+  if(!play){brakeRev=false;if(reverseGear)setReverseGear(false);}
   chameleonTick(dt);
   let gas=0,brake=0,hb=0,tgt=0;
   if(play){
@@ -10159,13 +10159,16 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     const eb=(4+2.6*DRIVE.gear)*(0.5+0.5*Math.min(1,DRIVE.rpm/6800));
     vf-=Math.sign(vf)*eb*dt;
   }
+  /* Ohne Vorwärtsmomentum schiebt die Bremse das Auto rückwärts, ohne dass der
+     Rückwärtsgang eingelegt werden muss. Das gilt nur innerhalb eines
+     Bremsvorgangs: wird die Bremse gelöst, bremst sie eine laufende Rückwärtsfahrt
+     wieder ab statt sie weiter zu beschleunigen. */
+  if(brake<=0) brakeRev=false;
   if(brake > 0 && !airborne){
-    /* Kräftig, aber nicht schlagartig verzögern. Im Stand schiebt die Bremse
-       langsam rückwärts, ohne dass der Rückwärtsgang eingelegt werden muss. */
     const bd = 120 + 60 * Math.min(1, Math.abs(vf) / 380);
-    if(vf > 0) vf = Math.max(0, vf - bd * dt * brake);
-    else if(vf < 0) vf = Math.min(0, vf + bd * 0.75 * dt * brake);
-    else if(play) vf = Math.max(-REV_MAX, vf - 62 * dt * brake);
+    if(vf > 0.5){ brakeRev=false; vf = Math.max(0, vf - bd * dt * brake); }
+    else if(vf < -0.5 && !brakeRev) vf = Math.min(0, vf + bd * 0.75 * dt * brake);
+    else if(play){ brakeRev=true; vf = Math.max(-REV_MAX, vf - 62 * dt * brake); }
   }
   let slopeCap=1,slopeNow=0;
   /* Endlos-Modus: keine Steigungsanzeige und kein Tempo-Bonus bergab bzw. Malus bergauf. */
