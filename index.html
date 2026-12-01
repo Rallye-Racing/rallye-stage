@@ -8958,11 +8958,9 @@ function triggerDNF(reason){
     const retired=reason==='Rennen aufgegeben';
     let h=(retired?'<h1>🏳️ Testfahrt beendet</h1><div class="big" style="color:#ffb21f">ABGEBROCHEN</div>':'<h1>💥 Testfahrt · Ausfall!</h1><div class="big" style="color:#ff4d3d">TOTALSCHADEN</div>')+
           '<p>Ursache: <b>'+reason+'</b><br><small>Im Einzelrennen-Testmodus gibt es keine Gegner oder Abzüge.'+(endlessRun?'<br>♾️ '+uiT('Endlos','Endless')+': '+(endlessDist/1000).toFixed(1)+' km':'')+'</small></p>'+
+          /* Einzelrennen und Endlos kennen kein Fahrzeug-Setup: hier nur Strecke und Menü anbieten. */
           '<button class="btn" onclick="requestStart()">🔄 Sofort neu starten</button>'+
-          '<div class="btngrid">'+
-            '<button class="btn sec" onclick="openSingleSetup()">⚙️ Strecken-Setup</button>'+
-            '<button class="btn sec" onclick="openGarage()">🔧 Garage</button>'+
-          '</div>'+
+          '<button class="btn sec" onclick="openSingleSetup()">⚙️ Strecken-Setup</button>'+
           '<button class="btn sec" onclick="menuCard()">Hauptmenü</button>';
     showCard(h);
     return;
