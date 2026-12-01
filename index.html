@@ -718,7 +718,7 @@ try{
     localStorage.setItem('rallyMusicVolume',String(musicVolume));
   }
 }catch(e){}
-let gfxShadowRes=2048,gfxShadowDist=220,gfxGrassDist=960,gfxGrassDensity=100,camDistScale=1;
+let gfxShadowRes=2048,gfxShadowDist=300,gfxGrassDist=960,gfxGrassDensity=100,camDistScale=1;
 let egoShake=1; // Kamerawackeln in der Ego-Ansicht (0 = aus, 1 = Standard, 1.5 = stark)
 let ghostRivals=3; // Anzahl der eingeblendeten Geisterrivalen (0 = aus)
 let noteDetail=1; // Ansagen-Genauigkeit: 0 = nur Richtung, 1 = Richtung + Länge (Standard), 2 = zusätzlich Stärke & Linie
@@ -983,7 +983,7 @@ try{
   if(aa==='1')gfxAntialias=true;else if(aa==='0')gfxAntialias=false;
   gfxAdvancedLighting=localStorage.getItem('rallyGfxAdvancedLighting')==='1';
   gfxShadowRes=[0,512,1024,2048,4096].includes(sr)?sr:2048;
-  gfxShadowDist=Math.max(100,Math.min(2000,Number(localStorage.getItem('rallyGfxShadowDist')??220)||220));
+  gfxShadowDist=Math.max(100,Math.min(2000,Number(localStorage.getItem('rallyGfxShadowDist')??300)||300));
   gfxGrassDist=Number(localStorage.getItem('rallyGfxGrassDist')??960);
   gfxGrassDist=isFinite(gfxGrassDist)?Math.max(0,Math.min(2000,gfxGrassDist)):960;
   gfxGrassDensity=Number(localStorage.getItem('rallyGfxGrassDensity')??100);
@@ -1008,9 +1008,9 @@ function gxFpsTick(now){
 window.gxPreviewPR=function(){const d=window.devicePixelRatio||1;return Math.max(1,Math.min(2,gfxSharp>0?d*1.5:d))};
 function gxPresets(){const on=Object.keys(FXDEFS).filter(k=>FXDEFS[k]);return[
  {n:['Low','Niedrig'],sr:512,sd:100,gd:400,gn:50,sh:0,rs:.75,vd:.75,pd:.5,adv:false,aa:false,fx:['tone']},
- {n:['Medium','Mittel'],sr:1024,sd:160,gd:700,gn:75,sh:0,rs:.9,vd:.9,pd:.75,adv:false,aa:null,fx:['tone','cool','fog','glow','sun']},
- {n:['High','Hoch'],sr:2048,sd:220,gd:960,gn:100,sh:1,rs:1,vd:1,pd:1,adv:false,aa:true,fx:on},
- {n:['Ultra','Ultra'],sr:4096,sd:260,gd:1500,gn:150,sh:2,rs:1,vd:1.25,pd:1.25,adv:true,aa:true,fx:FXK.slice()}]}
+ {n:['Medium','Mittel'],sr:1024,sd:180,gd:700,gn:75,sh:0,rs:.9,vd:.9,pd:.75,adv:false,aa:null,fx:['tone','cool','fog','glow','sun']},
+ {n:['High','Hoch'],sr:2048,sd:300,gd:960,gn:100,sh:1,rs:1,vd:1,pd:1,adv:false,aa:true,fx:on},
+ {n:['Ultra','Ultra'],sr:4096,sd:520,gd:1500,gn:150,sh:2,rs:1,vd:1.25,pd:1.25,adv:true,aa:true,fx:FXK.slice()}]}
 function gxMatch(){const P=gxPresets();for(let i=0;i<P.length;i++){const p=P[i];
   if(gfxShadowRes===p.sr&&gfxShadowDist===p.sd&&gfxGrassDist===p.gd&&gfxGrassDensity===p.gn&&gfxSharp===p.sh&&Math.abs(gfxRenderScale-p.rs)<.01&&Math.abs(gfxViewDist-p.vd)<.01&&Math.abs(gfxPropDensity-p.pd)<.01&&gfxAdvancedLighting===p.adv&&FXK.every(k=>FXC[k]===p.fx.includes(k)))return i}return -1}
 function gxApplyPresetValues(i){const p=gxPresets()[i];if(!p)return false;
@@ -1172,7 +1172,7 @@ window.setGfxFromUI=function(kind,value){
   if(kind!=='cam'&&typeof window.applyGfxSettings==='function')window.applyGfxSettings(kind);
 };
 window.resetGfxSettings=function(){
-  gfxShadowRes=2048;gfxShadowDist=500;gfxGrassDist=960;gfxGrassDensity=100;gfxAntialias=null;gfxAdvancedLighting=false;gfxRenderScale=1;gfxFpsCap=0;gfxViewDist=1;gfxPropDensity=1;gfxAutoQ=true;gfxShowFps=false;if(gxFpsEl)gxFpsEl.style.display='none';FXRESET();persistOptionsSettings();
+  gfxShadowRes=2048;gfxShadowDist=300;gfxGrassDist=960;gfxGrassDensity=100;gfxAntialias=null;gfxAdvancedLighting=false;gfxRenderScale=1;gfxFpsCap=0;gfxViewDist=1;gfxPropDensity=1;gfxAutoQ=true;gfxShowFps=false;if(gxFpsEl)gxFpsEl.style.display='none';FXRESET();persistOptionsSettings();
   if(typeof window.applyGfxSettings==='function')window.applyGfxSettings();
   window.openGfxSettings();
 };
@@ -5123,6 +5123,19 @@ function genEndlessTrack(){
     }
     return false;
   };
+  /* Abstand zu ANDEREN Streckenabschnitten (die eigene Umgebung wird
+     ausgenommen). Wird gebraucht, weil sich die Endlosstrecke windet und
+     Deko sonst auf der Fahrbahn eines Nachbarabschnitts landet. */
+  const nearTrack=(x,y,ownIdx,minGap)=>{
+    syncGrid();
+    const lim=minGap*minGap,rad=Math.max(1,Math.ceil(minGap/cell));
+    const gx=Math.floor(x/cell),gy=Math.floor(y/cell);
+    for(let ox=-rad;ox<=rad;ox++)for(let oy=-rad;oy<=rad;oy++){
+      const b=grid.get((gx+ox)+','+(gy+oy));if(!b)continue;
+      for(const i of b){if(Math.abs(i-ownIdx)<=40)continue;const dx=pts[i].x-x,dy=pts[i].y-y;if(dx*dx+dy*dy<lim)return true}
+    }
+    return false;
+  };
   const step=()=>{const p=pts[pts.length-1];pts.push({x:p.x+Math.cos(h)*STEP,y:p.y+Math.sin(h)*STEP,h})};
   const straight=len=>{
     const n=Math.max(2,Math.round(len/STEP));
@@ -5198,6 +5211,25 @@ function genEndlessTrack(){
   seaSd=Math.random()<.5?1:-1;
   trackLen=pts.length*STEP;
   trees=[];
+  /* Laternen auch auf der Endlosstrecke: je Biomzone neu gesetzt und mit
+     Abstand zur eigenen und zu benachbarten Fahrbahnen. Vorher standen hier
+     noch die Masten der zuletzt gefahrenen Einzelstrecke – die lagen mitten
+     auf der Endlosstrecke. */
+  roadLamps=[];
+  {
+    let lampSide=Math.random()<.5?1:-1;
+    for(const z of endlessZones){
+      for(let i=Math.max(24,z.s+24);i<Math.min(pts.length-20,z.e-20);i+=40+Math.floor(Math.random()*18)){
+        let nearCave=false;
+        for(let j=Math.max(0,i-10);j<=Math.min(pts.length-1,i+10);j++)if(pts[j].cv){nearCave=true;break}
+        if(nearCave)continue;
+        const p=pts[i],lx=p.x-Math.sin(p.h)*lampSide*(HW+34),ly=p.y+Math.cos(p.h)*lampSide*(HW+34);
+        if(nearTrack(lx,ly,i,HW+14))continue;
+        roadLamps.push({x:lx,y:ly,h:p.h,side:lampSide,big:1,idx:i});
+        lampSide=-lampSide;
+      }
+    }
+  }
   for(const z of endlessZones){
     if(z.biome.noTrees)continue;
     const dens=Math.max(.05,z.biome.dens||.2),rm=z.biome.rm||1;
@@ -5206,7 +5238,9 @@ function genEndlessTrack(){
       for(const sd of[-1,1]){
         if(Math.random()>dens*1.8)continue;
         const off=HW+100+Math.random()*330,along=(Math.random()-.5)*80;
-        trees.push({x:p.x-Math.sin(p.h)*sd*off+Math.cos(p.h)*along,y:p.y+Math.cos(p.h)*sd*off+Math.sin(p.h)*along,r:(15+Math.random()*13)*rm,f:Math.random()<.38?1:0});
+        const tx=p.x-Math.sin(p.h)*sd*off+Math.cos(p.h)*along,ty=p.y+Math.cos(p.h)*sd*off+Math.sin(p.h)*along;
+        if(nearTrack(tx,ty,i,HW+12))continue;
+        trees.push({x:tx,y:ty,r:(15+Math.random()*13)*rm,f:Math.random()<.38?1:0});
       }
     }
   }
@@ -6416,7 +6450,7 @@ window.openGfxSettings=function(){
     '<div class="gx-r">'+ch(aaOn,'antialias','Anti-Aliasing')+ch(gfxAdvancedLighting,'advancedLighting',L('Advanced lighting','Erweiterte Beleuchtung'))+'</div>'+
     '<p id="gfxAAInfo" class="gx-n">'+(aaPend?L('Reload required for anti-aliasing.','Für Anti-Aliasing ist ein Neustart nötig.'):'')+'</p>'+
     '<button id="gfxAAReload" class="btn sec" style="display:'+(aaPend?'block':'none')+'" onclick="reloadForGfxAA()">↻ '+L('Reload and apply','Neu laden und übernehmen')+'</button>'+
-    sl('gxSd','sd','shadowDist',100,2000,50,Math.round(gfxShadowDist),String(Math.round(gfxShadowDist)),L('Shadow distance','Schattendistanz'))+
+    sl('gxSd','sd','shadowDist',100,2000,20,Math.round(gfxShadowDist),String(Math.round(gfxShadowDist)),L('Shadow distance','Schattendistanz'))+
     sl('gxGd','gd','grassDist',0,2000,50,Math.round(gfxGrassDist),gfxGrassLabel(gfxGrassDist),L('Grass distance','Gras-Distanz'))+
     sl('gxVd','vd','view',50,125,5,Math.round(gfxViewDist*100),Math.round(gfxViewDist*100)+' %',L('View distance (fog)','Sichtweite (Nebel)'))+
     sl('gxPd','pd','props',25,150,25,Math.round(gfxPropDensity*100),Math.round(gfxPropDensity*100)+' %',L('Rocks & flowers (next race)','Felsen & Blumen (ab nächstem Rennen)'))+
@@ -8005,6 +8039,9 @@ let U=null;        // Zustand der geöffneten Übersicht
 function initScene(){
   if(G)return G;
   const canvas=document.createElement('canvas');
+  /* Der virtuelle Controller-Zeiger zieht nur Elemente mit data-pad-drag;
+     ohne diese Markierung ließ sich der Globus nicht drehen. */
+  canvas.dataset.padDrag='1';
   const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
   renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(32,1,.1,60);
@@ -13563,13 +13600,22 @@ function applyShadowCfg(){
      Texel bei 2048²) – deshalb wirkte erst 4096 scharf. Ein enger, am Auto
      hängender Kasten (lighting() rundet den Versatz texelgenau) ist bei gleicher
      Map-Auflösung 2–4× schärfer und wirft weniger Caster in den Schattenpass. */
-  const res=gfxShadowRes,D=Math.max(100,Math.min(2000,Number(gfxShadowDist)||220));
+  const res=gfxShadowRes,D=Math.max(100,Math.min(2000,Number(gfxShadowDist)||300));
   if(!(res>0)){sun.castShadow=false;shadowTick=0;R.shadowMap.needsUpdate=true;return}
   const c=sun.shadow.camera;
   sun.castShadow=true;
   if(sun.shadow.mapSize.x!==res){sun.shadow.mapSize.set(res,res);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
   c.left=c.bottom=-D;c.right=c.top=D;c.near=10;c.far=Math.max(1550,900+D*1.3);c.updateProjectionMatrix();
-  shTs=2*D/res;sun.shadow.normalBias=1.6*Math.max(.35,Math.min(2,shTs/(1000/2048)));
+  /* Weite und Schärfe hängen zusammen: ein Texel ist shTs Welteinheiten breit.
+     Früher wuchsen Bias und PCF-Radius direkt mit dieser Texelbreite – bei
+     großer Schattendistanz verschwanden Bäume und Büsche dadurch fast völlig
+     aus dem Schattenbild, die Einstellung wirkte also wirkungslos. Der Bias
+     bleibt jetzt konstant, der Radius wird zurückgenommen, damit weite
+     Schatten sichtbar bleiben. */
+  shTs=2*D/res;
+  const texRel=shTs/(1000/2048);
+  sun.shadow.normalBias=Math.max(.55,Math.min(1.8,1.2*Math.min(1.5,texRel)));
+  sun.shadow.radius=Math.max(.9,Math.min(3.2,2.6/Math.max(1,texRel*.85)));
   shadowTick=0;R.shadowMap.needsUpdate=true;
 }
 applyShadowCfg();
@@ -14382,9 +14428,26 @@ function endlessGrassBaseAt(x,z){
 }
 function grassChunkData(cgx,cgz){
   const slots=grassSlots(),chance=grassChance(),m=[],c=[],gcl=new T.Color();
-  const base=endlessRun?(endlessGrassBaseAt((cgx+.5)*GCELL,(cgz+.5)*GCELL)||grassBase):grassBase;
+  const chunkBase=endlessRun?(endlessGrassBaseAt((cgx+.5)*GCELL,(cgz+.5)*GCELL)||grassBase):grassBase;
+  /* Endlos: Die Grasfarbe wird aus den vier Chunk-Ecken bilinear gemischt.
+     Vorher bekam jeder 126-Einheiten-Chunk eine einzige Farbe, wodurch an den
+     Biomgrenzen ein Schachbrett statt eines sauberen Farbverlaufs entstand. */
+  const cornerCols=(()=>{
+    if(!endlessRun)return null;
+    const x0=cgx*GCELL,z0=cgz*GCELL,x1=x0+GCELL,z1=z0+GCELL;
+    const c00=endlessGrassBaseAt(x0,z0),c10=endlessGrassBaseAt(x1,z0),c01=endlessGrassBaseAt(x0,z1),c11=endlessGrassBaseAt(x1,z1);
+    return c00&&c10&&c01&&c11?[c00.clone(),c10.clone(),c01.clone(),c11.clone()]:null;
+  })();
+  const _gA=new T.Color(),_gB=new T.Color();
+  const cellBase=(a,b)=>{
+    if(!endlessRun||!cornerCols)return chunkBase;
+    const u=a/(GLAT-1),v=b/(GLAT-1);
+    _gA.copy(cornerCols[0]).lerp(cornerCols[1],u);
+    _gB.copy(cornerCols[2]).lerp(cornerCols[3],u);
+    return _gA.lerp(_gB,v);
+  };
   for(let a=0;a<GLAT;a++)for(let b=0;b<GLAT;b++){
-    const ix=cgx*GLAT+a,iz=cgz*GLAT+b;
+    const ix=cgx*GLAT+a,iz=cgz*GLAT+b,base=cellBase(a,b);
     for(let k=0;k<slots;k++){
       if(gHf(ix,iz,k+41)>chance)continue;
       const x=(ix+gHf(ix,iz,k))*GC,z=(iz+gHf(iz,ix,k+7))*GC;
@@ -14487,6 +14550,9 @@ function scat(n,a,b,mm){
   for(let k=0;k<n*5&&out.length<n;k++){const ii=(Math.random()*(hi-lo)|0)+lo,p=pts[ii],s=Math.random()<.5?-1:1,off=a+Math.pow(Math.random(),1.5)*(b-a);if(cvk[ii]>.02&&off<HW+140)continue;
     if(Math.random()>propPatch(ii)*(.45+.55*vegStep(HW+30,HW+150,off)))continue;
     const x=p.x-Math.sin(p.h)*off*s+(Math.random()-.5)*20,y=p.y+Math.cos(p.h)*off*s+(Math.random()-.5)*20;
+    /* Auch der Abstand zu anderen Streckenabschnitten muss passen: sonst
+       landen Büsche, Felsen und Blumen in Kurven auf der Fahrbahn. */
+    if(roadClearance(x,y,ii)<=HW+6)continue;
     if(!M1.has(mk(x,y))&&!(seaG&&seaAt(x,y)>.08)&&!inRallyClearZone(x,y,8)&&!inRiver(x,y,6))out.push({x,y,r:mm[0]+Math.random()*(mm[1]-mm[0])})}
   return out;
 }
@@ -14511,7 +14577,10 @@ function stdDeco(fc,kd){
   if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(6000,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
   if(kd!=='snow'&&kd!=='ice')putI(mgeo([[new T.CylinderGeometry(1,1,1.7,8).rotateZ(Math.PI/2),.95,C('#f2c75c'),1.9,1]]),scat(180,HW+24,HW+170,[5,8]),1,1,1,.3);
   const po=[];const plo=scatSpan?Math.max(4,scatSpan[0]):4,phi=scatSpan?Math.min(pts.length-4,scatSpan[1]):pts.length-4;
-  for(let i=plo;i<phi;i+=5){const p=pts[i],s=(i/5|0)%2?1:-1;if(cvk[i]>.02)continue;po.push({x:p.x-Math.sin(p.h)*(HW+20)*s,y:p.y+Math.cos(p.h)*(HW+20)*s,r:1})}
+  for(let i=plo;i<phi;i+=5){const p=pts[i],s=(i/5|0)%2?1:-1;if(cvk[i]>.02)continue;
+    const px=p.x-Math.sin(p.h)*(HW+20)*s,py=p.y+Math.cos(p.h)*(HW+20)*s;
+    if(roadClearance(px,py,i)<=HW+4)continue;
+    po.push({x:px,y:py,r:1})}
   putI(mgeo([[new T.BoxGeometry(1.6,10,1.6),5,C('#f4f4f0'),10,0],[new T.BoxGeometry(1.7,2.4,1.7),8.6,C('#d83a2a'),2.4,0]]),po,1,1,0,.1);
 }
 function addProps(fo,fc,kd){stdTrees(fo,BI,fc);stdDeco(fc,kd);}
