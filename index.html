@@ -1681,10 +1681,11 @@ let BI=BIOMES[0], trackType='normal', trackLenMod='medium', weatherSel=-1, tod=0
 /* Endlos-Modus (Einzelrennen): lange Einbahnstrecke mit fließendem Biomwechsel.
    Die Farbwerte werden erst beim Rennstart erzeugt, weil THREE erst später im
    Skript verfügbar ist. */
-let endlessMode=false,endlessRun=false,endlessDist=0,endlessNextChange=0,endlessFloraFrame=0;
+let endlessMode=false,endlessRun=false,endlessDist=0,endlessNextChange=0;
 let endlessTargetBiome=null,endlessTint=null,endlessFlora=[],endlessFoliageTarget=1,endlessLineTarget=0;
-let endlessTargetColors=null,endlessFolTarget=null,endlessFolCur=null;
+let endlessTargetColors=null;
 let endlessZones=[],endlessZoneIx=0,endlessTodCounter=0,endlessMiniAt=0,endlessMiniDist=0;
+let endlessZoneGrid=null,endlessBgSync=null,endlessGrassSync=null,endlessBgZone=-1,endlessGrassOn=true;
 
 /* Power-Scaling: Upgrade-Stufen wirken schwächer, Grundtempo ist niedriger */
 const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=220, SPD_K=.80, REV_MAX=70;
@@ -4854,34 +4855,62 @@ function genTrack(){
   }
 }
 
-/* ===== Endlos-Modus: Einbahnstrecke & fließender Biomwechsel =====
-   Der Kurs führt in eine Richtung und hat keine Ziellinie. Das Biom wird während
-   der Fahrt nicht neu geladen, sondern Gelände-, Straßen- und Vegetationsfarben
-   sowie Himmel, Licht und Nebel gleiten weich ineinander. Jede Biomzone bringt
-   ihr eigenes Höhenprofil mit; die Reihenfolge folgt den Klimazonen. */
+/* ===== Endlos-Modus: Einbahnstrecke & Biomwechsel =====
+   Die ganze Fahrt wird beim Start fertig generiert – auch alle Biome, die erst
+   später kommen. Jede Zone bringt ihr eigenes Höhenprofil und ihre eigenen Farben
+   mit, und die Vegetation wird nach ihrer Lage eingefärbt. Das nächste Biom steht
+   dadurch schon vor der Grenze in der Landschaft, statt im Moment der Einfahrt
+   umzuschalten. */
+const ENDLESS_BLEND=520; /* Meter vor der Grenze, in denen die Umfärbung sichtbar wird */
 function endlessFoliageOpacity(b){
   if(!b)return 1;
   if(b.noTrees)return .16;
   return Math.max(.3,Math.min(1,(Number(b.dens)||.2)/.26));
 }
-function endlessApplyFlora(){
-  if(!endlessFlora.length||!endlessFolCur)return;
-  const rr=endlessFolCur.r,gg=endlessFolCur.g,bb=endlessFolCur.b;
-  for(const e of endlessFlora){
-    const arr=e.mesh.instanceColor.array,base=e.base;
-    for(let i=0;i<arr.length;i+=3){arr[i]=base[i]*rr;arr[i+1]=base[i+1]*gg;arr[i+2]=base[i+2]*bb}
-    e.mesh.instanceColor.needsUpdate=true;
+/* Raster über die Biomzonen: liefert zu einer Weltposition das Biom, mit dem dort
+   gebaut wurde. Gras und Vegetation fragen es beim Aufbau ab. */
+function endlessZoneIndexAt(x,z){
+  if(!endlessZones.length)return 0;
+  if(!endlessZoneGrid){
+    endlessZoneGrid=new Map();
+    for(let zi=0;zi<endlessZones.length;zi++){
+      const zn=endlessZones[zi];
+      for(let i=zn.s;i<zn.e;i+=3){
+        const p=pts[i],k=(Math.floor(p.x/260)+2000)*100000+Math.floor(p.y/260)+2000;
+        let l=endlessZoneGrid.get(k);if(!l)endlessZoneGrid.set(k,l=[]);if(l[l.length-1]!==zi)l.push(zi);
+      }
+    }
   }
+  const gx=Math.floor(x/260)+2000,gz=Math.floor(z/260)+2000;
+  for(let r=0;r<=4;r++){
+    let best=-1,bd=1e18;
+    for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++){
+      if(r&&Math.max(Math.abs(a),Math.abs(b))!==r)continue;
+      const l=endlessZoneGrid.get((gx+a)*100000+gz+b);if(!l)continue;
+      for(const zi of l){
+        const zn=endlessZones[zi],pa=pts[zn.s],pb=pts[zn.e-1],mx=(pa.x+pb.x)*.5,mz=(pa.y+pb.y)*.5,d=(mx-x)*(mx-x)+(mz-z)*(mz-z);
+        if(d<bd){bd=d;best=zi}
+      }
+    }
+    if(best>=0)return best;
+  }
+  return endlessZoneIx;
+}
+function endlessBiomeAt(x,z){const zn=endlessZones[endlessZoneIndexAt(x,z)];return zn?zn.biome:null}
+const ENDLESS_COL_CACHE=new Map();
+function endlessColOf(s){let c=ENDLESS_COL_CACHE.get(s);if(!c)ENDLESS_COL_CACHE.set(s,c=new THREE.Color(s||'#777'));return c}
+function endlessMixCol(out,a,b,t){
+  out.copy(endlessColOf(a));
+  if(t>0)out.lerp(endlessColOf(b),t);
 }
 function endlessBegin(){
-  endlessDist=0;endlessFloraFrame=0;endlessZoneIx=0;endlessTodCounter=0;endlessMiniDist=0;
+  endlessDist=0;endlessZoneIx=0;endlessTodCounter=0;endlessMiniDist=0;
   /* Startwetter muss zum Startbiom passen (kein Gewitter im Schnee). */
   if(endlessWeatherChoices(BI).indexOf(weather)<0)weather=endlessWeatherChoices(BI)[0];
   endlessNextChange=endlessZones.length?endlessZones[0].endDist:1e9;
   endlessTargetBiome=BI;
   if(!endlessTargetColors)endlessTargetColors={g:new THREE.Color('#ffffff'),road:new THREE.Color('#ffffff'),edge:new THREE.Color('#ffffff')};
-  if(!endlessFolTarget){endlessFolTarget=new THREE.Color(1,1,1);endlessFolCur=new THREE.Color(1,1,1)}
-  endlessFolTarget.setRGB(1,1,1);endlessFolCur.setRGB(1,1,1);
+  endlessBgZone=-1;endlessGrassOn=!(BI.ice||BI.n==='Schnee');
   endlessLineTarget=BI.asphalt?1:0;
   endlessFoliageTarget=endlessFoliageOpacity(BI);
   if(endlessTint){
@@ -4890,37 +4919,32 @@ function endlessBegin(){
     for(const m of endlessTint.lines)m.opacity=BI.asphalt?1:0;
     if(endlessTint.folMats)for(const m of endlessTint.folMats)m.opacity=endlessFoliageTarget;
   }
-  endlessApplyFlora();
   endlessMiniMap(true);
-}
-function endlessSetTarget(biome){
-  if(!biome)return;
-  endlessTargetBiome=biome;
-  if(endlessTargetColors){
-    endlessTargetColors.g.set(biome.g);
-    endlessTargetColors.road.set(biome.road);
-    endlessTargetColors.edge.set(biome.edge||biome.road);
-  }
-  endlessLineTarget=biome.asphalt?1:0;
-  endlessFoliageTarget=endlessFoliageOpacity(biome);
-  const fb=endlessTint&&endlessTint.folBase;
-  if(fb&&(fb.r+fb.g+fb.b)>.001&&endlessFolTarget){
-    const fc=new THREE.Color((biome.fDeco&&biome.fDeco[0])||biome.g),cl=v=>Math.max(.35,Math.min(1.9,v));
-    endlessFolTarget.setRGB(cl(fc.r/fb.r),cl(fc.g/fb.g),cl(fc.b/fb.b));
-  }
 }
 function endlessTick(dt){
   if(!endlessRun||state!=='play')return;
   const sp=Math.hypot(car.vx,car.vy);
   endlessDist+=sp*dt;
+  const next=endlessZones[endlessZoneIx+1];
+  /* Die Umfärbung hängt an der Strecke, nicht an der Zeit: kurz vor der Grenze
+     nimmt die Landschaft die Farben des Bioms an, das dort bereits generiert ist. */
+  let ap=0,ahead=BI;
+  if(next){
+    ahead=next.biome;
+    ap=Math.max(0,Math.min(1,(endlessDist-(next.startDist-ENDLESS_BLEND))/ENDLESS_BLEND));
+    /* Kulisse des nächsten Bioms rechtzeitig bauen, damit an der Grenze nichts
+       nachgeladen werden muss. */
+    if(ap>0&&endlessBgZone!==endlessZoneIx+1){
+      endlessBgZone=endlessZoneIx+1;
+      try{if(endlessBgSync)endlessBgSync(ahead)}catch(e){}
+    }
+  }
   if(endlessDist>=endlessNextChange){
     if(endlessZoneIx<endlessZones.length-1){
       const oldWeather=weather;
       endlessZoneIx++;
       const z=endlessZones[endlessZoneIx];
-      BI=z.biome; /* Himmel, Licht, Nebel und Fahrbahngeräusche gleiten weich nach */
-      endlessSetTarget(BI);
-      try{makeGrass()}catch(e){}
+      BI=z.biome;
       endlessNextChange=z.endDist;
       weather=endlessNextWeather(BI);
       let extra='';
@@ -4929,21 +4953,29 @@ function endlessTick(dt){
         endlessTodCounter=0;tod=(tod+1)%3;
         extra+=' · '+TIMES[tod].ic+' '+TIMES[tod].n;
       }
+      try{document.body.classList.toggle('biome-wuste',BI.n==='Wüste')}catch(e){}
+      /* Grasdichte folgt dem Biom; die Zellen werden außerhalb des Sichtbereichs nachgeladen. */
+      const wantGrass=!(BI.ice||BI.n==='Schnee');
+      if(endlessGrassSync&&wantGrass!==endlessGrassOn){endlessGrassOn=wantGrass;try{endlessGrassSync(wantGrass)}catch(e){}}
+      /* Nur der 2D-Fallback braucht die gemalten Bodenmuster. */
+      if(!endlessTint){try{makeGrass()}catch(e){}}
       noteKey.i=-1; /* HUD sofort auf das neue Biom umstellen */
       toast('♾️ '+uiT('Biomwechsel: ','Biome change: ')+BI.ic+' '+BI.n+extra);
       endlessMiniMap(true);
     }else endlessNextChange=1e9;
   }
   if(endlessDist-endlessMiniDist>260){endlessMiniDist=endlessDist;endlessMiniMap()}
-  if(!endlessTint||!endlessTargetColors)return;
-  const k=1-Math.exp(-dt*.32),kf=1-Math.exp(-dt*.5);
-  endlessTint.gnd.color.lerp(endlessTargetColors.g,k);
-  endlessTint.road.color.lerp(endlessTargetColors.road,k);
-  endlessTint.edge.color.lerp(endlessTargetColors.edge,k);
+  if(!endlessTint)return;
+  const alphaBase=endlessFoliageOpacity(BI),alphaAhead=endlessFoliageOpacity(ahead);
+  endlessMixCol(endlessTint.gnd.color,BI.g,ahead.g,ap);
+  endlessMixCol(endlessTint.road.color,BI.road,ahead.road,ap);
+  endlessMixCol(endlessTint.edge.color,BI.edge||BI.road,ahead.edge||ahead.road,ap);
+  endlessLineTarget=(BI.asphalt?1:0)+((ahead.asphalt?1:0)-(BI.asphalt?1:0))*ap;
+  endlessFoliageTarget=alphaBase+(alphaAhead-alphaBase)*ap;
+  endlessTargetBiome=ahead;
+  const kf=1-Math.exp(-dt*.5);
   for(const m of endlessTint.lines)m.opacity+=(endlessLineTarget-m.opacity)*kf;
   if(endlessTint.folMats)for(const m of endlessTint.folMats)m.opacity+=(endlessFoliageTarget-m.opacity)*kf;
-  endlessFolCur.lerp(endlessFolTarget,k);
-  if((++endlessFloraFrame%3)===0)endlessApplyFlora();
 }
 /* Klimazonen: Ein Biomwechsel verschiebt die Temperatur höchstens um eine
    Stufe. So folgt auf Schnee kein Wüstenbiom und auf die Wüste kein Eissee. */
@@ -4996,7 +5028,7 @@ function genEndlessTrack(){
   pts=[{x:0,y:0,h:-Math.PI/2}];
   const baseH=-Math.PI/2;
   let h=baseH,lastDir=Math.random()<.5?1:-1;
-  endlessZones=[];
+  endlessZones=[];endlessZoneGrid=null;
   const step=()=>{const p=pts[pts.length-1];pts.push({x:p.x+Math.cos(h)*STEP,y:p.y+Math.sin(h)*STEP,h})};
   while(pts.length<targetPts){
     const start=pts.length;
@@ -14120,9 +14152,26 @@ function setupGrass(on){
    außerhalb des Sichtbereichs (Radius + 210 Einheiten). */
 const GCELL=126,GLAT=7;            // Zelle = 7 × 18 Einheiten Rasenraster
 const grassCells=new Map();        // "gx,gz" -> {m,n,x,z,r}
+let grassPrimeSlow=false;          // mitten im Rennen wird Gras sanft nachgeladen, statt einen Block auf einmal
 const gHf=(a,b,k)=>{const s=Math.sin(a*127.1+b*311.7+k*74.7)*43758.5453;return s-Math.floor(s)};
+/* Grasfarbe aus dem Biom an der Zelle selbst: Zellen entstehen außerhalb des
+   Sichtbereichs, dadurch wächst das nächste Biom schon vor der Grenze heran. */
+const GRASS_BC=new Map();
+function endlessGrassBaseAt(x,z){
+  const b=endlessBiomeAt(x,z);if(!b)return null;
+  const key=b.n||'';
+  let c=GRASS_BC.get(key);
+  if(!c){
+    if(key==='Wüste')c=col('#b99e6b').offsetHSL(0,-.08,.01);
+    else if(key==='Küste')c=col('#a19d7c').offsetHSL(0,-.20,-.015);
+    else c=col(b.g,'#5a7').offsetHSL(0,.1,.06);
+    GRASS_BC.set(key,c);
+  }
+  return c;
+}
 function grassChunkData(cgx,cgz){
   const slots=grassSlots(),chance=grassChance(),m=[],c=[],gcl=new T.Color();
+  const base=endlessRun?(endlessGrassBaseAt((cgx+.5)*GCELL,(cgz+.5)*GCELL)||grassBase):grassBase;
   for(let a=0;a<GLAT;a++)for(let b=0;b<GLAT;b++){
     const ix=cgx*GLAT+a,iz=cgz*GLAT+b;
     for(let k=0;k<slots;k++){
@@ -14130,7 +14179,7 @@ function grassChunkData(cgx,cgz){
       const x=(ix+gHf(ix,iz,k))*GC,z=(iz+gHf(iz,ix,k+7))*GC;
       if(M1.has(mk(x,z))||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
       m.push(9+gHf(ix,iz,k+3)*8,8+gHf(ix,iz,k+5)*10,x,tH(x,z)-.6,z);
-      if(grassBase){gcl.copy(grassBase).offsetHSL((gHf(ix,iz,k+21)-.5)*.07,0,(gHf(ix,iz,k+33)-.5)*.16);c.push(gcl.r,gcl.g,gcl.b)}
+      if(base){gcl.copy(base).offsetHSL((gHf(ix,iz,k+21)-.5)*.07,0,(gHf(ix,iz,k+33)-.5)*.16);c.push(gcl.r,gcl.g,gcl.b)}
     }
   }
   return{m,c};
@@ -14172,7 +14221,7 @@ function streamGrass(px,pz){
   if(!miss.length)return;
   miss.sort((a,b)=>a[0]-b[0]);
   /* Kaltstart (Etappenbeginn) in wenigen Frames füllen, danach nur noch nachladen. */
-  const budget=Math.sqrt(miss[0][0])<GRR*.7?(grassCells.size<60?48:12):4;
+  const budget=Math.sqrt(miss[0][0])<GRR*.7?(grassCells.size<60?(grassPrimeSlow?5:48):12):4;
   for(let i=0;i<miss.length&&i<budget;i++)addGrassChunk(miss[i][3],miss[i][1],miss[i][2]);
 }
 /* Nur Zellen im Radius zeichnen; die Ausdünnung nach Entfernung übernimmt der
@@ -14748,7 +14797,9 @@ function showRaceBuildLoader(){
 }
 function hideRaceBuildLoader(){const root=document.getElementById('raceBuildLoader');if(root)root.style.display='none';}
 function ensureTrackWorldBuilt(forceRetry=false){
-  if(wPts===pts&&wBI===BI)return Promise.resolve(true);
+  /* Im Endlos-Modus bleibt die einmal gebaute Welt stehen: Das Biom wird nicht
+     neu geladen, sondern ist als eigene Zone bereits in ihr enthalten. */
+  if(wPts===pts&&(endlessRun||wBI===BI))return Promise.resolve(true);
   if(worldBuildPromise)return worldBuildPromise.then(()=>ensureTrackWorldBuilt(forceRetry),err=>{
     if(!forceRetry)throw err;
     worldBuildFailedPts=null;worldBuildFailedBiome=null;return ensureTrackWorldBuilt(false);
@@ -15609,7 +15660,7 @@ async function build(){
   setRaceBuildProgress(48,uiT("Streckenrand und Streckendekoration aufbauen …","Building track edges and decoration …"));await nextBuildFrame();
   addFences();try{addBarriers()}catch(e){console.warn('Banden',e)}addRallyCrowds();
   setRaceBuildProgress(59,uiT("Zuschauer und Streckensicherung platzieren …","Placing spectators and barriers …"));await nextBuildFrame();
-  try{addRoadLamps()}catch(e){console.warn('Straßenlaternen',e)}try{addAlpinePassDetails()}catch(e){console.warn('Alpenpass-Details',e)}try{addNightReflectors()}catch(e){console.warn('Nacht-Reflektoren',e)}setupGrass(!BI.ice&&BI.n!=='Schnee');addScenicHouses();
+  try{addRoadLamps()}catch(e){console.warn('Straßenlaternen',e)}try{addAlpinePassDetails()}catch(e){console.warn('Alpenpass-Details',e)}try{addNightReflectors()}catch(e){console.warn('Nacht-Reflektoren',e)}grassPrimeSlow=false;setupGrass(!BI.ice&&BI.n!=='Schnee');addScenicHouses();
   setRaceBuildProgress(70,uiT("Vegetation und Umgebung gestalten …","Shaping vegetation and surroundings …"));await nextBuildFrame();
   try{addBiomeLandmarks()}catch(e){console.warn('Biom-Objekte',e)}try{addMicroLandscapeProps()}catch(e){console.warn('Kleine Landschaftsdetails',e)}buildBg();
   setRaceBuildProgress(80,uiT("Felsen und Bäume einfügen …","Adding rocks and trees …"));await nextBuildFrame();
@@ -15622,19 +15673,42 @@ async function build(){
   // aufgebaut, und die Gates wurden bereits in resSetupEnv() auf den neuen Track gelegt.
   try{if(resDay&&resDay.gates&&resDay.gates.length)addResearchGateModels3D()}catch(e){console.warn('R&D-Mess-Tore',e)}
   try{await chunkInstances(world)}catch(e){console.warn('Chunking',e);CHK=[]}
-  /* Endlos: die Baum-Instanzen für den weichen Farbwechsel einsammeln. Das muss
-     hier im 3D-Modul passieren, weil `world` nur hier sichtbar ist. */
+  /* Endlos: Die Vegetation wird nach ihrer Lage eingefärbt, nicht nach dem Biom
+     des Starts. Bäume in der nächsten Zone tragen schon deren Farbe, bevor man
+     sie erreicht – beim Überfahren der Grenze ändert sich dadurch nichts mehr.
+     Das muss hier im 3D-Modul passieren, weil `world` nur hier sichtbar ist. */
   if(endlessRun){
     endlessFlora=[];
-    const folMats=new Set();
+    const folMats=new Set(),folBase=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a'),facCache=new Map();
+    const factorOf=b=>{
+      const key=b&&b.n?b.n:'';
+      let f=facCache.get(key);
+      if(!f){
+        const src=b?col((b.fDeco&&b.fDeco[0])||'#2f6e4a'):folBase.clone(),cl=v=>Math.max(.35,Math.min(1.9,v));
+        f=new T.Color(cl(src.r/Math.max(.001,folBase.r)),cl(src.g/Math.max(.001,folBase.g)),cl(src.b/Math.max(.001,folBase.b)));
+        facCache.set(key,f);
+      }
+      return f;
+    };
+    const mtx=new T.Matrix4(),pos=new T.Vector3();
     world.traverse(o=>{
       if(!o.isInstancedMesh||!o.instanceColor||!o.geometry||!o.geometry.userData||!o.geometry.userData.isFoliage)return;
-      endlessFlora.push({mesh:o,base:Float32Array.from(o.instanceColor.array)});
+      const arr=o.instanceColor.array,base=Float32Array.from(arr),n=Math.min(o.count||0,base.length/3);
+      for(let i=0;i<n;i++){
+        o.getMatrixAt(i,mtx);pos.setFromMatrixPosition(mtx);
+        const f=factorOf(endlessBiomeAt(pos.x,pos.z));
+        arr[i*3]=base[i*3]*f.r;arr[i*3+1]=base[i*3+1]*f.g;arr[i*3+2]=base[i*3+2]*f.b;
+      }
+      o.instanceColor.needsUpdate=true;
       if(o.material)folMats.add(o.material);
     });
     for(const fm of folMats){fm.transparent=true;fm.opacity=1;fm.needsUpdate=true}
     if(endlessTint)endlessTint.folMats=[...folMats];
+    endlessGrassOn=!(BI.ice||BI.n==='Schnee');
+    endlessBgZone=-1;
   }
+  endlessBgSync=b=>buildBg(b);
+  endlessGrassSync=on=>{grassPrimeSlow=true;setupGrass(on)};
   S.add(world);
   /* Die Welt ist statisch: Matrizen einmal berechnen, danach nicht mehr jeden Frame durch tausende Objekte laufen */
   try{world.updateMatrixWorld(true);world.matrixWorldAutoUpdate=false}catch(e){}
@@ -17624,7 +17698,7 @@ function updateShadowBlob(){
   sh.scale.set(62+lift*.28,35+lift*.16,1);
   sh.rotation.set(-Math.PI/2,-car.a,0);sh.material.opacity=.9*air;
 }
-function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||propBI!==BI){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
+function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
 const glareEl=document.createElement('div');
 glareEl.style.cssText='position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,252,240,.95) 0%,rgba(255,246,225,.8) 45%,rgba(255,240,215,.55) 100%)';
 aorVig.after(glareEl);let exitFlash=0;
@@ -17653,9 +17727,10 @@ const HZ=new T.Color('#f6dcc4'),bgMat=new T.MeshBasicMaterial({vertexColors:true
 const disc=new T.Mesh((()=>{const g=new T.CircleGeometry(5200,32);g.rotateX(-Math.PI/2);return g})(),new T.MeshBasicMaterial({fog:false}));
 bgG.add(disc);S.add(bgG);let bgM=null,bgY=0;const gcol=new T.Color('#789');
 const BGC={'Roter Canyon':{g:'#b9663f',m:['#b4603a',14]},'Toskana':{g:'#a9a65c',h:['#8c9a55',14],p:['#9aa6a8',4,220,380,0]},'Highlands':{g:'#6f6a58',h:['#6a6656',14],p:['#8a9094',10,300,540,0]},'Wald':{g:'#5f8a5a',h:['#4f7d57',16],p:['#7d9bb5',7,350,600,0]},'Küste':{g:'#6f9b9c',h:['#a99a7b',6],p:['#9bb4ad',5,250,440,0]},'Berge':{g:'#7b8a84',h:['#5f7a68',8],p:['#7e8a96',18,500,950,1]},'Schnee':{g:'#e8eff4',h:['#e4ecf2',10],p:['#aab8c8',14,450,850,1]},'Wüste':{g:'#cdb991',h:['#b9a47e',16],m:['#a98560',7]},'Dschungel':{g:'#3e7a4a',h:['#357048',14],k:['#4f7f66',12]},'Vulkan':{g:'#4a403c',p:['#5a4a44',10,400,700,0],v:1},'Sumpf':{g:'#6b7a55',h:['#5b6b48',14]},'Savanne':{g:'#c4ad63',h:['#bda45a',12],m:['#a0774a',5]},'Herbstwald':{g:'#b0703a',h:['#b5652f',16],p:['#8a8fa0',6,350,550,0]},'Eissee':{g:'#e0f0f6',h:['#dcecf4',8],p:['#9fb8cc',14,450,850,1]},'Hochgebirge':{g:'#7b8590',h:['#566b60',6],p:['#74808e',22,700,1300,1]},'Alpenpässe':{g:'#84949f',h:['#657985',9],p:['#8597a7',26,720,1450,1]}};
-function buildBg(){
+function buildBg(skylineBiome){
   if(bgM){bgG.remove(bgM);bgM.geometry.dispose();bgM=null}
-  const c=BGC[BI.n]||BGC['Wald'],P=[],Cc=[],o=new T.Object3D(),R=Math.random;gcol.set(c.g);
+  const bgb=skylineBiome||BI;
+  const c=BGC[bgb.n]||BGC['Wald'],P=[],Cc=[],o=new T.Object3D(),R=Math.random;gcol.set(c.g);
   const hz=(s,rr)=>col(s).lerp(HZ,.3+(rr-2300)/1300*.3);
   const add=(geo,x,y,z,sx,sy,sz,cl,ry)=>{o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.set(0,ry||0,0);o.updateMatrix();
     const q=geo.clone().applyMatrix4(o.matrix).toNonIndexed(),p=q.attributes.position;
@@ -17969,7 +18044,7 @@ function mfxOverlay(y){
 }
 
 function render3d(){
-  if(wPts!==pts||wBI!==BI){if(!worldBuildPromise&&(worldBuildFailedPts!==pts||worldBuildFailedBiome!==BI))ensureTrackWorldBuilt().catch(e=>console.warn('3D-Streckenaufbau',e));return;}
+  if(wPts!==pts||(!endlessRun&&wBI!==BI)){if(!worldBuildPromise&&(worldBuildFailedPts!==pts||worldBuildFailedBiome!==BI))ensureTrackWorldBuilt().catch(e=>console.warn('3D-Streckenaufbau',e));return;}
   if(!ini){ca=car.a;ini=1}
   let d=car.a-ca;d=Math.atan2(Math.sin(d),Math.cos(d));ca+=d*Math.min(1,frameDt*5);
   const k=Math.min(1,Math.hypot(car.vx,car.vy)/900),cx=Math.cos(ca),cz=Math.sin(ca),cav=caveBlendCam(idx),camDistance=(170+25*k)*camDistScale*(1-.3*cb);
