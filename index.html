@@ -1684,7 +1684,10 @@ let BI=BIOMES[0], trackType='normal', trackLenMod='medium', weatherSel=-1, tod=0
 let endlessMode=false,endlessRun=false,endlessDist=0,endlessNextChange=0;
 let endlessTargetBiome=null,endlessTint=null,endlessLineTarget=0;
 let endlessTargetColors=null;
-let endlessZones=[],endlessZoneIx=0,endlessTodCounter=0,endlessMiniAt=0,endlessMiniDist=0;
+let endlessZones=[],endlessZoneIx=0,endlessMiniAt=0,endlessMiniDist=0;
+/* Endlos-Umgebung: Wetter und Tageszeit wechseln in einer eigenen, langsamen
+   Schleife und werden über Strecke überblendet (siehe endlessTick/envPair). */
+let envWxA=0,envWxB=0,envTodA=0,envTodB=0,envMix=1,envMixStart=0,envWxAt=0,envTodAt=0;
 let endlessZoneGrid=null,endlessBgSync=null,endlessGrassSync=null,endlessBgZone=-1,endlessGrassOn=true;
 
 /* Power-Scaling: Upgrade-Stufen wirken schwächer, Grundtempo ist niedriger */
@@ -4862,6 +4865,7 @@ function genTrack(){
    dadurch schon vor der Grenze in der Landschaft, statt im Moment der Einfahrt
    umzuschalten. */
 const ENDLESS_BLEND=520; /* Meter vor der Grenze, in denen die Umfärbung sichtbar wird */
+const ENDLESS_ENV_BLEND=760; /* Meter, über die Wetter und Tageszeit überblenden */
 /* Raster über die Biomzonen: liefert zu einer Weltposition das Biom, mit dem dort
    gebaut wurde. Gras und Vegetation fragen es beim Aufbau ab. */
 function endlessZoneIndexAt(x,z){
@@ -4899,9 +4903,13 @@ function endlessMixCol(out,a,b,t){
   if(t>0)out.lerp(endlessColOf(b),t);
 }
 function endlessBegin(){
-  endlessDist=0;endlessZoneIx=0;endlessTodCounter=0;endlessMiniDist=0;
+  endlessDist=0;endlessZoneIx=0;endlessMiniDist=0;
   /* Startwetter muss zum Startbiom passen (kein Gewitter im Schnee). */
   if(endlessWeatherChoices(BI).indexOf(weather)<0)weather=endlessWeatherChoices(BI)[0];
+  /* Erste Wetter- und Tageszeitwechsel erst nach ein paar Kilometern. */
+  envWxA=envWxB=weather;envTodA=envTodB=tod;envMix=1;envMixStart=0;
+  envWxAt=endlessDist+4000+Math.random()*4000;
+  envTodAt=endlessDist+9000+Math.random()*6000;
   endlessNextChange=endlessZones.length?endlessZones[0].endDist:1e9;
   endlessTargetBiome=BI;
   if(!endlessTargetColors)endlessTargetColors={g:new THREE.Color('#ffffff'),road:new THREE.Color('#ffffff'),edge:new THREE.Color('#ffffff')};
@@ -4934,18 +4942,10 @@ function endlessTick(dt){
   }
   if(endlessDist>=endlessNextChange){
     if(endlessZoneIx<endlessZones.length-1){
-      const oldWeather=weather;
       endlessZoneIx++;
       const z=endlessZones[endlessZoneIx];
       BI=z.biome;
       endlessNextChange=z.endDist;
-      weather=endlessNextWeather(BI);
-      let extra='';
-      if(weather!==oldWeather)extra+=' · '+WEATHERS[weather].ic+' '+WEATHERS[weather].n;
-      if(++endlessTodCounter>=3){
-        endlessTodCounter=0;tod=(tod+1)%3;
-        extra+=' · '+TIMES[tod].ic+' '+TIMES[tod].n;
-      }
       try{document.body.classList.toggle('biome-wuste',BI.n==='Wüste')}catch(e){}
       /* Grasdichte folgt dem Biom; die Zellen werden außerhalb des Sichtbereichs nachgeladen. */
       const wantGrass=!(BI.ice||BI.n==='Schnee');
@@ -4953,10 +4953,29 @@ function endlessTick(dt){
       /* Nur der 2D-Fallback braucht die gemalten Bodenmuster. */
       if(!endlessTint){try{makeGrass()}catch(e){}}
       noteKey.i=-1; /* HUD sofort auf das neue Biom umstellen */
-      toast('♾️ '+uiT('Biomwechsel: ','Biome change: ')+BI.ic+' '+BI.n+extra);
+      toast('♾️ '+uiT('Biomwechsel: ','Biome change: ')+BI.ic+' '+BI.n);
       endlessMiniMap(true);
     }else endlessNextChange=1e9;
   }
+  /* Wetter und Tageszeit laufen unabhängig von den Biomgrenzen weiter: ein
+     Wechsel beginnt erst, wenn der vorige fertig überblendet ist, und zieht
+     sich über ENDLESS_ENV_BLEND Meter statt an der Zonengrenze umzukippen. */
+  if(envMix>=1&&(endlessDist>=envWxAt||endlessDist>=envTodAt)){
+    envWxA=weather;envTodA=tod;
+    let envMsg;
+    if(endlessDist>=envWxAt){
+      weather=endlessNextWeather(BI);
+      envWxAt=endlessDist+6000+Math.random()*5000;
+      envMsg='🌦️ '+uiT('Wetter: ','Weather: ')+WEATHERS[weather].ic+' '+WEATHERS[weather].n;
+    }else{
+      tod=(tod+1)%TIMES.length;
+      envTodAt=endlessDist+9000+Math.random()*6000;
+      envMsg='🕒 '+uiT('Tageszeit: ','Time of day: ')+TIMES[tod].ic+' '+TIMES[tod].n;
+    }
+    envWxB=weather;envTodB=tod;
+    if(envWxA!==envWxB||envTodA!==envTodB){envMixStart=endlessDist;envMix=0;noteKey.i=-1;toast(envMsg)}
+  }
+  if(envMix<1)envMix=Math.min(1,(endlessDist-envMixStart)/ENDLESS_ENV_BLEND);
   if(endlessDist-endlessMiniDist>260){endlessMiniDist=endlessDist;endlessMiniMap()}
   if(!endlessTint)return;
   endlessMixCol(endlessTint.gnd.color,BI.g,ahead.g,ap);
@@ -5006,40 +5025,105 @@ function endlessWeatherChoices(b){
 }
 function endlessNextWeather(b){
   const choices=endlessWeatherChoices(b);
-  if(choices.indexOf(weather)>=0&&Math.random()<.65)return weather;
+  if(choices.indexOf(weather)>=0&&Math.random()<.55)return weather;
   const pool=choices.filter(w=>w!==weather);
   return pool.length?pool[Math.floor(Math.random()*pool.length)]:choices[0];
 }
+/* ---------- Umgebung überblenden (Wetter & Tageszeit) ----------
+   Außerhalb des Endlos-Modus sind alle Werte neutral (m=1), damit die normalen
+   Rennen unverändert bleiben. */
+function envM(){return endlessRun?envMix:1}
+function envPair(){
+  const m=envM();
+  return m>=1?{a:tod,b:tod,m:0,wa:weather>0,wb:weather>0}
+             :{a:envTodA,b:envTodB,m:envMix,wa:envWxA>0,wb:envWxB>0};
+}
+function wxRainK(w){return w===1?1:w===4?1.7:w===5?1.4:0}
+function envRainK(){const m=envM();return m>=1?wxRainK(weather):wxRainK(envWxA)*(1-m)+wxRainK(envWxB)*m}
+function envSnowK(){const m=envM(),a=envWxA===3?1:0,b=envWxB===3?1:0;return m>=1?(weather===3?1:0):a*(1-m)+b*m}
+function envNightK(){const m=envM();if(m>=1)return tod===2?1:0;return (envTodA===2?1-m:0)+(envTodB===2?m:0)}
 /* Endlos: eine lange Einbahnstrecke ohne Ziel. Die Höhenprofile stammen aus dem
    jeweiligen Biom (flache Küste, rollender Wald, steile Alpenpässe, Dünen ...),
    laufen an den Zonengrenzen aber wieder auf Null aus. */
 function genEndlessTrack(){
   const targetPts=Math.max(900,Math.round(60000/STEP));
   pts=[{x:0,y:0,h:-Math.PI/2}];
-  const baseH=-Math.PI/2;
-  let h=baseH,lastDir=Math.random()<.5?1:-1;
+  const baseH=-Math.PI/2,maxDev=1.45;
+  let h=baseH,lastDir=Math.random()<.5?1:-1,sameDirCount=0;
   endlessZones=[];endlessZoneGrid=null;
+  /* Gleiche Kurven-Sprache wie im normalen Streckengenerator: echte Geraden,
+     weite Bögen und enge Kehren. Der Lenkwinkel bleibt nur so weit begrenzt,
+     dass die Strecke insgesamt in ihrer Grundrichtung weiterläuft – vorher lag
+     er bei ±31° um die Grundrichtung, wodurch fast alles gerade war. */
+  const angList=trackType==='curved'?[0,2.5,2.0,1.5,1.1,0.8,0.55]:trackType==='straight'?[0,1.8,1.3,0.95,0.75,0.6,0.45]:[0,2.4,1.9,1.4,1.0,0.72,0.45];
+  const radList=trackType==='curved'?[0,110,135,175,230,300,360]:trackType==='straight'?[0,150,215,310,400,470,540]:[0,115,140,185,250,350,520];
+  /* Grob-Raster gegen Selbstüberschneidungen: zwei Stellen der Strasse dürfen
+     nie übereinander liegen, sonst kreuzen sich die Fahrbahnen. */
+  const sep=HW*3.4,sep2=sep*sep,cell=sep,grid=new Map();
+  let gridLen=0;
+  const syncGrid=()=>{
+    if(gridLen>pts.length){grid.clear();gridLen=0}
+    for(let i=gridLen;i<pts.length;i++){
+      if(i%3)continue;
+      const q=pts[i],k=Math.floor(q.x/cell)+','+Math.floor(q.y/cell);
+      let b=grid.get(k);if(!b)grid.set(k,b=[]);b.push(i);
+    }
+    gridLen=pts.length;
+  };
+  const hits=(x,y,ignore=44)=>{
+    syncGrid();const lim=pts.length-ignore;if(lim<=0)return false;
+    const gx=Math.floor(x/cell),gy=Math.floor(y/cell);
+    for(let ox=-1;ox<=1;ox++)for(let oy=-1;oy<=1;oy++){
+      const b=grid.get((gx+ox)+','+(gy+oy));if(!b)continue;
+      for(const i of b){if(i>=lim)continue;const dx=pts[i].x-x,dy=pts[i].y-y;if(dx*dx+dy*dy<sep2)return true}
+    }
+    return false;
+  };
   const step=()=>{const p=pts[pts.length-1];pts.push({x:p.x+Math.cos(h)*STEP,y:p.y+Math.sin(h)*STEP,h})};
+  const straight=len=>{
+    const n=Math.max(2,Math.round(len/STEP));
+    for(let i=0;i<n;i++){
+      const p=pts[pts.length-1],nx=p.x+Math.cos(h)*STEP,ny=p.y+Math.sin(h)*STEP;
+      if(pts.length>90&&hits(nx,ny))break;
+      pts.push({x:nx,y:ny,h});
+    }
+  };
+  const arc=(dir,angle,radius)=>{
+    const n=Math.max(4,Math.round(angle*radius/STEP)),dh=dir*angle/n;
+    for(let i=0;i<n;i++){h+=dh;step()}
+  };
   while(pts.length<targetPts){
     const start=pts.length;
     const biome=endlessZones.length?endlessNextBiome(endlessZones[endlessZones.length-1].biome):BI;
     /* Lange Biomabschnitte: rund 2,6–4 km pro Zone. */
     const zonePts=Math.max(36,Math.round((2600+Math.random()*1400)/STEP));
     const end=Math.min(targetPts,start+zonePts);
+    straight(200+Math.random()*160);
     let guard=0;
-    while(pts.length<end&&guard++<4000){
-      const straightN=3+Math.floor(Math.random()*(trackType==='straight'?15:9));
-      for(let i=0;i<straightN&&pts.length<end;i++)step();
-      if(pts.length>=end)break;
-      const drift=h-baseH;
-      let dir=drift>.55?-1:drift<-.55?1:(Math.random()<.62?-lastDir:lastDir);
-      const turn=(trackType==='curved'?.42:trackType==='straight'?.16:.28)*(.7+Math.random()*.7);
-      const n=Math.max(3,Math.round(turn/.03));
-      for(let i=0;i<n&&pts.length<end;i++){h+=dir*turn/n;step()}
-      lastDir=dir;
+    while(pts.length<end&&guard++<3000){
+      const strLen=trackType==='straight'?280+Math.random()*280:trackType==='curved'?90+Math.random()*160:150+Math.random()*240;
+      if(pts.length+Math.round(strLen/STEP)>=end)break;
+      straight(strLen);
+      let sv=1+Math.floor(Math.random()*(angList.length-1));
+      if(sv===1&&Math.random()<.35)sv=2+Math.floor(Math.random()*(angList.length-2));
+      const baseA=angList[sv]*(.88+Math.random()*.24),r=radList[sv],dev=h-baseH;
+      const prefDir=Math.abs(dev)>1.05?(dev>0?-1:1):(sameDirCount>=2?-lastDir:(Math.random()<.62?-lastDir:lastDir));
+      let turned=false;
+      for(const dir of [prefDir,-prefDir]){
+        const room=maxDev-dir*dev;if(room<.3)continue;
+        const a=Math.min(baseA,Math.max(.3,room));if(a<.3)continue;
+        const saved=pts.length,savedH=h;
+        arc(dir,a,r);
+        const tail=pts[pts.length-1];
+        if(hits(tail.x,tail.y,60)){pts.length=saved;h=savedH;gridLen=Math.min(gridLen,saved);continue}
+        sameDirCount=dir===lastDir?sameDirCount+1:1;lastDir=dir;turned=true;break;
+      }
+      if(!turned)straight(140+Math.random()*160);
     }
+    while(pts.length<end)step();
     endlessZones.push({s:start,e:pts.length,startDist:start*STEP,endDist:pts.length*STEP,biome});
   }
+
   trackSlopes=new Array(pts.length).fill(0);slopeSm=0;
   for(const z of endlessZones){
     const P=ENDLESS_GRADE[z.biome.n]||{a:.09,c:2},len=Math.max(1,z.e-z.s);
@@ -16447,7 +16531,7 @@ function carFx(){
     if(attached)w.sp.rotation.z-=sp*frameDt/5.4;
     if(w.f)w.g.rotation.y=st;
   }
-  hl.intensity=(tod===2||(pts[idx]&&pts[idx].cv))?150:0;
+  hl.intensity=((pts[idx]&&pts[idx].cv)?1:envNightK())*150;
   updateCarDamage();
 }
 /* ===== Realistischer Fahrzeugschaden je nach Zustand ===== */
@@ -17829,7 +17913,7 @@ const nightStars=new T.Points(nightStarGeo,new T.PointsMaterial({color:'#dce7ff'
 const caveSkyColor=new T.Color('#171d23'),caveHemisphereColor=new T.Color('#8f989b'),caveGroundColor=new T.Color('#34383b');
 /* Perf: Farb-Cache und Wiederverwendung von Vektoren statt pro Frame neu anzulegen (kein sichtbarer Unterschied, weniger GC-Ruckler) */
 const _ccM=new Map(),cc=s=>{let c=_ccM.get(s);if(!c){c=new T.Color(s);_ccM.set(s,c)}return c};
-const _lD=new T.Vector3(),_lR=new T.Vector3(),_lU=new T.Vector3(),_lTp=new T.Vector3(),_smSunDir=new T.Vector3(.5,.8,.35),_targetSunPos=new T.Vector3(),_targetSkyTop=new T.Color(),_targetSkyHor=new T.Color(),_targetBg=new T.Color(),_tunnelSky=new T.Color('#171d23');
+const _lD=new T.Vector3(),_lR=new T.Vector3(),_lU=new T.Vector3(),_lTp=new T.Vector3(),_smSunDir=new T.Vector3(.5,.8,.35),_targetSunPos=new T.Vector3(),_targetSkyTop=new T.Color(),_targetSkyHor=new T.Color(),_targetBg=new T.Color(),_tunnelSky=new T.Color('#171d23'),_skyTopB=new T.Color(),_skyHorB=new T.Color();
 let lightingReady=false;
 /* ===== v48 Visuelle Extras (alle per FXC einzeln schaltbar) ===== */
 const _fxSd=new T.Vector3(),_fxCd=new T.Vector3(),_fxP=new T.Vector3(),_fxFogT=new T.Color(),_fxBlue=new T.Color('#a9c6e6');
@@ -17931,24 +18015,48 @@ function fxUpdate(ic){
   fxEnv();fxGlow(ic);fxDust(ic);fxNight(ic);
 }
 let egoDark=0; /* 1 = Nacht im Cockpit: Szene wird deutlich abgedunkelt */
+function lightPreset(t,wx){
+  let L=t===1?{d:sunD[1],c:'#ffae72',s:1.58,h:.78,hs:'#d9a8c6',hg:'#8a5f56'}:t===2?{d:sunD[2],c:'#a9c2ff',s:.46,h:.58,hs:'#46598c',hg:'#1a222f'}:{d:sunD[0],c:'#ffe7bd',s:wx?1.42:1.86,h:wx?.98:1.02,hs:'#a8c6e2',hg:'#b3946e'};
+  if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge'||BI.n==='Berge')L={...L,c:t===2?'#91a9d8':t===1?'#f2b58a':'#dce9f3',hs:'#b8cbd8',hg:'#596a76',s:L.s*1.08};
+  if(BI.n==='Herbstwald'&&t!==2)L={...L,c:t===1?'#ffae69':'#ffc47a',hs:'#e7b78a',hg:'#785743',s:L.s*1.06};
+  if(BI.n==='Küste')L={...L,c:t===2?'#91b8c8':t===1?'#ffc08f':'#ffe0b5',hs:t===2?'#829ca2':t===1?'#dfb99b':'#d7dfd0',hg:t===2?'#48575a':t===1?'#88735f':'#897d65',s:L.s*1.04};
+  if(FXC.cool&&t!==2)L={...L,hs:t===1?'#a58fcf':BI.n==='Herbstwald'?'#c4b4aa':BI.n==='Küste'?'#b9c9bd':'#a9bfd8'};
+  return L;
+}
+function skyPal(t,wx){
+  let pal=t===1?['#7d6ea8','#ffc9a2']:t===2?['#0d1733','#2d4068']:wx?['#a8b8be','#ece3d4']:['#79c1d6','#f6e8c9'];
+  if(BI.n==='Wald'||BI.n==='Dschungel')pal=t===2?pal:t===1?['#776899','#ffc19c']:['#7ac6b4','#f4e8c0'];
+  if(BI.n==='Herbstwald'&&t!==2)pal=t===1?['#7a6094','#ffc48e']:['#8fc5c8','#f7dca6'];
+  if(BI.n==='Küste')pal=t===2?['#0d2136','#33566e']:t===1?['#7b6c96','#ffcba4']:['#63b8cf','#f5e5c5'];
+  if(['Alpenpässe','Hochgebirge','Berge','Eissee'].includes(BI.n))pal=t===2?['#0b1730','#38517b']:t===1?['#6f6390','#ffc9a3']:['#7fb6cf','#ebf3f5'];
+  if(t===0&&(BI.n==='Savanne'||BI.n==='Toskana'||BI.n==='Wüste'||BI.n==='Roter Canyon'))pal=['#86c2c9','#f8e2b2'];
+  return pal;
+}
+/* Zwei Lichtstimmungen mischen, ohne pro Frame neue Color-Objekte zu erzeugen. */
+const _lC=[new T.Color(),new T.Color(),new T.Color(),new T.Color(),new T.Color(),new T.Color()];
+const _lLC=v=>v&&v.isColor?v:cc(v);
+function blendLight(a,b,t){
+  return {d:a.d.clone().lerp(b.d,t),
+    c:_lC[0].copy(_lLC(a.c)).lerp(_lC[1].copy(_lLC(b.c)),t),
+    s:a.s+(b.s-a.s)*t,h:a.h+(b.h-a.h)*t,
+    hs:_lC[2].copy(_lLC(a.hs)).lerp(_lC[3].copy(_lLC(b.hs)),t),
+    hg:_lC[4].copy(_lLC(a.hg)).lerp(_lC[5].copy(_lLC(b.hg)),t)};
+}
 function lighting(ic,wx,y){
   ic=Math.max(0,Math.min(1,Number(ic)||0));
-  let L=tod===1?{d:sunD[1],c:'#ffae72',s:1.58,h:.78,hs:'#d9a8c6',hg:'#8a5f56'}:tod===2?{d:sunD[2],c:'#a9c2ff',s:.46,h:.58,hs:'#46598c',hg:'#1a222f'}:{d:sunD[0],c:'#ffe7bd',s:wx?1.42:1.86,h:wx?.98:1.02,hs:'#a8c6e2',hg:'#b3946e'};
-  if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge'||BI.n==='Berge')L={...L,c:tod===2?'#91a9d8':tod===1?'#f2b58a':'#dce9f3',hs:'#b8cbd8',hg:'#596a76',s:L.s*1.08};
-  if(BI.n==='Herbstwald'&&tod!==2)L={...L,c:tod===1?'#ffae69':'#ffc47a',hs:'#e7b78a',hg:'#785743',s:L.s*1.06};
-  if(BI.n==='Küste')L={...L,c:tod===2?'#91b8c8':tod===1?'#ffc08f':'#ffe0b5',hs:tod===2?'#829ca2':tod===1?'#dfb99b':'#d7dfd0',hg:tod===2?'#48575a':tod===1?'#88735f':'#897d65',s:L.s*1.04};
-  if(FXC.cool&&tod!==2)L={...L,hs:tod===1?'#a58fcf':BI.n==='Herbstwald'?'#c4b4aa':BI.n==='Küste'?'#b9c9bd':'#a9bfd8'};
+  const envP=envPair();
+  let L=envP.m>=1?lightPreset(envP.a,wx):blendLight(lightPreset(envP.a,envP.wa),lightPreset(envP.b,envP.wb),envP.m);
   if(FXC.sun)L={...L,d:fxSunDrift(L.d)};
   const dt=Math.min(.05,Math.max(0,frameDt||1/60)),smooth=lightingReady?1-Math.exp(-dt*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5))):1;
   const targetDir=_lD.copy(L.d).normalize();if(!lightingReady)_smSunDir.copy(targetDir);else _smSunDir.lerp(targetDir,smooth).normalize();
-  skyU.sd.value.copy(_smSunDir);skyU.sc.value.lerp(cc(L.c),smooth);
+  skyU.sd.value.copy(_smSunDir);skyU.sc.value.lerp(_lLC(L.c),smooth);
   const egoD=1-.8*egoDark;
   const targetSunI=L.s*(1-.94*ic)*egoD,targetHemiI=(L.h*(1-.66*ic)+.08*ic)*egoD;
-  if(!lightingReady){sun.color.copy(cc(L.c));hemi.color.copy(cc(L.hs)).lerp(caveHemisphereColor,ic);hemi.groundColor.copy(cc(L.hg)).lerp(caveGroundColor,ic);sun.intensity=targetSunI;hemi.intensity=targetHemiI;}
-  else{sun.color.lerp(cc(L.c),smooth);hemi.color.lerp(cc(L.hs).clone().lerp(caveHemisphereColor,ic),smooth);hemi.groundColor.lerp(cc(L.hg).clone().lerp(caveGroundColor,ic),smooth);sun.intensity+=(targetSunI-sun.intensity)*smooth;hemi.intensity+=(targetHemiI-hemi.intensity)*smooth;}
+  if(!lightingReady){sun.color.copy(_lLC(L.c));hemi.color.copy(_lLC(L.hs)).lerp(caveHemisphereColor,ic);hemi.groundColor.copy(_lLC(L.hg)).lerp(caveGroundColor,ic);sun.intensity=targetSunI;hemi.intensity=targetHemiI;}
+  else{sun.color.lerp(_lLC(L.c),smooth);hemi.color.lerp(_lLC(L.hs).clone().lerp(caveHemisphereColor,ic),smooth);hemi.groundColor.lerp(_lLC(L.hg).clone().lerp(caveGroundColor,ic),smooth);sun.intensity+=(targetSunI-sun.intensity)*smooth;hemi.intensity+=(targetHemiI-hemi.intensity)*smooth;}
   // Das zusätzliche Licht wird weich ein-/ausgeblendet und folgt Tageszeit und Biom.
   const advTarget=gfxAdvancedLighting?1:0;advancedLightingMix+=(advTarget-advancedLightingMix)*(1-Math.exp(-dt*1.8));
-  bounceLight.color.lerp(cc(L.hs),smooth);bounceLight.intensity=advancedLightingMix*(tod===2?.17:.105)*(1-.35*ic)*(1-.68*egoDark);
+  bounceLight.color.lerp(_lLC(L.hs),smooth);bounceLight.intensity=advancedLightingMix*(tod===2?.17:.105)*(1-.35*ic)*(1-.68*egoDark);
   rimLight.color.lerp(cc(tod===2?'#a9c5ff':tod===1?'#ffd1b5':'#e7f0ff'),smooth);rimLight.intensity=advancedLightingMix*(tod===2?.19:.085)*(1-.55*ic)*(1-.6*egoDark);
   const dir=_lD.copy(_smSunDir),ts=shTs,r=_lR.crossVectors(vUp,dir).normalize(),u=_lU.crossVectors(dir,r),tp=_lTp.set(car.x,y,car.y),a=tp.dot(r),b=tp.dot(u);tp.addScaledVector(r,Math.round(a/ts)*ts-a).addScaledVector(u,Math.round(b/ts)*ts-b);_targetSunPos.copy(tp).addScaledVector(dir,900);
   /* v124: Der Schattenkasten hängt jetzt ohne Tiefpass am Auto. Vorher liefen
@@ -18001,18 +18109,22 @@ const rainFx=new T.LineSegments(rainGeo,new T.LineBasicMaterial({color:'#ffffff'
 const snowFx=new T.Points(snowGeo,new T.PointsMaterial({color:'#ffffff',size:3.2,transparent:true,opacity:.72,depthWrite:false,sizeAttenuation:true}));
 rainFx.frustumCulled=false;snowFx.frustumCulled=false;rainFx.visible=snowFx.visible=false;S.add(rainFx,snowFx);
 function updateWeatherFx(){
-  const w=Number(weather)||0,isRain=w===1||w===4||w===5,isSnow=w===3,inTunnel=!!((pts[idx]&&pts[idx].cv)||(pts[idx+6]&&pts[idx+6].cv));
-
+  const inTunnel=!!((pts[idx]&&pts[idx].cv)||(pts[idx+6]&&pts[idx+6].cv)),rainK=envRainK(),snowK=envSnowK(),w=Number(weather)||0;
+  const isRain=rainK>.004,isSnow=snowK>.004;
+  /* Regen und Schnee werden mit der Umgebung ein- und ausgeblendet, statt beim
+     Wetterwechsel hart umzuschalten. */
+  rainFx.material.opacity=.5*Math.min(1,rainK);snowFx.material.opacity=.72*Math.min(1,snowK);
   rainFx.visible=isRain&&!inTunnel;
-snowFx.visible=isSnow&&!inTunnel;if(inTunnel||(!isRain&&!isSnow))return;
+  snowFx.visible=isSnow&&!inTunnel;if(inTunnel||(!isRain&&!isSnow))return;
   const now=performance.now()*.001,base=carY()+8;
-  if(isRain){const heavy=w===4||w===5,fall=heavy?230:165,wdx=heavy?-38:-20,wdz=heavy?22:12,B=640,H=300,sh=.05,fr=v=>Math.abs(v-Math.floor(v)),
-      vx=wdx-car.vx*.55,vz=wdz-car.vy*.55,tx=Math.max(-30,Math.min(30,vx*sh)),tz=Math.max(-30,Math.min(30,vz*sh)),yb=carY()-18,cnt=heavy?wxRainCount:900;
+  if(isRain){const heavy=w===4||w===5||rainK>1.2,fall=heavy?230:165,wdx=heavy?-38:-20,wdz=heavy?22:12,B=640,H=300,sh=.05,fr=v=>Math.abs(v-Math.floor(v)),
+      vx=wdx-car.vx*.55,vz=wdz-car.vy*.55,tx=Math.max(-30,Math.min(30,vx*sh)),tz=Math.max(-30,Math.min(30,vz*sh)),yb=carY()-18,
+      cnt=Math.max(2,Math.round((heavy?wxRainCount:900)*Math.min(1,rainK)));
     for(let i=0;i<cnt;i++){const x0=_rX[i]+wdx*now,z0=_rZ[i]+wdz*now,
         x=car.x+((x0-car.x)%B+B)%B-B/2,z=car.y+((z0-car.y)%B+B)%B-B/2,y=yb+(((_rY[i]-now*fall)%H)+H)%H,k=i*6;
       rainPos[k]=x;rainPos[k+1]=y;rainPos[k+2]=z;rainPos[k+3]=x-tx;rainPos[k+4]=y+fall*sh;rainPos[k+5]=z-tz}
     rainGeo.setDrawRange(0,cnt*2);rainGeo.attributes.position.needsUpdate=true;}
-  if(isSnow){for(let i=0;i<wxSnowCount;i++){const x=car.x+Math.sin(i*14.17+now*.22)*295+Math.sin(now*.45+i)*10,z=car.y+Math.cos(i*8.37+now*.18)*295,y=base+((i*53-now*34)%240+240)%240,k=i*3;snowPos[k]=x;snowPos[k+1]=y;snowPos[k+2]=z;}snowGeo.attributes.position.needsUpdate=true;}
+  if(isSnow){const cnt=Math.max(2,Math.round(wxSnowCount*Math.min(1,snowK)));for(let i=0;i<cnt;i++){const x=car.x+Math.sin(i*14.17+now*.22)*295+Math.sin(now*.45+i)*10,z=car.y+Math.cos(i*8.37+now*.18)*295,y=base+((i*53-now*34)%240+240)%240,k=i*3;snowPos[k]=x;snowPos[k+1]=y;snowPos[k+2]=z;}snowGeo.setDrawRange(0,cnt);snowGeo.attributes.position.needsUpdate=true;}
 }
 let ca=0,ini=0,cameraReady=false,cb=0;
 
@@ -18176,18 +18288,17 @@ function render3d(){
   // Racecam ist beim ersten Frame nach dem Start bereits auf der Zielpose.
   updT();
   const wx=typeof weather!=='undefined'&&weather>0;updateWeatherFx();
-  let pal=tod===1?['#7d6ea8','#ffc9a2']:tod===2?['#0d1733','#2d4068']:wx?['#a8b8be','#ece3d4']:['#79c1d6','#f6e8c9'];
-  if(BI.n==='Wald'||BI.n==='Dschungel')pal=tod===2?pal:tod===1?['#776899','#ffc19c']:['#7ac6b4','#f4e8c0'];
-  if(BI.n==='Herbstwald'&&tod!==2)pal=tod===1?['#7a6094','#ffc48e']:['#8fc5c8','#f7dca6'];
-  if(BI.n==='Küste')pal=tod===2?['#0d2136','#33566e']:tod===1?['#7b6c96','#ffcba4']:['#63b8cf','#f5e5c5'];
-  if(['Alpenpässe','Hochgebirge','Berge','Eissee'].includes(BI.n))pal=tod===2?['#0b1730','#38517b']:tod===1?['#6f6390','#ffc9a3']:['#7fb6cf','#ebf3f5'];
-  if(tod===0&&(BI.n==='Savanne'||BI.n==='Toskana'||BI.n==='Wüste'||BI.n==='Roter Canyon'))pal=['#86c2c9','#f8e2b2'];const sky=pal[1],skyBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5)));
+  const envP=envPair(),palA=skyPal(envP.a,envP.wa),palB=envP.m>0?skyPal(envP.b,envP.wb):null,
+    skyBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5)));
   // Nachts im Cockpit auch Himmel und Nebel deutlich mitabdunkeln.
   const skyEgo=1-.62*egoDark;
-  skyU.top.value.lerp(_targetSkyTop.set(pal[0]).multiplyScalar(skyEgo),skyBlend);skyU.hor.value.lerp(_targetSkyHor.set(pal[1]).multiplyScalar(skyEgo),skyBlend);
+  _targetSkyTop.set(palA[0]);_targetSkyHor.set(palA[1]);
+  if(palB){_targetSkyTop.lerp(_skyTopB.set(palB[0]),envP.m);_targetSkyHor.lerp(_skyHorB.set(palB[1]),envP.m)}
+  skyU.top.value.lerp(_targetSkyTop.multiplyScalar(skyEgo),skyBlend);skyU.hor.value.lerp(_targetSkyHor.multiplyScalar(skyEgo),skyBlend);
   /* Keine neuen Color-Objekte pro Frame: Ziel-Farbe direkt im Scratch-Objekt aufbauen. */
   const ic=caveBlendAt(idx);
-  _targetBg.set(sky).multiplyScalar(skyEgo).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=tod===2&&weather===0&&ic<.9;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):S.background,skyBlend);
+  const nightK=envNightK();
+  _targetBg.copy(_targetSkyHor).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=nightK>.5&&weather===0&&ic<.9;nightStars.material.opacity=.82*nightK;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):S.background,skyBlend);
   let outdoorFogFar=(weather===2)?980:(weather===4||weather===5?1450:wx?1750:2450);if(BI.n==='Küste')outdoorFogFar=Math.min(outdoorFogFar,weather===0?1850:1320);if(BI.n==='Herbstwald')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2050:1450);if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2250:1500);
   if(FXC.sun&&weather===0)outdoorFogFar*=fxHaze(y);outdoorFogFar*=gfxViewDist;
   const fogNearTarget=300-235*ic,fogFarTarget=outdoorFogFar+(760-outdoorFogFar)*ic,fogBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5)));
