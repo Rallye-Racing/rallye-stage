@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v134 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v135 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -2437,7 +2437,7 @@ window.loadFromSlot=async function(slot){
     await saveGame();
     applySavePayload(chosen); activeSaveSlot=slot; awaitingFirstCareer=false;
     await saveGame();
-    toast('Slot '+slot+' geladen');renderMenuCardUI();
+    toast('Slot '+slot+' geladen');window.openCareerHub();
   }catch(e){toast('Spielstand konnte nicht geladen werden');}
 };
 let newCareerTutorialStep=0, tutorialBackFn=null, tutorialWM=false;
@@ -2684,7 +2684,7 @@ window.confirmImport=async function(slot){
     applySavePayload(payload);activeSaveSlot=slot;
     await saveGame();
     toast(activateDevMode?'🛠️ Dev Mode aktiviert – Ressourcen, Ruf, Teams & Sponsoren freigeschaltet':'Spielstand in Slot '+slot+' importiert');
-    renderMenuCardUI();
+    window.openCareerHub();
   }catch(e){toast('Import fehlgeschlagen');}
 };
 let renameBackToCareer=false;
