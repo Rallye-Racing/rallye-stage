@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v131 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v132 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -2871,7 +2871,7 @@ function resWeekMenu(wkNum){
     '</div>'+
     '<button class="btn sec" onclick="menuCard()">\uD83C\uDFE0 '+uiT('Hauptmen\u00fc','Main menu')+'</button>');
 }
-window.skipResearchDay=function(){if(!wmActive)return;wmData[wmStage].resSkip=true;saveGame();loadWMStage();};
+window.skipResearchDay=function(){if(!wmActive)return;wmData[wmStage].resSkip=true;saveGame();globeOnNextWeekend=true;loadWMStage();};
 function resDayBtn(st){
   return st.resDone?'<button class="btn sec" disabled>🔬 Di: Forschungstag ✅ Erledigt (+'+st.resDone.tp+' TP / +'+st.resDone.fp+' FP)</button>'
     :'<button class="btn" onclick="openResearchDay()">🔬 Dienstag: Forschungsprogramm wählen</button>';
@@ -3691,6 +3691,9 @@ let wmActive=false, wmLen=5, wmStage=0, wmDay=0, wmTrackStage=-1, wmData=[];
 SPONSORS.forEach(sp=>{const b=sp.reqRep;Object.defineProperty(sp,'reqRep',{get(){return Math.round(b*(1-0.15*resV('pr_analytics')))},enumerable:true})});
 normalizeActiveSponsors();
 let wmIsFreeWeekend=false, altEventActive=null, altStageIdx=0, altTrackKey='';
+/* Merkt sich das zuletzt gezeigte Wochenende: ein neu erreichtes Wochenende
+   (Skip, Aufgeben, Rennergebnis, Kalender) startet immer mit der Globus-Karte. */
+let lastWeekendStage=null, globeOnNextWeekend=false;
 let altStageStartTime=0, pitDuration=5.0, pitElapsed=0, pitStartFuel=0, pitTargetFuel=100;
 let pitStageRank=1, pitOverallRank=1, pitStageTime=0, pitFuelPlan=100;
 /* Endurance-Boxenstopp: Tankdauer hängt von der getankten Menge ab (Strategie: leicht & schnell vs. sicher & voll) */
@@ -7672,6 +7675,7 @@ window.cancelAltEvent=function(){
   altEventActive=null;
   altStageIdx=0;
   saveGame();
+  globeOnNextWeekend=true;
   window.loadWMStage();
 };
 
@@ -7696,10 +7700,13 @@ window.finishFreeWeekend=function(){
 window.goToWeekendGlobe=function(){
   saveGame();
   if(wmStage>=wmLen){showWMFinal();return}
+  globeOnNextWeekend=true;   /* loadWMStage oeffnet daraufhin die Karte */
   try{window.closeWMGlobe()}catch(e){}
-  try{window.loadWMStage()}catch(e){console.warn('Wochenende',e)}
-  try{window.openWMGlobe({intro:true})}catch(e){console.warn('Globus',e)}
-  if(!document.getElementById('wmGlobe'))window.loadWMStage();
+  try{window.loadWMStage()}catch(e){
+    console.warn('Wochenende',e);
+    globeOnNextWeekend=false;
+    try{window.openWMGlobe({intro:true})}catch(err){console.warn('Globus',err)}
+  }
 };
 window.enduranceNextWeekend=function(){window.goToWeekendGlobe()};
 window.afterEnduranceFailure=function(){window.goToWeekendGlobe()};
@@ -7741,6 +7748,15 @@ function startWeekendTour(){
 }
 window.loadWMStage=function(){
   clearPauseState();
+  const newWeekend = globeOnNextWeekend || (lastWeekendStage!==null && lastWeekendStage!==wmStage);
+  globeOnNextWeekend = false;
+  const openWeekendGlobe = intro => setTimeout(()=>{
+    const open=()=>{try{window.openWMGlobe(intro?{intro:true}:{})}catch(e){console.warn('Globus',e)}};
+    if(!document.getElementById('wmGlobe'))open();
+    /* Zweiter Versuch: manche Browser bauen die Karte erst im naechsten Frame. */
+    if(!document.getElementById('wmGlobe'))setTimeout(()=>{if(!document.getElementById('wmGlobe'))open()},140);
+  },0);
+  lastWeekendStage = wmStage;
   inGarage=false;
   if(wmStage>0)tutorialWM=false;
   carCondition=100; // Servicepark entfernt: das Auto startet jeden Lauf unbeschädigt.
@@ -7771,6 +7787,7 @@ window.loadWMStage=function(){
        '</div>'+
        '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü (pausieren & speichern)</button>';
     showCard(h);
+    if(newWeekend)openWeekendGlobe(false);
     return;
   }
 
@@ -7838,6 +7855,7 @@ window.loadWMStage=function(){
     '</div>');
   /* Kurz warten: beim Saisonstart oeffnet sich 60 ms spaeter die Globus-Karte. */
   setTimeout(startWeekendTour,200);
+  if(newWeekend)openWeekendGlobe(true);
 };
 
 window.showWMStandingsTab=function(fromEnd=false){
@@ -9221,7 +9239,7 @@ function triggerDNF(reason){
     if(wmStage < wmLen - 1){
       wmIsFreeWeekend=true;
       saveGame();
-      h+='<button class="btn" onclick="loadWMStage()">🌍 Weiter zu Woche '+(wmStage*2+2)+' (Freies Wochenende)</button>';
+      h+='<button class="btn" onclick="goToWeekendGlobe()">🌍 Weiter zu Woche '+(wmStage*2+2)+' (Freies Wochenende)</button>';
     }else{
       wmStage++;wmIsFreeWeekend=false;
       saveGame();
@@ -9617,7 +9635,7 @@ function finish(){
     if(wmStage < wmLen - 1){
       wmIsFreeWeekend=true;
       saveGame();
-      h+='<button class="btn" onclick="loadWMStage()">🌍 Weiter zu Woche '+(wmStage*2+2)+' (Freies Wochenende)</button>';
+      h+='<button class="btn" onclick="goToWeekendGlobe()">🌍 Weiter zu Woche '+(wmStage*2+2)+' (Freies Wochenende)</button>';
     }else{
       wmStage++;wmIsFreeWeekend=false;
       saveGame();
