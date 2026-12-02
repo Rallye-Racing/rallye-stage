@@ -6777,7 +6777,7 @@ window.loadTrackCode=function(){
   const e=document.createElement('div');e.id='slopeHud';document.body.appendChild(e);
 })();
 let ED=null;
-function edHit(x,y){const lim=ED.P.length-40,m=(HW*3.1)*(HW*3.1);for(let i=0;i<lim;i+=2){const q=ED.P[i],dx=q.x-x,dy=q.y-y;if(dx*dx+dy*dy<m)return true}return false}
+function edHit(x,y){const lim=ED.P.length-40,m=(HW*2)*(HW*2);for(let i=0;i<lim;i+=2){const q=ED.P[i],dx=q.x-x,dy=q.y-y;if(dx*dx+dy*dy<m)return true}return false}
 function edReset(){
   ED.P=[{x:0,y:0,h:-Math.PI/2}];ED.S=[0];
   for(let i=0;i<25;i++){const L=ED.P[ED.P.length-1];ED.P.push({x:L.x+Math.cos(L.h)*STEP,y:L.y+Math.sin(L.h)*STEP,h:L.h});ED.S.push(0)}
@@ -6785,18 +6785,23 @@ function edReset(){
 function edStep(dt){
   if(!ED.drawing||ED.over)return;
   ED.acc+=600*dt;
-  while(ED.acc>=STEP){
+  let guard=0;
+  while(ED.acc>=STEP&&guard++<24){
     ED.acc-=STEP;
     const L=ED.P[ED.P.length-1];
-    const dx=ED.ptr.x-ED.w/2,dy=ED.ptr.y-ED.h/2;let h=L.h;
+    const dx=ED.ptr.x-ED.cw/2,dy=ED.ptr.y-ED.ch/2;let h=L.h;
     if(Math.hypot(dx,dy)>24){const m=STEP/ED_R;h+=Math.max(-m,Math.min(m,ctWrap(Math.atan2(dy,dx)-h)))}
     const x=L.x+Math.cos(h)*STEP,y=L.y+Math.sin(h)*STEP;
-    if(edHit(x,y)){ED.msg='⚠️ Zu nah an der eigenen Strecke – weiter wegsteuern';ED.msgT=1.2;ED.acc=0;break}
+    if(edHit(x,y)){
+      /* Blockiert: den Stift trotzdem weiterdrehen, sonst kommt er nie wieder frei. */
+      L.h=h;ED.msg='⚠️ Zu nah an der eigenen Strecke – weiter wegsteuern';ED.msgT=1.2;ED.acc=0;break;
+    }
     ED.P.push({x,y,h});ED.S.push(CT_BRUSH[ED.brush].s);
   }
+  if(ED.acc>STEP*4)ED.acc=0;
 }
 function edDraw(){
-  const g=ED.g,w=ED.w,hh=ED.h,B=BIOMES[ED.bi],P=ED.P,S=ED.S;
+  const g=ED.g,w=ED.cw,hh=ED.ch,B=BIOMES[ED.bi],P=ED.P,S=ED.S;
   g.setTransform(ED.dpr,0,0,ED.dpr,0,0);
   g.fillStyle=B.g;g.fillRect(0,0,w,hh);
   let z,ox,oy;
@@ -6843,12 +6848,12 @@ function edDraw(){
 }
 function edLoop(t){
   if(!ED)return;
-  const dt=Math.min(.05,(t-ED.t0)/1000||0);ED.t0=t;
+  const dt=Math.min(.25,(t-ED.t0)/1000||0);ED.t0=t;
   if(ED.msgT>0)ED.msgT-=dt;
   edStep(dt);edDraw();ED.raf=requestAnimationFrame(edLoop);
 }
-function edResize(){if(!ED)return;const r=ED.cv.getBoundingClientRect();ED.dpr=window.devicePixelRatio||1;ED.w=r.width;ED.h=r.height;ED.cv.width=Math.round(r.width*ED.dpr);ED.cv.height=Math.round(r.height*ED.dpr)}
-function edClose(){if(!ED)return;cancelAnimationFrame(ED.raf);window.removeEventListener('resize',edResize);ED.root.remove();ED=null;applyTrackWidth()}
+function edResize(){if(!ED)return;const r=ED.cv.getBoundingClientRect();ED.dpr=window.devicePixelRatio||1;ED.cw=r.width;ED.ch=r.height;ED.cv.width=Math.round(r.width*ED.dpr);ED.cv.height=Math.round(r.height*ED.dpr)}
+function edClose(){if(!ED)return;cancelAnimationFrame(ED.raf);window.removeEventListener('resize',edResize);if(ED.up){window.removeEventListener('pointerup',ED.up);window.removeEventListener('blur',ED.up)}ED.root.remove();ED=null;applyTrackWidth()}
 window.openTrackEditor=function(){
   if(ED)return;
   $('ov').classList.add('off');
@@ -6860,7 +6865,7 @@ window.openTrackEditor=function(){
     '<div class="ted-sec" id="tedWd"><span class="ted-lab">Breite</span></div>'+
     '<div class="ted-foot" id="tedAc"></div>';
   document.body.appendChild(root);
-  ED={root,cv:root.querySelector('#tedC'),info:root.querySelector('#tedI'),bi:mapSel>=0?mapSel:0,brush:2,P:[],S:[],drawing:false,over:false,ptr:{x:0,y:0},acc:0,msg:'',msgT:0,t0:performance.now(),w:Math.max(.75,Math.min(1.6,Number(customTrack&&customTrack.w)||1))};
+  ED={root,cv:root.querySelector('#tedC'),info:root.querySelector('#tedI'),bi:mapSel>=0?mapSel:0,brush:2,P:[],S:[],drawing:false,over:false,ptr:{x:0,y:0},acc:0,msg:'',msgT:0,t0:performance.now(),cw:0,ch:0,w:Math.max(.75,Math.min(1.6,Number(customTrack&&customTrack.w)||1))};
   HW=HW_BASE*ED.w;
   root.querySelector('#tedX').addEventListener('click',()=>{edClose();window.openSingleSetup()});
   ED.g=ED.cv.getContext('2d');
@@ -6874,8 +6879,8 @@ window.openTrackEditor=function(){
      skalieren gemeinsam, weil alles mit HW arbeitet. */
   const wBtns=CT_WIDTHS.map((b,i)=>mk(wd,b.n+'<small>'+Math.round(HW_BASE*b.w*2)+' m</small>','tb wd',()=>{ED.w=b.w;HW=HW_BASE*ED.w;sync()}));
   const ovB=mk(ac,'🔍 Übersicht','tb',()=>{ED.over=!ED.over;ED.drawing=false;sync()});
-  mk(ac,'↩️ Zurück','tb',()=>{if(ED.P.length>28){ED.P.length=Math.max(26,ED.P.length-24);ED.S.length=ED.P.length}});
-  mk(ac,'🗑️ Neu','tb',()=>{if(tapTwice('edreset','Strecke komplett löschen? Nochmal tippen'))edReset()});
+  mk(ac,'↩️ Zurück','tb',()=>{if(ED.P.length>28){ED.P.length=Math.max(26,ED.P.length-24);ED.S.length=ED.P.length;ED.acc=0;ED.msgT=0}});
+  mk(ac,'🗑️ Neu','tb',()=>{if(tapTwice('edreset','Strecke komplett löschen? Nochmal tippen')){edReset();ED.acc=0;ED.msgT=0}});
   mk(ac,'✖ Abbrechen','tb',()=>{edClose();window.openSingleSetup()});
   mk(ac,'✅ Fertig','tb go',()=>{
     if(ED.P.length<ED_MINLEN){ED.msg='Strecke zu kurz – bitte weiter zeichnen';ED.msgT=2;return}
@@ -6892,10 +6897,19 @@ window.openTrackEditor=function(){
   }
   sync();
   const rel=e=>{const r=ED.cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
-  ED.cv.addEventListener('pointerdown',e=>{e.preventDefault();ED.ptr=rel(e);ED.drawing=true;try{ED.cv.setPointerCapture(e.pointerId)}catch(_){}});
+  ED.cv.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    if(ED.over)return; /* In der Übersicht wird nicht gezeichnet. */
+    ED.ptr=rel(e);ED.drawing=true;
+    try{ED.cv.setPointerCapture(e.pointerId)}catch(_){}
+  });
   ED.cv.addEventListener('pointermove',e=>{ED.ptr=rel(e)});
   const up=()=>{if(ED)ED.drawing=false};
+  ED.up=up;
   ED.cv.addEventListener('pointerup',up);ED.cv.addEventListener('pointercancel',up);
+  ED.cv.addEventListener('lostpointercapture',up);
+  /* Loslassen außerhalb des Fensters beendet das Zeichnen ebenfalls. */
+  window.addEventListener('pointerup',up);window.addEventListener('blur',up);
   window.addEventListener('resize',edResize);
   edResize();ED.raf=requestAnimationFrame(edLoop);
 };
