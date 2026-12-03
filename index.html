@@ -3725,7 +3725,7 @@ let aiScale=2; // wird vor jedem Lauf aus Liga + Schwierigkeit neu gesetzt
    1 Kontinental-, 2 Weltmeisterschaft), diffScaleValue() nach der Schwierigkeitsstufe.
    aiPace()/aiFieldPace() versorgen sowohl die Rennzeit als auch die erwartete Platzierung,
    damit das Feld nicht auf das Spielertempo nachzieht, aber beide Rechnungen gleich bleiben. */
-const AI_BASE_RELAX=0.90; // KI fährt insgesamt etwas langsamer als das Referenztempo
+const AI_BASE_RELAX=0.84; // KI fährt insgesamt etwas langsamer als das Referenztempo
 const AI_TIER_SCALE=[0.90,1.05,1.15];
 function tierAiScale(){return AI_TIER_SCALE[Math.max(0,Math.min(2,champTier()))]||1}
 function aiPace(){const d=diffScaleValue();return (typeof d==='number'?d:1)*AI_BASE_RELAX*tierAiScale()}
@@ -17213,9 +17213,9 @@ function ghostBuildProfile(g,info){
   /* Kurvenschaerfe relativ zur Etappe: auch auf sanften Strecken gibt es dadurch echte
      Bremspunkte und Driftkurven. kHi = scharfe Kurven (95. Perzentil). */
   const absK=Array.from(ks,Math.abs).sort((a,b)=>a-b),kHi=Math.max(1/300,absK[Math.floor(absK.length*.95)]||0);
-  const VMAX=560,ACC=230,BRK=560;
+  const VMAX=560,ACC=150,BRK=560;
   const v=new Float32Array(N),lim=new Float32Array(N);
-  for(let j=0;j<N;j++){const r=Math.abs(ks[j])/kHi;lim[j]=VMAX*grip/(1+.9*Math.pow(r,1.5))}
+  for(let j=0;j<N;j++){const r=Math.abs(ks[j])/kHi;lim[j]=VMAX*grip/(1+.62*Math.pow(r,1.3))}
   v[0]=25;
   for(let j=1;j<N;j++){const ds=Math.max(1,cd[i0+j]-cd[i0+j-1]);v[j]=Math.min(lim[j],Math.sqrt(v[j-1]*v[j-1]+2*ACC*ds))}
   for(let j=N-2;j>=0;j--){const ds=Math.max(1,cd[i0+j+1]-cd[i0+j]);v[j]=Math.min(v[j],Math.sqrt(v[j+1]*v[j+1]+2*BRK*ds))}
