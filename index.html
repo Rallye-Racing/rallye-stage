@@ -17915,12 +17915,15 @@ function resetGaragePreviewOrbit(){
 /* Hebebühne fuer die Garage: zwei offene Fahrbahnen auf vier Stuetzen. Zwischen den
    Bahnen bleibt alles frei, damit die Kamera von unten den Unterboden zeigen kann.
    Der Grundriss folgt dem Fahrzeug, die Hoehe richtet sich nach dessen Hoehe. */
-function buildGarageLift(bodySize,deckHeight){
+function buildGarageLift(bodySize,deckHeight,wheelGeom){
   const size=bodySize||new T.Vector3(60,28,26);
   const long=Math.max(size.x,size.z),wide=Math.min(size.x,size.z);
   const alongZ=size.z>=size.x;
   const deckY=Math.max(14,Number.isFinite(deckHeight)?deckHeight:size.y*1.15);
-  const deckH=2.2,runW=wide*.27,runL=long*.98,off=wide*.30;
+  /* Fahrbahnen: schmal und genau unter den Reifen, nicht unter dem ganzen Auto. */
+  const runW=wheelGeom?Math.max(2.4,wheelGeom.width*1.14):wide*.26;
+  const off=wheelGeom?wheelGeom.off:wide*.36;
+  const deckH=2.0,runL=long*.98;
   const g=new T.Group();g.name='Garage-Hebebuehne';
   const mk=(color,roughness,metalness)=>new T.MeshStandardMaterial({color,roughness,metalness});
   const deckMat=mk(0x8f979d,.45,.7),steel=mk(0x6c747a,.52,.62),dark=mk(0x2a2e32,.82,.18),hazard=mk(0xd7a92f,.62,.18);
@@ -17955,8 +17958,9 @@ function buildGarageLift(bodySize,deckHeight){
     cyl.position.set(px,postH*.45,pz);cyl.castShadow=true;g.add(cyl);
   }
   /* Kleines Steuergeraet neben der Buehne. */
-  const ctrlX=alongZ?-(postX+5):-(long*.52);
-  box(3.2,5.0,2.8,ctrlX,2.5,alongZ?long*.22:0,dark);
+  const ctrlX=alongZ?-(off+6):-(long*.34);
+  const ctrlZ=alongZ?-(long*.34):-(off+6);
+  box(3.2,5.0,2.8,ctrlX,2.5,ctrlZ,dark);
   /* Weiches Licht im offenen Mittelteil, damit der Unterboden nicht schwarz bleibt. */
   const under=new T.PointLight(0xffeac8,.9,Math.max(34,deckY*2.8),2);
   under.position.set(0,deckY*.45,0);g.add(under);
@@ -18066,29 +18070,61 @@ function rebuildGaragePreviewModel(){
   root.position.set(0,0,0);root.updateMatrixWorld(true);
   // Einzelne Räder (z. B. vorne links) können im GLB auf anderer Höhe liegen. Alle vier
   // werden hier auf das Niveau der Mehrheit gebracht (nach oben UND unten), damit keines schwebt.
+  let wheelBoxes=[],wheelContactY=null;
   {
-    const bottoms=lanciaWheelPivots.map(w=>{const n=nodeMap.get(w.node);if(!n)return NaN;n.updateWorldMatrix(true,true);return new T.Box3().setFromObject(n,true).min.y;});
-    const valid=bottoms.filter(Number.isFinite).sort((a,b)=>a-b);
-    if(valid.length===4){
-      const level=(valid[1]+valid[2])/2; // exakte Vertex-Messung (precise), nicht nur Hüllquader
-      lanciaWheelPivots.forEach((w,i)=>{
-        const delta=level-bottoms[i];
-        if(Math.abs(delta)<=.0005)return;
-        const host=nodeMap.get(w.suspensionObject||w.node);
+    /* Radmitten statt Huellbox-Unterkanten vergleichen: Ein gelenktes Vorderrad hat
+       eine groessere Box, wodurch die Unterkante zu hoch liegt und genau dieses Rad
+       anschliessend schwebte. Die Mitte der Box ist auch bei Drehung korrekt. */
+    const measure=()=>lanciaWheelPivots.map(w=>{
+      const n=nodeMap.get(w.node);if(!n)return null;
+      n.updateWorldMatrix(true,true);
+      const b=new T.Box3().setFromObject(n,true);
+      return b.isEmpty()?null:{b,cy:b.getCenter(new T.Vector3()).y,h:b.max.y-b.min.y,w};
+    }).filter(Boolean);
+    let info=measure();
+    if(info.length===4){
+      const cys=info.map(i=>i.cy).sort((a,b)=>a-b);
+      const level=(cys[1]+cys[2])/2;
+      const radii=info.map(i=>i.h*.5).sort((a,b)=>a-b);
+      const tyreR=(radii[1]+radii[2])/2;
+      info.forEach(i=>{
+        const delta=level-i.cy;
+        if(Math.abs(delta)<.0004)return;
+        const host=nodeMap.get(i.w.suspensionObject||i.w.node);
         if(!host||!host.parent)return;
         host.parent.updateWorldMatrix(true,false);
         const k=new T.Vector3(0,1,0).applyMatrix3(new T.Matrix3().setFromMatrix4(host.parent.matrixWorld)).y;
         if(Math.abs(k)>1e-7)host.position.y+=delta/k;
       });
       root.updateMatrixWorld(true);
+      info=measure();
+      wheelContactY=level-tyreR;
     }
+    wheelBoxes=info.map(i=>i.b);
   }
-  const wheelBoxes=lanciaWheelPivots.map(w=>nodeMap.get(w.node)).filter(Boolean).map(n=>new T.Box3().setFromObject(n,true)).filter(b=>!b.isEmpty());
+  /* Reifenstellung exakt aus dem Modell: je Seite die Radmitte und die Reifenbreite.
+     Damit sitzen die Fahrbahnen der Buehne mittig unter den Reifen statt breit
+     darunter zu verlaufen. */
+  const wheelGeom=(()=>{
+    if(wheelBoxes.length!==4)return null;
+    const centers=wheelBoxes.map(b=>b.getCenter(new T.Vector3()));
+    const side=s=>{
+      const list=wheelBoxes.filter((b,i)=>centers[i].z*s>0);
+      if(!list.length)return null;
+      const zc=list.reduce((a,b)=>a+b.getCenter(new T.Vector3()).z,0)/list.length;
+      const width=list.reduce((a,b)=>Math.max(a,b.max.z-b.min.z),0);
+      return {z:zc,width};
+    };
+    const left=side(-1),right=side(1);
+    if(!left||!right)return null;
+    return {off:(Math.abs(left.z)+Math.abs(right.z))/2,width:Math.max(left.width,right.width)};
+  })();
   if(wheelBoxes.length===4){
-    const contactY=Math.max(...wheelBoxes.map(b=>b.min.y));
+    const contactY=Number.isFinite(wheelContactY)?wheelContactY:Math.min(...wheelBoxes.map(b=>b.min.y));
     const wc=new T.Box3();wheelBoxes.forEach(b=>wc.union(b));
     const wcc=wc.getCenter(new T.Vector3());
-    root.position.set(-wcc.x,-contactY,-wcc.z);
+    /* Minimal in die Buehne absenken: so liegt der Reifen sichtbar auf und schwebt nicht. */
+    root.position.set(-wcc.x,-contactY-.18,-wcc.z);
   }else{
     root.position.set(-bodyCenter.x,-bodyBounds.min.y,-bodyCenter.z);
   }
@@ -18104,7 +18140,7 @@ function rebuildGaragePreviewModel(){
   if(garagePreviewLift){garagePreviewScene.remove(garagePreviewLift.group);garagePreviewLift=null;}
   const ceiling=76*roomScale-6;
   const liftY=Math.max(14,Math.min(bodySize.y*.75,ceiling-bodySize.y-4));
-  const lift=buildGarageLift(bodySize,liftY);
+  const lift=buildGarageLift(bodySize,liftY,wheelGeom);
   if(lift){garagePreviewLift=lift;garagePreviewScene.add(lift.group);}
   const deckY=lift?lift.deckY:0;
   garagePreviewDeckY=deckY;garagePreviewAlongZ=!!(lift&&lift.alongZ);
