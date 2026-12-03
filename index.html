@@ -18251,8 +18251,11 @@ function rebuildGaragePreviewModel(){
      (= Mitte der Radstände): sonst dreht sich das Auto um einen Punkt, der vor oder
      hinter seiner Mitte liegt. */
   garagePreviewRoot.updateWorldMatrix(true,true);
-  const carCenter=new T.Box3().setFromObject(garagePreviewRoot).getCenter(new T.Vector3());
-  garagePreviewTarget.set(carCenter.x,Math.max(deckY+6,carCenter.y),carCenter.z);
+  /* Karosseriemitte (bodyCenter, ohne Upgrade-Traeger) statt Mitte der Radstaende:
+     die liegt bei diesem Modell vor/hinter der sichtbaren Fahrzeugmitte, wodurch der
+     Wagen beim Drehen um einen falschen Punkt schwenkte. */
+  const bodyMid=bodyCenter.clone().applyMatrix4(root.matrixWorld);
+  garagePreviewTarget.set(bodyMid.x,Math.max(deckY+6,bodyMid.y),bodyMid.z);
   garagePreviewCenterX=garagePreviewTarget.x;garagePreviewCenterZ=garagePreviewTarget.z;
   garagePreviewCenterY=garagePreviewTarget.y;garagePreviewBellyY=deckY+Math.max(3,bodySize.y*.2);
   const firstCameraPose=!garagePreviewHome;
