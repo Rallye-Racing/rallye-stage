@@ -17843,7 +17843,7 @@ loadLanciaMainVehicle();
 let garagePreviewRenderer=null,garagePreviewScene=null,garagePreviewCamera=null,garagePreviewRoot=null;
 let garagePreviewLift=null;
 let garagePreviewCanvas=null,garagePreviewRaf=0,garagePreviewLast=0,garagePreviewSizeW=0,garagePreviewSizeH=0,garagePreviewWaitTimer=0,garagePreviewWaitAttempts=0;
-let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageUnderViewOn=false,garagePreviewCenterY=0,garagePreviewBellyY=0,garagePreviewRig=null;
+let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageUnderViewOn=false,garagePreviewCenterY=0,garagePreviewBellyY=0,garagePreviewRig=null,garagePreviewCarRise=null;
 /* Buehne und Auto werden als ein Bauteil gedreht: 90° gegen den Uhrzeigersinn. */
 const GARAGE_RIG_ROTATION=Math.PI/2;
 let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePreviewPhi=1.25,garagePreviewDistance=190,garagePreviewMinDistance=70,garagePreviewMaxDistance=430,garagePreviewDrag=null,garagePreviewHome=null;
@@ -17892,6 +17892,7 @@ function updateGaragePreviewCamera(){
    so weit nach unten zu ziehen, weil der Boden den Abstand sonst stark kuerzt. */
 window.garageUnderbodyView=function(){
   if(!garagePreviewCamera)return;
+  if(garageIntro.on)endGarageIntro();
   garageUnderViewOn=!garageUnderViewOn;
   if(!garageUnderViewOn){resetGaragePreviewOrbit();return;}
   const deck=garagePreviewDeckY||0,r=garagePreviewRadius||40;
@@ -17914,6 +17915,58 @@ function resetGaragePreviewOrbit(){
   if(!garagePreviewHome)return;
   garagePreviewTheta=garagePreviewHome.theta;garagePreviewPhi=garagePreviewHome.phi;garagePreviewDistance=garagePreviewHome.distance;updateGaragePreviewCamera();
 }
+/* ===== Einfahrt-Animation beim Öffnen der Garage =====
+   Rolltor fährt auf, das Auto rollt herein, hält auf der Bühne und wird angehoben.
+   Die Schritte lesen den aktuellen Aufbau (Tor, Fahrbahnen, Auto) in jedem Frame neu,
+   damit ein Teilewechsel die Animation nicht mit alten Objekten weiterlaufen lässt. */
+let garageIntro={on:false,start:0};
+const garageIntroDrive=118,garageIntroTotal=7.8;
+const garageClamp01=v=>v<0?0:v>1?1:v;
+const garageSmooth=t=>{t=garageClamp01(t);return t*t*(3-2*t)};
+const garageSmoothIO=t=>{t=garageClamp01(t);return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2};
+function garageIntroDoor(v){
+  const door=garagePreviewRoom&&garagePreviewRoom.userData&&garagePreviewRoom.userData.door;
+  if(door&&door.group)door.group.position.y=door.openY*garageClamp01(v);
+}
+function garageIntroDeck(v){
+  const off=-Math.max(0,(garagePreviewDeckY||0)-.6)*(1-garageClamp01(v));
+  if(garagePreviewLift&&garagePreviewLift.deck)garagePreviewLift.deck.position.y=off;
+  if(garagePreviewCarRise)garagePreviewCarRise.position.y=off;
+}
+function garageIntroDriveIn(v){
+  if(garagePreviewRoot)garagePreviewRoot.position.x=garageIntroDrive*(1-garageClamp01(v));
+}
+function garageIntroSettled(){garageIntroDoor(1);garageIntroDeck(1);garageIntroDriveIn(1);}
+function startGarageIntro(){
+  if(!garagePreviewScene||!garagePreviewRoot||!garagePreviewLift)return;
+  garageIntro.on=true;garageIntro.start=performance.now();garageUnderViewOn=false;
+  garageIntroDoor(0);garageIntroDeck(0);garageIntroDriveIn(0);
+  garagePreviewTarget.set(0,22,-20);garagePreviewTheta=.58;garagePreviewPhi=1.42;garagePreviewDistance=158;
+  updateGaragePreviewCamera();
+}
+function endGarageIntro(){
+  if(!garageIntro.on)return;
+  garageIntro.on=false;garageIntroSettled();resetGaragePreviewOrbit();
+}
+/* Die Animation laeuft nach Uhrzeit, nicht nach Frameschritten: so bleibt sie auch
+   auf langsamen Rechnern gleich lang und springt statt zu kriechen. */
+function garageIntroStep(now){
+  if(!garageIntro.on)return;
+  if(!garagePreviewLift||!garagePreviewRoot||!garagePreviewCarRise){garageIntro.on=false;return;}
+  const t=Math.max(0,(now-garageIntro.start)/1000);
+  garageIntroDoor(garageSmoothIO((t-.2)/1.5));
+  garageIntroDriveIn(garageSmoothIO((t-1.35)/2.9));
+  garageIntroDeck(garageSmooth((t-4.4)/2.0));
+  /* Kamera: erst Tor und Bühne im Blick, am Ende zurück in den gewohnten Orbit. */
+  const back=garageSmooth((t-6.2)/1.4);
+  const home=garagePreviewHome||{theta:.68,phi:.92,distance:190};
+  garagePreviewTarget.set(0,22+back*((garagePreviewCenterY||22)-22),-20*(1-back));
+  garagePreviewTheta=.58+back*(home.theta-.58);
+  garagePreviewPhi=1.42+back*(home.phi-1.42);
+  garagePreviewDistance=158+back*(home.distance-158);
+  updateGaragePreviewCamera();
+  if(t>garageIntroTotal)endGarageIntro();
+}
 /* Hebebühne fuer die Garage: zwei offene Fahrbahnen auf vier Stuetzen. Zwischen den
    Bahnen bleibt alles frei, damit die Kamera von unten den Unterboden zeigen kann.
    Der Grundriss folgt dem Fahrzeug, die Hoehe richtet sich nach dessen Hoehe. */
@@ -17927,26 +17980,28 @@ function buildGarageLift(bodySize,deckHeight,wheelGeom){
   const off=wheelGeom?wheelGeom.off:wide*.36;
   const deckH=2.0,runL=long*.98;
   const g=new T.Group();g.name='Garage-Hebebuehne';
+  /* Die Fahrbahnen liegen in einer eigenen Gruppe, die beim Anheben nach oben faehrt. */
+  const deck=new T.Group();deck.name='Hebebuehne-Fahrbahnen';g.add(deck);
   const mk=(color,roughness,metalness)=>new T.MeshStandardMaterial({color,roughness,metalness});
   const deckMat=mk(0x8f979d,.45,.7),steel=mk(0x6c747a,.52,.62),dark=mk(0x2a2e32,.82,.18),hazard=mk(0xd7a92f,.62,.18);
-  const box=(w,h,d,x,y,z,material)=>{
+  const box=(w,h,d,x,y,z,material,parent)=>{
     const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),material);
-    mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;g.add(mesh);return mesh;
+    mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;(parent||g).add(mesh);return mesh;
   };
   for(const side of [-1,1]){
-    if(alongZ)box(runW,deckH,runL,side*off,deckY-deckH*.5,0,deckMat);
-    else box(runL,deckH,runW,0,deckY-deckH*.5,side*off,deckMat);
+    if(alongZ)box(runW,deckH,runL,side*off,deckY-deckH*.5,0,deckMat,deck);
+    else box(runL,deckH,runW,0,deckY-deckH*.5,side*off,deckMat,deck);
     /* Gelbe Warnkanten an beiden Enden jeder Bahn. */
     for(const e of [-1,1]){
-      if(alongZ)box(runW+.6,deckH+.4,2.2,side*off,deckY-deckH*.5,e*(runL*.5-1.4),hazard);
-      else box(2.2,deckH+.4,runW+.6,e*(runL*.5-1.4),deckY-deckH*.5,side*off,hazard);
+      if(alongZ)box(runW+.6,deckH+.4,2.2,side*off,deckY-deckH*.5,e*(runL*.5-1.4),hazard,deck);
+      else box(2.2,deckH+.4,runW+.6,e*(runL*.5-1.4),deckY-deckH*.5,side*off,hazard,deck);
     }
   }
   /* Quertraeger verbinden die Bahnen an den Enden, ohne die Mitte zu schliessen. */
   const span=off*2+runW;
   for(const e of [-1,1]){
-    if(alongZ)box(span,.7,1.5,0,deckY-deckH-.55,e*long*.47,steel);
-    else box(1.5,.7,span,e*long*.47,deckY-deckH-.55,0,steel);
+    if(alongZ)box(span,.7,1.5,0,deckY-deckH-.55,e*long*.47,steel,deck);
+    else box(1.5,.7,span,e*long*.47,deckY-deckH-.55,0,steel,deck);
   }
   /* Vier Stuetzen mit Fuessen und Hydraulikzylindern – ausserhalb der Fahrbahnen. */
   const postX=alongZ?off+runW*.5+1.3:long*.44;
@@ -17966,7 +18021,7 @@ function buildGarageLift(bodySize,deckHeight,wheelGeom){
   /* Weiches Licht im offenen Mittelteil, damit der Unterboden nicht schwarz bleibt. */
   const under=new T.PointLight(0xffeac8,.9,Math.max(34,deckY*2.8),2);
   under.position.set(0,deckY*.45,0);g.add(under);
-  return {group:g,deckY,alongZ};
+  return {group:g,deck,deckY,alongZ};
 }
 function rebuildGaragePreviewModel(){
   if(!garagePreviewScene||!lanciaModelReady||!lanciaFitGroup)return false;
@@ -18089,7 +18144,10 @@ function rebuildGaragePreviewModel(){
       const cys=info.map(i=>i.cy).sort((a,b)=>a-b);
       const level=(cys[1]+cys[2])/2;
       const radii=info.map(i=>i.h*.5).sort((a,b)=>a-b);
-      const tyreR=(radii[1]+radii[2])/2;
+      /* Kleinster gemessener Radius ist der echte Reifenradius: gelenkte Raeder
+         haben durch die Drehung eine groessere Huellbox, ihr Mittelwert lag zu
+         hoch – genau dadurch schwebte das Auto minimal ueber der Buehne. */
+      const tyreR=radii[0];
       info.forEach(i=>{
         const delta=level-i.cy;
         if(Math.abs(delta)<.0004)return;
@@ -18136,7 +18194,12 @@ function rebuildGaragePreviewModel(){
   garagePreviewRadius=radius;
   /* Der Raum waechst mit dem Auto; die Kamera bleibt innerhalb der Werkstatt. */
   const roomScale=Math.max(.72,Math.min(2.4,radius/34));
-  if(garagePreviewRoom)garagePreviewRoom.scale.setScalar(roomScale);
+  if(garagePreviewRoom){
+    garagePreviewRoom.scale.setScalar(roomScale);
+    /* Die Clipping-Ebene des Rolltors liegt in Weltkoordinaten, der Raum ist skaliert. */
+    const doorCfg=garagePreviewRoom.userData&&garagePreviewRoom.userData.door;
+    if(doorCfg&&doorCfg.plane)doorCfg.plane.constant=doorCfg.top*roomScale;
+  }
   /* Hebebühne: Das Auto steht auf zwei offenen Fahrbahnen, die Mitte bleibt frei,
      damit die Kamera von unten den Unterboden zeigen kann. Die Hoehe richtet sich
      nach dem Auto – hoch genug fuer den Blick darunter, aber unter der Decke. */
@@ -18155,7 +18218,10 @@ function rebuildGaragePreviewModel(){
   /* Drehscheibe: Pivot um die Fahrzeugmitte, damit das Auto nicht um eine Ecke eiert. */
   const turntable=new T.Group();turntable.name='Garage-Turntable';turntable.add(root);
   turntable.position.y=deckY;
-  rig.add(turntable);garagePreviewRoot=turntable;
+  /* Eigene Gruppe fuer das Auto: sie faehrt mit der Fahrbahn nach oben und traegt
+     waehrend der Einfahrt die Vorwaertsbewegung. */
+  const carRise=new T.Group();carRise.name='Garage-Auto-Hub';carRise.add(turntable);
+  rig.add(carRise);garagePreviewCarRise=carRise;garagePreviewRoot=turntable;
   garagePreviewTarget.set(0,deckY+Math.max(7,bodySize.y*.52),0);
   garagePreviewCenterY=garagePreviewTarget.y;garagePreviewBellyY=deckY+Math.max(3,bodySize.y*.2);
   const firstCameraPose=!garagePreviewHome;
@@ -18169,6 +18235,7 @@ function rebuildGaragePreviewModel(){
   /* Nahe Ebene weit vorn und Fernebene dicht: sonst flimmern duenne Teile wie
      Scheibenrahmen und Reifenbaender (Z-Fighting) auf dem nahen Showroom-Bild. */
   garagePreviewCamera.near=Math.max(1.2,radius*.08);garagePreviewCamera.far=dist*7;garagePreviewCamera.updateProjectionMatrix();
+  garageIntro.on=false;garageIntroSettled();
   startGaragePreviewFlash();
   return true;
 }
@@ -18201,8 +18268,15 @@ function buildGarageRoom(scene,accent){
   const floor=new T.Mesh(new T.PlaneGeometry(1400,1400),conc);floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;g.add(floor);
   box(112,.8,1.4,bay,0,.4,52);box(112,.8,1.4,bay,0,.4,-52);
   box(1.4,.8,106,bay,-56,.4,0);box(1.4,.8,106,bay,56,.4,0);
-  // Raumhülle (Rückwand, Seiten, Frontwand hinter der Kamera, Decke)
-  box(196,78,6,wall,0,39,-78);box(196,16,7,wallLow,0,8,-78);
+  // Raumhülle: die Rückwand hat eine echte Toröffnung, damit das Auto herein- und hinausfahren kann
+  const doorTop=67;
+  box(62,78,6,wall,-67,39,-78);box(62,78,6,wall,67,39,-78);
+  box(72,78-doorTop,6,wall,0,(78+doorTop)*.5,-78);
+  box(62,16,7,wallLow,-67,8,-78);box(62,16,7,wallLow,67,8,-78);
+  /* Zufahrt hinter dem Tor: dunkler Asphalt statt Blick ins Nichts. */
+  const apron=new T.Mesh(new T.PlaneGeometry(200,180),surf({color:0x211f1b,roughness:.96,metalness:.02}));
+  apron.rotation.x=-Math.PI/2;apron.position.set(0,.42,-152);apron.receiveShadow=true;g.add(apron);
+  const yardLight=new T.PointLight(0xffd7a2,.85,210,2);yardLight.position.set(14,36,-104);g.add(yardLight);
   box(6,78,210,wall,-95,39,26);box(7,16,210,wallLow,-95,8,26);
   box(6,78,210,wall,95,39,26);box(7,16,210,wallLow,95,8,26);
   box(196,78,6,wall,0,39,134);box(196,16,7,wallLow,0,8,134);
@@ -18211,9 +18285,15 @@ function buildGarageRoom(scene,accent){
   for(const z of [-70,-10,46])box(194,4,7,dark,0,74,z);
   box(46,2,14,lamp,-34,70,-48);box(46,2,14,lamp,34,70,-48);
   box(46,2,14,lamp,-34,70,24);box(46,2,14,lamp,34,70,24);
-  // Rolltor an der Rückwand
-  for(let i=0;i<8;i++)box(70,6.4,3,shutter,0,17+i*6.6,-74);
-  box(76,4,4,dark,0,13,-74);
+  // Rolltor in der Öffnung: fährt beim Öffnen nach oben und verschwindet hinter dem Sturz
+  const doorG=new T.Group();doorG.name='Werkstatt-Rolltor';g.add(doorG);
+  const doorRail=surf({color:0x2a2722,roughness:.7,metalness:.35});
+  /* Zehn Lamellen von der Schwelle bis zum Sturz: das geschlossene Tor reicht bis auf den Boden. */
+  for(let i=0;i<10;i++){
+    const panel=new T.Mesh(new T.BoxGeometry(70,6.4,3),shutter);
+    panel.position.set(0,3.7+i*6.6,-74);panel.receiveShadow=true;doorG.add(panel);
+  }
+  {const rail=new T.Mesh(new T.BoxGeometry(74,4,4),doorRail);rail.position.set(0,2.6,-74);rail.receiveShadow=true;doorG.add(rail);}
   box(4,66,5,yellow,-38,45,-74);box(4,66,5,yellow,38,45,-74);
   box(150,2.6,2.2,accentMat,0,64,-75);
   // Werkbank und Werkzeugwand links
@@ -18241,6 +18321,11 @@ function buildGarageRoom(scene,accent){
   lx.fillStyle=lg;lx.fillRect(0,0,128,128);
   const pool=new T.Mesh(new T.PlaneGeometry(120,120),new T.MeshBasicMaterial({map:new T.CanvasTexture(lc),transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.5}));
   pool.rotation.x=-Math.PI/2;pool.position.y=.4;g.add(pool);
+  /* Clipping-Ebene an der Oberkante der Toröffnung: das hochfahrende Tor verschwindet
+     sauber hinter dem Sturz, statt durch Decke und Wand zu ragen. */
+  const doorClip=new T.Plane(new T.Vector3(0,-1,0),doorTop);
+  for(const m of [shutter,doorRail]){m.clippingPlanes=[doorClip];m.clipShadows=true;m.needsUpdate=true;}
+  g.userData.door={group:doorG,openY:70,top:doorTop,plane:doorClip};
   scene.add(g);return g;
 }
 function initGaragePreviewRenderer(){
@@ -18251,6 +18336,7 @@ function initGaragePreviewRenderer(){
   garagePreviewCanvas.style.cssText='width:100%;height:100%;display:block;pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none';
   garagePreviewCanvas.addEventListener('pointerdown',e=>{
     if(e.pointerType==='mouse'&&e.button!==0)return;
+    if(garageIntro.on)endGarageIntro();
     garagePreviewDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
     garagePreviewCanvas.setPointerCapture?.(e.pointerId);garagePreviewCanvas.style.cursor='grabbing';e.preventDefault();
   });
@@ -18266,9 +18352,9 @@ function initGaragePreviewRenderer(){
   garagePreviewCanvas.addEventListener('pointercancel',endGarageDrag);
   garagePreviewCanvas.addEventListener('lostpointercapture',()=>{garagePreviewDrag=null;if(garagePreviewCanvas)garagePreviewCanvas.style.cursor='grab';});
   garagePreviewCanvas.addEventListener('wheel',e=>{
-    e.preventDefault();garagePreviewDistance=Math.max(garagePreviewMinDistance,Math.min(garagePreviewMaxDistance,garagePreviewDistance*Math.exp(e.deltaY*.0011)));updateGaragePreviewCamera();
+    e.preventDefault();if(garageIntro.on)endGarageIntro();garagePreviewDistance=Math.max(garagePreviewMinDistance,Math.min(garagePreviewMaxDistance,garagePreviewDistance*Math.exp(e.deltaY*.0011)));updateGaragePreviewCamera();
   },{passive:false});
-  garagePreviewCanvas.addEventListener('dblclick',e=>{e.preventDefault();resetGaragePreviewOrbit();});
+  garagePreviewCanvas.addEventListener('dblclick',e=>{e.preventDefault();if(garageIntro.on)endGarageIntro();else resetGaragePreviewOrbit();});
   garagePreviewCanvas.addEventListener('contextmenu',e=>e.preventDefault());
   try{
     garagePreviewRenderer=new T.WebGLRenderer({canvas:garagePreviewCanvas,antialias:true,alpha:true,powerPreference:'low-power'});
@@ -18279,6 +18365,8 @@ function initGaragePreviewRenderer(){
     garagePreviewRenderer.toneMappingExposure=1.08;
     garagePreviewRenderer.shadowMap.enabled=true;
     garagePreviewRenderer.shadowMap.type=T.PCFSoftShadowMap;
+    /* Noetig fuer die Clipping-Ebene des Rolltors. */
+    garagePreviewRenderer.localClippingEnabled=true;
   }catch(err){console.warn('Garage-3D-Vorschau konnte nicht initialisiert werden.',err);garagePreviewRenderer=null;return false;}
   garagePreviewScene=new T.Scene();
   garagePreviewCamera=new T.PerspectiveCamera(46,2.2,.1,2500);
@@ -18330,6 +18418,7 @@ function garagePreviewFrame(now){
       }
     }
   }
+  garageIntroStep(now);
   garagePreviewRenderer.render(garagePreviewScene,garagePreviewCamera);
   garagePreviewRaf=requestAnimationFrame(garagePreviewFrame);
 }
@@ -18349,6 +18438,7 @@ window.mountGarage3DPreview=function(host){
   host.appendChild(garagePreviewCanvas);
   if(!rebuildGaragePreviewModel()){host.textContent='3D-Modell wird vorbereitet …';return;}
   const contact=garagePreviewScene.userData.contactShadow;if(contact){const b=new T.Box3().setFromObject(garagePreviewRoot),sz=b.getSize(new T.Vector3());contact.scale.set(Math.max(1,sz.x/88),1,Math.max(1,sz.z/48));}
+  startGarageIntro();
   if(!garagePreviewRaf){garagePreviewLast=0;garagePreviewRaf=requestAnimationFrame(garagePreviewFrame);}
 };
 /* Die Attribution für das CC-BY-4.0-Modell steht jetzt in den Einstellungen unter „📜 Credits“. */
