@@ -545,6 +545,15 @@ html,body{background:#2b2142!important}
 .gws-foot{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:2px;padding-top:11px;border-top:1px solid rgba(244,239,225,.14)}
 .gws-foot .btn{margin:0;min-height:42px;font-size:11px}
 .gws .impact{background:rgba(0,0,0,.28);border-color:rgba(244,239,225,.09);border-radius:5px}
+/* Wirkungsblock standardmäßig zugeklappt (Details/Summary, ohne JS). */
+.gws .impact-fold{margin:6px 0 0}
+.gws .impact-fold>summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;list-style:none;padding:3px 0;font:700 9px/1.2 "Chakra Petch",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#b3a888;transition:color .15s}
+.gws .impact-fold>summary::-webkit-details-marker{display:none}
+.gws .impact-fold>summary:before{content:"▸";color:#e8c96f;font-size:10px;line-height:1}
+.gws .impact-fold[open]>summary:before{content:"▾"}
+.gws .impact-fold>summary:hover{color:#f0e6cd}
+.gws .impact-fold[open]>summary{color:#e7e0cd}
+.gws .impact-fold .impact{margin-top:4px}
 .gws .tune-panel{max-width:none;background:rgba(0,0,0,.22);border-radius:5px}
 /* Die zweispaltige Werkstatt braucht die breite Karte (940 px). Darunter stapelt sie,
    damit Teilekarten und Buttons nie in eine zu schmale Spalte gequetscht werden. */
@@ -3635,12 +3644,13 @@ function partImpactHtml(cat,i,bump){
   const next=partStatsWith(cat,i,!!bump);
   if(!cur||!next)return '';
   const title=bump?uiT('Wirkung der nächsten Stufe','Effect of the next level'):uiT('Wirkung gegenüber aktuell','Effect vs. current setup');
-  return '<div class="impact"><div class="impact-h">📈 '+title+'</div>'+
+  /* Zugeklappt, damit die Teilekarten ruhig bleiben: ein Klick zeigt die Werte weiterhin. */
+  return '<details class="impact-fold"><summary>📈 '+title+'</summary><div class="impact">'+
     impactRow(uiT('Top-Speed','Top speed'),cur.topSpd,next.topSpd,65)+
     impactRow(uiT('Beschleunigung','Acceleration'),cur.acc,next.acc,65)+
     impactRow(uiT('Kurven-Grip','Corner grip'),cur.grip,next.grip,62)+
     impactRow(uiT('Handling & Aero','Handling & aero'),cur.turn*cur.aero,next.turn*next.aero,33)+
-  '</div>';
+  '</div></details>';
 }
 
 const SPONSORS=[
