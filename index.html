@@ -17916,10 +17916,11 @@ let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageU
 const GARAGE_RIG_ROTATION=Math.PI/2;
 let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePreviewPhi=1.25,garagePreviewDistance=190,garagePreviewMinDistance=70,garagePreviewMaxDistance=430,garagePreviewDrag=null,garagePreviewHome=null;
 /* Teilewechsel in der 3D-Bühne: Das neue Teil fährt kurz an seinen Platz, statt dass
-   die Materialien mehrere Sekunden rot blinken. Räder fallen nacheinander ein,
-   Aero-Teile klappen herunter, Motor und Chassis setzen sich von oben bzw. unten ein. */
+   die Materialien mehrere Sekunden rot blinken. Räder fallen nacheinander ein, das
+   Aero-Kit setzt sich von oben ein, Motor kommt von oben, Chassis von unten. Die
+   Abstände sind in Welt-Einheiten angegeben, damit sie am Modell wirklich sichtbar sind. */
 let garagePreviewPendingMount=null,garageMount=null;
-const garageMountDuration=520;
+const garageMountDuration=620;
 window.queueGaragePreviewMount=function(category,fromIndex,toIndex){
   garagePreviewPendingMount={category,fromIndex:Number.isFinite(fromIndex)?fromIndex:null,toIndex:Number.isFinite(toIndex)?toIndex:null};
 };
@@ -17956,9 +17957,18 @@ function garageVerticalMove(node){
 }
 function garageMountItem(node,opts){
   if(!node||!opts)return null;
-  return {node,axis:opts.axis||'y',from:Number(opts.from)||0,delay:Number(opts.delay)||0,pivot:opts.pivot||null,
-    factor:Number.isFinite(opts.factor)&&opts.factor?opts.factor:1,
-    baseX:node.position.x,baseY:node.position.y,baseZ:node.position.z,baseRotZ:node.rotation.z};
+  const it={node,axis:'y',from:Number(opts.from)||0,delay:Number(opts.delay)||0,factor:1,
+    baseX:node.position.x,baseY:node.position.y,baseZ:node.position.z};
+  /* opts.world ist der Abstand in Welt-Einheiten (20 = von 20 Einheiten über dem Auto
+     herabfallen). Der Wert wird über die Aufhängungs-Achse in lokale Einheiten
+     umgerechnet, damit jedes Bauteil gleich weit und in dieselbe Richtung fährt –
+     unabhängig davon, wie sein Elternknoten skaliert und gedreht ist. */
+  if(Number.isFinite(opts.world)){
+    const move=garageVerticalMove(node);
+    it.axis=move.axis;it.factor=move.factor||1;
+    it.from=(opts.world||0)/(it.factor||1);
+  }
+  return it;
 }
 function garageMountStep(now){
   if(!garageMount)return;
@@ -17969,12 +17979,7 @@ function garageMountStep(now){
     if(p<0){running=true;continue}
     const e=1-Math.pow(1-Math.min(1,p),3),left=1-e;
     if(left>0)running=true;
-    if(it.axis==='z'&&it.pivot){
-      const a=it.from*left,c=it.pivot,cos=Math.cos(a),sin=Math.sin(a);
-      it.node.rotation.z=it.baseRotZ+a;
-      it.node.position.x=c.x-(cos*c.x-sin*c.y);
-      it.node.position.y=c.y-(sin*c.x+cos*c.y);
-    }else if(it.axis==='x'){
+    if(it.axis==='x'){
       it.node.position.x=it.baseX+it.from*left*it.factor;
     }else if(it.axis==='t'){
       it.node.position.z=it.baseZ+it.from*left*it.factor;
@@ -17984,7 +17989,7 @@ function garageMountStep(now){
   }
   if(running)return;
   for(const it of garageMount.items){
-    it.node.position.x=it.baseX;it.node.position.y=it.baseY;it.node.position.z=it.baseZ;it.node.rotation.z=it.baseRotZ;
+    it.node.position.x=it.baseX;it.node.position.y=it.baseY;it.node.position.z=it.baseZ;
   }
   garageMount=null;
 }
@@ -18334,36 +18339,25 @@ function rebuildGaragePreviewModel(){
   }
   /* Montage nur ausserhalb der Einfahrt: sonst fiele das Rad, während das Auto rollt. */
   if(mountRequest&&!garageIntro.on){
+    /* Motor und Chassis setzen sich von oben bzw. von unten ein, das Aero-Kit fällt
+       als Ganzes aufs Auto. Die Strecken sind Welt-Einheiten – groß genug, um die
+       Bewegung im Showroom wirklich zu sehen. */
     if(mountRequest.category==='engine'&&engineClone){
-      const it=garageMountItem(engineClone,{from:2.6});if(it)mountTargets.push(it);
+      const it=garageMountItem(engineClone,{world:20});if(it)mountTargets.push(it);
     }
     if(mountRequest.category==='chassis'&&chassisClone){
-      const it=garageMountItem(chassisClone,{from:-2.6});if(it)mountTargets.push(it);
+      const it=garageMountItem(chassisClone,{world:-18});if(it)mountTargets.push(it);
     }
     if(mountRequest.category==='aero'&&aeroClone){
-      const rear=aeroClone.getObjectByName('GarageAeroRearWing');
-      const front=aeroClone.getObjectByName('GarageAeroFrontSplitter');
-      const diffuser=aeroClone.getObjectByName('GarageAeroDiffuser');
-      const from=mountRequest.fromIndex,to=mountRequest.toIndex;
-      let target=null;
-      if(from!==null&&to!==null&&to>from){
-        if(to>=3&&from<3)target=diffuser;
-        else if(to>=2&&from<2)target=front;
-        else if(to>=1&&from<1)target=rear;
-      }
-      target=target||aeroClone;
-      const pivot=garageMountPartBounds(target);
-      const it=pivot?garageMountItem(target,{axis:'z',from:.55,pivot}):null;
-      if(it)mountTargets.push(it);
+      const it=garageMountItem(aeroClone,{world:16});if(it)mountTargets.push(it);
     }
     if(mountRequest.category==='tires'){
       let delay=0;
       for(const w of lanciaWheelPivots){
         const host=nodeMap.get(w.suspensionObject||w.node);
         if(!host)continue;
-        const move=garageVerticalMove(host);
-        const it=garageMountItem(host,{axis:move.axis,factor:move.factor,from:7,delay});
-        if(it){mountTargets.push(it);delay+=70}
+        const it=garageMountItem(host,{world:26,delay});
+        if(it){mountTargets.push(it);delay+=80}
       }
     }
   }
