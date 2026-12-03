@@ -895,7 +895,7 @@ window.setPauseCard=function(){
   const c=document.getElementById('pauseCard');if(!c)return;
   const d=difficultyInfo(),lObj=TRACK_LENGTHS.find(x=>x.id===trackLenMod)||TRACK_LENGTHS[1];
   c.innerHTML=tr('<h1>⏸️ Pause</h1>'+
-    '<p style="margin:0 0 6px">'+BI.ic+' '+BI.n+' · '+lObj.name+' · <b>'+fmt(t+pen)+'</b></p>'+
+    '<p style="margin:0 0 6px">'+BI.ic+' '+BI.n+' · '+lObj.name+' · <b>'+fmt(raceClock())+'</b></p>'+
     '<small style="display:block;margin-bottom:12px">Schwierigkeit '+d.ic+' '+d.n+' · Fahrhilfen '+((assistBrake||assistLine)?'an':'aus')+'</small>'+
     '<button class="btn" onclick="window.togglePause(false)">▶ Weiterfahren</button>'+
     '<div class="btngrid" style="margin-top:8px">'+
@@ -3071,7 +3071,7 @@ function resDayEnd(fin){
   const mt=resMature(true), l=mt.done;
   saveGame();
   showCard('<h1>🔬 Forschungstag abgeschlossen</h1><div class="big">'+d.hit+'/'+n+' Mess-Tore</div>'+
-    '<p>📡 <b>+'+tp+' TP</b> · 🔬 <b>+'+fp+' FP</b>'+(runNo===1?' (inkl. Team-Wochenbonus)':'')+' · Zeit '+fmt(t+pen)+'</p>'+
+    '<p>📡 <b>+'+tp+' TP</b> · 🔬 <b>+'+fp+' FP</b>'+(runNo===1?' (inkl. Team-Wochenbonus)':'')+' · Zeit '+fmt(raceClock())+'</p>'+
     (perfect?'<p style="color:#5fd68a">🏅 <b>Perfect Run!</b> Alle Tore sauber erfasst: +2 TP / +3 FP Bonus.</p>':'')+
 
     (l.length?'<p style="color:#5fd68a">✅ Serienreif: '+l.map(x=>x.n).join(', ')+' – volle Leistung.</p>':'')+
@@ -3827,24 +3827,61 @@ function teamRating(i){
   return teamRatingCache[cacheKey]=res;
 }
 function fieldRatings(){let mn=999,mx=1;for(let i=0;i<TEAMS.length;i++){const v=teamRating(i).total;mn=Math.min(mn,v);mx=Math.max(mx,v)}return{min:mn,max:mx}}
-/* Eine feste Zeit je Fahrer und Strecke: Der Geist auf der Strecke und die Ergebnisliste nutzen
-   denselben Wert. Vorher wurde die Zeit fuer die Ergebnisse neu ausgewuerfelt (+-3 %), dadurch kam
-   ein Geist vor dir ins Ziel, obwohl die Wertung dich auf Platz 1 fuehrte. */
-let _aiRunCache={key:'',t:new Map()};
+/* ---- Zeitkette: eine Uhr fuer Wertung, HUD, Geister und Ergebnisliste ----------------
+   Alles, was eine Rennzeit anzeigt oder vergleicht, liest raceClock() = Fahrzeit t +
+   Strafsekunden pen. Vorher stand t+pen an einem Dutzend Stellen einzeln im Code; Pause,
+   Tankstopp und Ziel konnten dadurch verschiedene Zahlen zeigen.
+   Die Feldzeiten werden pro Etappe einmal eingefroren (raceFieldTimes): Wertung, Geister
+   und Ergebnisliste lesen danach dieselbe Tabelle, auch wenn sich playerRating() oder der
+   Arcade-Modus waehrend der Fahrt aendern. Ein Geist, der auf der Strecke hinter dir liegt,
+   kann so nicht ploetzlich im Leaderboard vor dir stehen. */
+function raceClock(){return (Number(t)||0)+(Number(pen)||0)}
+/* Etappenzeit im Langstrecken-Event: Wertungsuhr minus Etappenstart (inkl. Service-Stopp). */
+function stageClock(){return Math.max(0,raceClock()-(Number(altStageStartTime)||0))}
+let raceFieldTimes=null;
+function raceFieldKey(){
+  try{return [currentTrackKey(),pts.length,Math.round(trackLen),wmStage,altStageIdx,aiFieldPace().toFixed(3),isEnduranceField()?1:0].join('|')}catch(e){return ''}
+}
+function raceFieldReset(){raceFieldTimes=null}
 function aiRunTime(ai){
-  let key='';
-  try{key=[currentTrackKey(),pts.length,Math.round(trackLen),wmStage,altStageIdx,aiFieldPace().toFixed(3),playerRating().total,isEnduranceField()?1:0].join('|')}catch(e){key=''}
+  const key=raceFieldKey();
   if(!key)return aiTime(ai);
-  if(_aiRunCache.key!==key){_aiRunCache={key,t:new Map()}}
-  let v=_aiRunCache.t.get(ai.name);
-  if(v===undefined){v=aiTime(ai);_aiRunCache.t.set(ai.name,v)}
+  if(!raceFieldTimes||raceFieldTimes.key!==key)raceFieldTimes={key,t:new Map()};
+  const name=(ai&&ai.name)||'';
+  let v=raceFieldTimes.t.get(name);
+  if(v===undefined){v=aiTime(ai);raceFieldTimes.t.set(name,v)}
   return v;
 }
-/* Streuung je Fahrer und Etappe fest ausrechnen statt wuerfeln. Vorher kam bei jeder
-   Neuberechnung eine neue Zufallszahl dazu – und der Cache-Schluessel von aiRunTime()
-   enthaelt playerRating(), das sich waehrend der Fahrt aendert (Overboost, Push-Call,
-   Arcade-Modus). Dadurch wurde das Feld zum Ziel hin neu ausgewuerfelt: ein Gegner, der
-   auf der Strecke hinter dir lag, stand im Leaderboard ploetzlich vor dir. */
+/* Ergebnisliste des Feldes: Spielerzeit plus die eingefrorenen Feldzeiten – eine Sortierung,
+   eine Regel fuer Zeitgleichheit (der Spieler steht dann vorn). */
+function fieldResults(playerTime){
+  const list=[{name:'⭐ Du',time:playerTime,isPlayer:true}];
+  for(const ai of AI_DRIVERS)list.push({name:ai.name,time:aiRunTime(ai)});
+  list.sort((a,b)=>a.time-b.time||(a.isPlayer?-1:b.isPlayer?1:0));
+  return list;
+}
+/* Selbsttest der Zeitkette (Konsole: raceTimingSelfCheck()). Prueft genau die Invarianten,
+   die zu den Geist-/Leaderboard-Widerspruechen gefuehrt haben. */
+function raceTimingSelfCheck(){
+  const out=[],ok=(n,c,d)=>out.push({test:n,pass:!!c,detail:d===undefined?'':String(d)});
+  const clock=raceClock();
+  ok('Wertungsuhr = t + pen',Math.abs(clock-((Number(t)||0)+(Number(pen)||0)))<1e-9,clock.toFixed(3));
+  const a=AI_DRIVERS.map(x=>aiRunTime(x)),b=AI_DRIVERS.map(x=>aiRunTime(x));
+  ok('Feldzeiten eingefroren',a.every((v,i)=>v===b[i]));
+  ok('Feldzeiten plausibel',a.length>0&&a.every(v=>Number.isFinite(v)&&v>0),a.length);
+  const list=fieldResults(clock);
+  ok('Ergebnisliste sortiert',list.every((r,i)=>!i||list[i-1].time<=r.time),list.length);
+  ok('Spielerzeit = Wertungsuhr',Math.abs(list.find(r=>r.isPlayer).time-clock)<1e-9);
+  const rank=list.findIndex(r=>r.isPlayer)+1,byTime=1+list.filter(r=>!r.isPlayer&&r.time<clock).length;
+  ok('Rang passt zur Zeit',rank===byTime,rank+'/'+byTime);
+  const bad=out.filter(o=>!o.pass);
+  if(bad.length){try{console.warn('Zeitkette:',bad)}catch(e){}}
+  return {pass:!bad.length,failed:bad.length,tests:out};
+}
+try{window.raceTimingSelfCheck=raceTimingSelfCheck}catch(e){}
+/* Streuung je Fahrer und Etappe fest ausrechnen statt wuerfeln: der Faktor haengt nur an
+   Fahrer, Strecke und Etappe. Zusammen mit den eingefrorenen Feldzeiten bleibt die Zeit
+   eines Gegners vom Start bis zur Ergebnisliste exakt dieselbe. */
 function aiTimeJitter(ai){
   try{
     const s=[(ai&&ai.name)||'',currentTrackKey(),wmStage,altStageIdx].join('|');
@@ -9117,7 +9154,7 @@ window.start=async function(){
   cam.x=p.x;cam.y=p.y;setReverseGear(false);driveReset();
   runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();questMilestoneToast=false;
   raceStats={crashes:0,scrapes:0,offroad:0,top:0,fuelStart:fuelLoad};
-  splits=[];
+  splits=[];raceFieldReset();
   if(!assistHintEl){assistHintEl=document.createElement('div');assistHintEl.id='assistHint';
     assistHintEl.style.cssText='position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:94;display:none;padding:8px 18px;border-radius:8px;background:rgba(150,32,24,.82);border:1px solid rgba(255,180,160,.7);color:#fff2ec;font:600 16px "Chakra Petch",sans-serif;letter-spacing:.12em;text-transform:uppercase;pointer-events:none';
     document.body.appendChild(assistHintEl);}
@@ -9261,13 +9298,10 @@ function triggerDNF(reason){
     return;
   }
 
-  let results=[];
-  AI_DRIVERS.forEach(ai=>{
-    results.push({name:ai.name, time:aiRunTime(ai)});
-  });
-  results.sort((a,b)=>a.time-b.time);
-  const worstTime = results[results.length-1].time + 30;
-  results.push({name:'⭐ Du (DNF)', time:worstTime, isPlayer:true, dnf:true});
+  const worstTime = AI_DRIVERS.reduce((m,ai)=>Math.max(m,aiRunTime(ai)),0) + 30;
+  /* Dieselbe Zeitquelle wie im Ziel: Spielerzeit plus eingefrorene Feldzeiten. */
+  const results = fieldResults(worstTime);
+  results.forEach(r=>{if(r.isPlayer){r.name='⭐ Du (DNF)';r.dnf=true}});
 
   const ptsMap=[25,18,15,12,10,8,6,4];
   results.forEach((res, rank)=>{
@@ -9347,7 +9381,7 @@ function renderPitstopCard(){
 
   const h='<h1>⛽ Service- & Tankstopp · Etappe '+altStageIdx+'/'+ev.stages.length+'</h1>'+
     '<div style="display:flex;justify-content:space-between;align-items:center;background:rgba(0,0,0,.35);border-radius:12px;padding:10px 14px;margin:6px 0">'+
-      '<div style="text-align:left"><small style="color:#a9b8a8">⏱️ Durchlaufende Gesamtzeit</small><div id="pitTotalTime" style="font:400 28px Bungee,Impact,sans-serif;color:var(--accent)">'+fmt(t+pen)+'</div></div>'+
+      '<div style="text-align:left"><small style="color:#a9b8a8">⏱️ Durchlaufende Gesamtzeit</small><div id="pitTotalTime" style="font:400 28px Bungee,Impact,sans-serif;color:var(--accent)">'+fmt(raceClock())+'</div></div>'+
       '<div style="text-align:right"><small style="color:#a9b8a8">Etappe '+altStageIdx+' ('+fmt(pitStageTime)+')</small><br><b>Etappen-Platz '+pitStageRank+' · Gesamt: Platz '+pitOverallRank+'</b></div>'+
     '</div>'+
     '<div class="up" style="display:block;border-left:4px solid #4fd8ff;margin:8px 0">'+
@@ -9380,7 +9414,7 @@ window.setPitFuel=function(v){
 };
 function updatePitstopLiveUI(){
   const tt=$('pitTotalTime');
-  if(tt) tt.textContent=fmt(t+pen);
+  if(tt) tt.textContent=fmt(raceClock());
   const remT=Math.max(0,pitDuration-pitElapsed);
   const pRatio=Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
   const tk=$('pitTankTime');
@@ -9397,7 +9431,7 @@ window.startNextAltStage=async function(){
   altStageStartBusy=true;
   try{
     state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,uiT("Nächste Etappe wird vorbereitet …","Preparing next special stage …"));await window.nextRaceBuildFrame();
-    altStageStartTime = t + pen;
+    altStageStartTime = raceClock();
     saveGame();
 
     const sObj=altEventActive.stages[altStageIdx];
@@ -9438,10 +9472,10 @@ function finish(){
   if(!resDay)sndEvent('finish');
   if(resDay){resDayEnd(true);return;}
   if(!wmActive){
-    if(schoolActive){schoolFinish(t+pen);return}
+    if(schoolActive){schoolFinish(raceClock());return}
     state='end';if(au)au.g.gain.value=0;
     activeQuest=null;renderQuestHUD();
-    const total=t+pen;
+    const total=raceClock();
     const recapHtml=raceRecapHtml(total);
     const bestRes=recordBestRun(total);
     const wObj=WEATHERS[weather]||WEATHERS[0];
@@ -9466,8 +9500,8 @@ function finish(){
   try{resOnFinish();}catch(e){}
   if(wmActive && wmIsFreeWeekend && altEventActive){
     const ev=altEventActive;
-    const totalNow = t + pen;
-    const stageTime = Math.max(5, totalNow - altStageStartTime);
+    const totalNow = raceClock();
+    const stageTime = Math.max(5, stageClock());
     ev.stages[altStageIdx].playerTime = fmt(stageTime);
 
     const stagePen = Math.max(0, pen - altStats.pen);
@@ -9479,12 +9513,7 @@ function finish(){
     altStats.bestSpeedHold = Math.max(altStats.bestSpeedHold||0, speedHoldSeconds||0);
 
     adaptAI(stageTime);
-    let stageResults=[{name:'⭐ Du', time:stageTime, isPlayer:true}];
-    AI_DRIVERS.forEach(ai=>{
-      const aiSt = aiRunTime(ai);
-      stageResults.push({name:ai.name, time:aiSt});
-    });
-    stageResults.sort((a,b)=>a.time-b.time);
+    const stageResults=fieldResults(stageTime);
     currentPlayerRank = stageResults.findIndex(r=>r.isPlayer)+1;
 
     const isLastStage = (altStageIdx >= ev.stages.length - 1);
@@ -9584,17 +9613,13 @@ function finish(){
   }
 
   state='end';if(au)au.g.gain.value=0;
-  const total=t+pen;
+  const total=raceClock();
   const recapHtml=raceRecapHtml(total);
   const bestRes=recordBestRun(total);
   const bestBanner=bestRes.isNew?'<div class="up" style="display:block;border-left:4px solid #e8c96f"><b style="color:#e8c96f">🏅 Neue Bestzeit: '+fmt(total)+'</b></div>':'';
   
   adaptAI(total);
-  let results=[{name:'⭐ Du', time:total, isPlayer:true}];
-  AI_DRIVERS.forEach(ai=>{
-    results.push({name:ai.name, time:aiRunTime(ai)});
-  });
-  results.sort((a,b)=>a.time-b.time);
+  const results=fieldResults(total);
   currentPlayerRank=results.findIndex(r=>r.isPlayer)+1;
   const questResult=resolveQuest();
 
@@ -10639,7 +10664,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
 
   const q=Math.floor(idx/pts.length*4);
   if(q>=nextSplit&&nextSplit<4){
-    const sv=t+pen;splits.push(sv);
+    const sv=raceClock();splits.push(sv);
     const bKey=currentTrackKey(),bRec=bestTimes[bKey];
     const bSplit=bRec&&bRec.splits&&Number.isFinite(bRec.splits[splits.length-1])?bRec.splits[splits.length-1]:null;
     toast('Zwischenzeit '+fmt(sv)+(bSplit!==null?' · '+(sv<=bSplit?'−':'+')+Math.abs(sv-bSplit).toFixed(1)+' s zur Bestzeit':''));
@@ -11769,7 +11794,7 @@ function draw(){
 
   const hc=hudCache;
   const hs=(id,v)=>{if(hc[id]!==v){hc[id]=v;$(id).textContent=v}};
-  hs('vT',fmt(t+pen));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
+  hs('vT',fmt(raceClock()));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
   const vDEl=$('vD');
   if(vDEl){
     const dT=car.hp+'%';
@@ -13653,7 +13678,7 @@ renderMenuCardUI();
 function updateHudFast(){
   const hc=hudCache;
   const hs=(id,v)=>{if(hc[id]!==v){hc[id]=v;$(id).textContent=v}};
-  hs('vT',fmt(t+pen));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
+  hs('vT',fmt(raceClock()));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
   const vDEl=$('vD');
   if(vDEl){
     const dT=car.hp+'%';
