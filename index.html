@@ -3827,6 +3827,19 @@ function teamRating(i){
   return teamRatingCache[cacheKey]=res;
 }
 function fieldRatings(){let mn=999,mx=1;for(let i=0;i<TEAMS.length;i++){const v=teamRating(i).total;mn=Math.min(mn,v);mx=Math.max(mx,v)}return{min:mn,max:mx}}
+/* Eine feste Zeit je Fahrer und Strecke: Der Geist auf der Strecke und die Ergebnisliste nutzen
+   denselben Wert. Vorher wurde die Zeit fuer die Ergebnisse neu ausgewuerfelt (+-3 %), dadurch kam
+   ein Geist vor dir ins Ziel, obwohl die Wertung dich auf Platz 1 fuehrte. */
+let _aiRunCache={key:'',t:new Map()};
+function aiRunTime(ai){
+  let key='';
+  try{key=[currentTrackKey(),pts.length,Math.round(trackLen),wmStage,altStageIdx,aiFieldPace().toFixed(3),playerRating().total,isEnduranceField()?1:0].join('|')}catch(e){key=''}
+  if(!key)return aiTime(ai);
+  if(_aiRunCache.key!==key){_aiRunCache={key,t:new Map()}}
+  let v=_aiRunCache.t.get(ai.name);
+  if(v===undefined){v=aiTime(ai);_aiRunCache.t.set(ai.name,v)}
+  return v;
+}
 function aiTime(ai){
   // Tempo kommt ausschließlich aus aiFieldPace() (Liga + Schwierigkeit + Grunddämpfung).
   return Math.max(15,(trackLen/(390*aiFieldPace()*(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai)/AI_PREF,AI_K)*AI_OFF))*aiStagePaceMod(ai)*(0.97+Math.random()*0.06));
@@ -9237,7 +9250,7 @@ function triggerDNF(reason){
 
   let results=[];
   AI_DRIVERS.forEach(ai=>{
-    results.push({name:ai.name, time:aiTime(ai)});
+    results.push({name:ai.name, time:aiRunTime(ai)});
   });
   results.sort((a,b)=>a.time-b.time);
   const worstTime = results[results.length-1].time + 30;
@@ -9455,7 +9468,7 @@ function finish(){
     adaptAI(stageTime);
     let stageResults=[{name:'⭐ Du', time:stageTime, isPlayer:true}];
     AI_DRIVERS.forEach(ai=>{
-      const aiSt = aiTime(ai);
+      const aiSt = aiRunTime(ai);
       stageResults.push({name:ai.name, time:aiSt});
     });
     stageResults.sort((a,b)=>a.time-b.time);
@@ -9566,7 +9579,7 @@ function finish(){
   adaptAI(total);
   let results=[{name:'⭐ Du', time:total, isPlayer:true}];
   AI_DRIVERS.forEach(ai=>{
-    results.push({name:ai.name, time:aiTime(ai)});
+    results.push({name:ai.name, time:aiRunTime(ai)});
   });
   results.sort((a,b)=>a.time-b.time);
   currentPlayerRank=results.findIndex(r=>r.isPlayer)+1;
@@ -11030,17 +11043,12 @@ function draw(){
   for(const r of ramps){
     if(r.x<cam.x-hvx-90||r.x>cam.x+hvx+90||r.y<cam.y-hvy-90||r.y>cam.y+hvy+90)continue;
     ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.h);
-    const rw=42,rh=HW;
-    ctx.fillStyle='rgba(31,38,34,.28)';ctx.fillRect(-rw/2+6,-rh/2+6,rw,rh);
-    ctx.fillStyle='#6f5538';ctx.fillRect(-rw/2-2,-rh/2-2,rw+4,rh+4);
-    const rg=ctx.createLinearGradient(-rw/2,0,rw/2,0);rg.addColorStop(0,'#9d8258');rg.addColorStop(1,'#dcc490');
-    ctx.fillStyle=rg;ctx.fillRect(-rw/2,-rh/2,rw,rh);
-    ctx.fillStyle='rgba(60,42,24,.28)';ctx.fillRect(-rw/2,-rh/2,rw,6);ctx.fillRect(-rw/2,rh/2-6,rw,6);
-    ctx.strokeStyle='rgba(70,50,30,.35)';ctx.lineWidth=1.5;
-    for(let k=1;k<5;k++){const xx=-rw/2+k*rw/5;ctx.beginPath();ctx.moveTo(xx,-rh/2+6);ctx.lineTo(xx,rh/2-6);ctx.stroke()}
-    ctx.fillStyle='rgba(255,244,214,.55)';ctx.fillRect(rw/2-4,-rh/2,4,rh);
-    ctx.strokeStyle='#f3e6c4';ctx.lineWidth=2.5;ctx.lineCap='round';ctx.lineJoin='round';
-    ctx.beginPath();ctx.moveTo(-9,-15);ctx.lineTo(0,-3);ctx.lineTo(9,-15);ctx.moveTo(-9,10);ctx.lineTo(0,22);ctx.lineTo(9,10);ctx.stroke();
+    const rh=HW,x0=-65,xc=45,x1=95;
+    const g1=ctx.createLinearGradient(x0,0,xc,0);g1.addColorStop(0,'rgba(120,92,56,0)');g1.addColorStop(1,'rgba(226,200,150,.50)');
+    ctx.fillStyle=g1;ctx.fillRect(x0,-rh/2,xc-x0,rh);
+    const g2=ctx.createLinearGradient(xc,0,x1,0);g2.addColorStop(0,'rgba(48,34,20,.42)');g2.addColorStop(1,'rgba(48,34,20,0)');
+    ctx.fillStyle=g2;ctx.fillRect(xc,-rh/2,x1-xc,rh);
+    ctx.strokeStyle='rgba(244,228,190,.55)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(xc,-rh/2);ctx.lineTo(xc,rh/2);ctx.stroke();
     ctx.restore();
   }
 
@@ -11782,6 +11790,7 @@ let last=performance.now();
    nicht die Auflösung senkt, wenn in Wahrheit die Simulation bremst. */
 let gfxRenderMs=16.7;
 let fAvg=16.7,qCool=2400,qBack=7000;
+let gfxShThrottle=false,gfxShFrame=0;
 let lastFrameFault='';
 /* Messanzeige (Testbranch): Draw Calls + geglättete Frame-Zeit. */
 let perfCalls=0,perfMs=16.7,perfLastPaint=0,perfOpen=true;
@@ -11825,6 +11834,8 @@ function frame(now){
       /* v116: Auflösung nur senken, wenn auch das Zeichnen der Flaschenhals ist.
          Bei reiner CPU-Last (KI, Physik) brachte das Herunterskalieren nichts. */
       const gpuHeavy=gfxRenderMs>=Math.max(3,fAvg*.3);
+      /* Letzte Stufe: ist die Aufloesung schon am Minimum und es ruckelt weiter, Schattenkarte nur jedes 2. Bild neu rendern. */
+      if(fAvg>24&&qMul<=gfxQMin()+.001)gfxShThrottle=true;else if(fAvg<16.5)gfxShThrottle=false;
       if(fAvg>20&&qMul>gfxQMin()&&(gpuHeavy||fAvg>26)){qMul=Math.max(gfxQMin(),qMul-.10);qBack=Math.min(60000,qBack*1.6);qCool=2200;resize()}
       else if(fAvg<17.5&&qMul<1){qMul=Math.min(1,qMul+.08);qCool=qBack;resize()}
       else qCool=1000;
@@ -13920,6 +13931,23 @@ function rampTex(){
   for(let k=0;k<3;k++){const x=40+k*64;g.beginPath();g.moveTo(x,34);g.lineTo(x+30,64);g.lineTo(x,94);g.stroke()}
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
 }
+/* Sprunghuegel statt Holzrampe: Die Fahrbahnhoehe selbst steigt zu einer Erdkuppe an und faellt dahinter
+   lang aus. Das Gelaende (tH) folgt der Strassenhoehe, die Kuppe waechst also als Huegel aus der
+   Landschaft. Kuppe bei 45 Einheiten hinter dem Rampenpunkt = dort, wo der Sprung ausgeloest wird. */
+const JUMP_RISE=110,JUMP_FALL=230,JUMP_CREST=45;
+function jumpCrestH(al,H){
+  if(al<=JUMP_CREST-JUMP_RISE||al>=JUMP_CREST+JUMP_FALL)return 0;
+  if(al<=JUMP_CREST){const u=(al-(JUMP_CREST-JUMP_RISE))/JUMP_RISE;return H*Math.pow(u,1.5)}
+  const f=(al-JUMP_CREST)/JUMP_FALL,e=f*f*(3-2*f);return H*(1-e);
+}
+function addJumpCrests(){
+  if(typeof ramps==='undefined'||!ramps.length||!rh.length)return;
+  for(const r of ramps){
+    const H=14+((r.idx*7)%5);
+    const i0=Math.max(0,r.idx-Math.ceil((JUMP_RISE+12)/STEP)),i1=Math.min(rh.length-1,r.idx+Math.ceil((JUMP_FALL+12)/STEP));
+    for(let i=i0;i<=i1;i++)rh[i]=(rh[i]||0)+jumpCrestH((i-r.idx)*STEP,H);
+  }
+}
 function ramp(r){
   const L=90,H=18,W=HW*1.15,sx=-5,th=Math.atan2(H,L),Lt=Math.hypot(L,H),grp=new T.Group();
   const sh=new T.Shape();sh.moveTo(-L/2+sx,0);sh.lineTo(L/2+sx,H-3);sh.lineTo(L/2+sx,0);
@@ -14576,8 +14604,12 @@ function clearGrassChunks(){
 /* Fehlende Zellen im Umkreis sicherstellen, zu weit entfernte freigeben. Die
    nächsten Zellen kommen zuerst, damit der Nahbereich nach einem Neuaufbau
    sofort vollständig ist. */
+let _sgDone=false,_sgX=0,_sgZ=0,_sgSize=-1,_sgGRR=-1;
 function streamGrass(px,pz){
   if(!grass3||!grassGeoShared||!grassMat||!(GRR>0))return;
+  /* Perf: Wenn zuletzt nichts fehlte und das Auto sich kaum bewegt hat, den Zellen-Scan
+     (Strings + hypot ueber ~400 Zellen) ueberspringen. */
+  if(_sgDone&&_sgGRR===GRR&&grassCells.size===_sgSize&&Math.abs(px-_sgX)<GCELL*.2&&Math.abs(pz-_sgZ)<GCELL*.2)return;
   const lim=GRR+210;
   /* Löschen erst eine Zelle hinter dem Laderadius: vorher wurde bei GRR+90 entfernt,
      aber bis GRR+210 geladen – der Ring dazwischen wurde jedes Frame abgerissen und
@@ -14592,6 +14624,7 @@ function streamGrass(px,pz){
     const dx=(gx+.5)*GCELL-px,dz=(gz+.5)*GCELL-pz,d2=dx*dx+dz*dz;
     if(d2<=lim2)miss.push([d2,gx,gz,key]);
   }
+  _sgDone=!miss.length;_sgX=px;_sgZ=pz;_sgGRR=GRR;_sgSize=grassCells.size;
   if(!miss.length)return;
   miss.sort((a,b)=>a[0]-b[0]);
   /* Kaltstart (Etappenbeginn) in wenigen Frames füllen, danach nur noch nachladen. */
@@ -15185,7 +15218,7 @@ function finish(i){
 let rLift=0,aPitch=0;
 function rampLift(){
   let rl=0;
-  if(typeof ramps!=='undefined'&&ramps.length&&!(car.z>.5)){
+  if(false&&typeof ramps!=='undefined'&&ramps.length&&!(car.z>.5)){
     for(const r of ramps){const dx=car.x-r.x,dz=car.y-r.y;if(dx*dx+dz*dz>14400)continue;
       const al=dx*Math.cos(r.h)+dz*Math.sin(r.h),la=-dx*Math.sin(r.h)+dz*Math.cos(r.h);
       if(Math.abs(la)<HW*.575&&al>-50&&al<40)rl=Math.max(rl,18*(al+50)/90)}
@@ -15717,9 +15750,9 @@ function addRoadLamps(){
   });
   for(const m of [pole,arm,head,bulb]){m.instanceMatrix.needsUpdate=true;world.add(m)}
 }
-let rallyCrowdArmMesh=null,rallyCrowdArmRefs=[];
+let rallyCrowdArmMesh=null,rallyCrowdArmRefs=[],rallyCrowdTorso=null,rallyCrowdHead=null,rallyCrowdPpl=[];
 function addRallyCrowds(){
-  rallyCrowdArmMesh=null;rallyCrowdArmRefs=[];
+  rallyCrowdArmMesh=null;rallyCrowdArmRefs=[];rallyCrowdTorso=null;rallyCrowdHead=null;rallyCrowdPpl=[];
   const groups=typeof rallyCrowdSpots!=='undefined'?rallyCrowdSpots:[];
   const flags=typeof rallySponsorFlags!=='undefined'?rallySponsorFlags:[];
   const gates=typeof rallyArchGates!=='undefined'?rallyArchGates:[];
@@ -15735,13 +15768,14 @@ function addRallyCrowds(){
       const y=tH(p.x,p.z),yaw=g.side>0?Math.PI-g.h:-g.h,skin=new T.Color(p.seed>.78?'#805b49':p.seed>.42?'#c89470':'#e1b894'),shirt=new T.Color(palette[Math.floor(p.seed*palette.length)]);
       o.position.set(p.x,y+4.2,p.z);o.rotation.set(0,yaw,0);o.scale.set(1,.92+p.seed*.18,1);o.updateMatrix();torso.setMatrixAt(i,o.matrix);torso.setColorAt(i,shirt);
       headO.position.set(p.x,y+9.7,p.z);headO.rotation.set(0,yaw,0);headO.scale.set(1,1,1);headO.updateMatrix();head.setMatrixAt(i,headO.matrix);head.setColorAt(i,skin);
+      const pref={i,x:p.x,y,z:p.z,yaw,h:g.h,seed:p.seed,rest:true,arms:[]};rallyCrowdPpl.push(pref);
       for(const side of [-1,1]){
-        const along=side*3.3,ax=p.x+Math.cos(g.h)*along,az=p.z+Math.sin(g.h)*along;
+        const along=side*3.3,ax=p.x+Math.cos(g.h)*along,az=p.z+Math.sin(g.h)*along;pref.arms.push({index:ai,ox:ax-p.x,oz:az-p.z,side});
         armO.position.set(ax,y+4.4,az);armO.rotation.set(0,yaw,side*(p.seed>.72?.42:.12));armO.scale.set(1,1,1);armO.updateMatrix();arm.setMatrixAt(ai,armO.matrix);arm.setColorAt(ai,shirt);rallyCrowdArmRefs.push({index:ai,ax,az,y,yaw,side,seed:p.seed,groupX:g.px,groupZ:g.py});ai++;
       }
     });
     for(const m of [torso,head,arm]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;m.castShadow=false;m.receiveShadow=false;m.frustumCulled=false;world.add(m)}
-    rallyCrowdArmMesh=arm;
+    rallyCrowdArmMesh=arm;rallyCrowdTorso=torso;rallyCrowdHead=head;
   }
 
   // Niedrige rot-weiße Zuschauerabsperrung: nur dort, wo tatsächlich Menschen stehen.
@@ -15922,22 +15956,72 @@ async function chunkInstances(root){
     }
   }
 }
+let GRPC=[];
+/* Perf: Haeuser/Landmarks sind Gruppen aus 20-40 Einzel-Meshes (je 2 Draw Calls inkl. Schattenpass).
+   Jenseits der Nebelgrenze sind sie unsichtbar - dann komplett ausblenden. */
+function registerGroupCull(root){
+  GRPC=[];
+  const box=new T.Box3(),c=new T.Vector3(),sz=new T.Vector3();
+  for(const g of root.children){
+    if(!g.isGroup||!g.children.length)continue;
+    let meshes=0,fogOff=false;
+    g.traverse(o=>{if(o.isMesh){meshes++;if(o.material&&o.material.fog===false)fogOff=true}if(o.isInstancedMesh)meshes+=1000});
+    if(meshes<3||meshes>=1000||fogOff)continue;
+    g.updateMatrixWorld(true);box.setFromObject(g);if(box.isEmpty())continue;
+    box.getCenter(c);box.getSize(sz);const r=Math.max(sz.x,sz.y,sz.z)*.5;
+    if(!(r>0)||r>400)continue;
+    GRPC.push({g,v0:g.visible,x:c.x,z:c.z,r});
+  }
+}
 function cullChunks(){
-  if(!CHK.length)return;
   const lim=S.fog.far*1.45,cx=cam3.position.x,cz=cam3.position.z;
+  for(let i=0;i<GRPC.length;i++){const e=GRPC[i],dx=e.x-cx,dz=e.z-cz,L=lim+e.r,far=dx*dx+dz*dz>=L*L;if(far){if(e.g.visible){e.g.visible=false;e.hid=true}}else if(e.hid){e.g.visible=true;e.hid=false}}
+  if(!CHK.length)return;
   for(let i=0;i<CHK.length;i++){const e=CHK[i],dx=e.x-cx,dz=e.z-cz,L=lim+e.r;e.m.visible=e.v0&&dx*dx+dz*dz<L*L}
 }
+const _crowdO=new T.Object3D(),_crowdH=new T.Object3D(),_crowdT=new T.Object3D();
+/* Zuschauer leben: atmen, wippen, wechseln das Standbein, drehen sich zum Auto und springen/jubeln,
+   wenn es naeher kommt. Nur Personen im Umkreis des Autos werden berechnet (ausserhalb: Ruhepose). */
 function updateRallyCrowdAnimation(){
-  if(!rallyCrowdArmMesh||!rallyCrowdArmRefs.length)return;
-  const now=performance.now()*.001,spd=Math.hypot(car.vx,car.vy),o=new T.Object3D();
-  for(const r of rallyCrowdArmRefs){
-    const d=Math.hypot(car.x-r.groupX,car.y-r.groupZ),excite=(1-sm(95,330,d))*Math.min(1,.34+spd/420);
-    const wave=Math.sin(now*4.6+r.seed*9+r.index*.19),raise=(.16+Math.max(0,wave)*.72)*excite*(r.seed>.24?1:.45);
-    o.position.set(r.ax,r.y+4.4+raise*2.2,r.az);
-    o.rotation.set(-raise*.32,r.yaw,r.side*(.10+raise*.82+wave*excite*.16));o.scale.set(1,1,1);o.updateMatrix();
-    rallyCrowdArmMesh.setMatrixAt(r.index,o.matrix);
+  if(!rallyCrowdArmMesh||!rallyCrowdPpl.length)return;
+  const now=performance.now()*.001,spd=Math.hypot(car.vx,car.vy),cx=car.x,cz=car.y,R2=520*520;
+  const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/420);let changed=false;
+  const clampA=(a,m)=>a>m?m:a<-m?-m:a,wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  for(const r of rallyCrowdPpl){
+    const dx=cx-r.x,dz=cz-r.z,d2=dx*dx+dz*dz,far=d2>R2;
+    if(far&&r.rest)continue;
+    r.rest=far;
+    const d=Math.sqrt(d2),sd=r.seed;
+    /* near: 0..1 je naeher am Auto, act: Grundlebendigkeit auch in der Ferne */
+    const near=far?0:1-sm(95,330,d),act=far?0:.3+.7*near,exc=near*rush;
+    const ph=now+sd*40;
+    const breathe=far?0:Math.sin(ph*1.9)*.018*act;
+    const lean=far?0:Math.sin(ph*1.25)*.05*act+Math.sin(ph*2.9+sd*7)*.02*exc;
+    const shuf=far?0:Math.sin(now*.37+sd*31)*2.2*act;                    // Schritt am Absperrband entlang
+    const hop=far?0:Math.pow(Math.max(0,Math.sin(now*(5.2+sd*1.6)+sd*30)),2)*2.8*exc*(sd>.4?1:.25);
+    const bob=far?0:Math.sin(ph*2.3)*.35*act;
+    /* zum herankommenden Auto drehen (Blickrichtung = +z lokal, zur Strecke) */
+    const face=far?0:clampA(wrapA(Math.atan2(dx,dz)-r.yaw),.85)*(.35+.65*near);
+    const ch=Math.cos(r.h),sh=Math.sin(r.h),px=r.x+ch*shuf,pz=r.z+sh*shuf,yy=r.y+hop+bob;
+    to.position.set(px,yy+4.2,pz);to.rotation.set(0,r.yaw+face*.6,lean);to.scale.set(1,(.92+sd*.18)*(1+breathe),1);to.updateMatrix();
+    rallyCrowdTorso.setMatrixAt(r.i,to.matrix);
+    const wb=r.yaw+face*.6,lx=-lean*5.8;
+    ho.position.set(px+Math.cos(wb)*lx,yy+9.7+breathe*8,pz-Math.sin(wb)*lx);
+    ho.rotation.set(Math.sin(ph*2.1+1)*.08*act+(hop>.5?-.15:0),r.yaw+face,lean*.8);ho.scale.set(1,1,1);ho.updateMatrix();
+    rallyCrowdHead.setMatrixAt(r.i,ho.matrix);
+    const cw=Math.cos(face*.6),sw=Math.sin(face*.6);
+    for(const a of r.arms){
+      /* Armversatz mit dem Koerper mitdrehen */
+      const ox=a.ox*cw+a.oz*sw,oz=-a.ox*sw+a.oz*cw;
+      const wave=Math.sin(now*4.6+sd*9+r.i*.19),waveHi=far?0:Math.max(0,wave);
+      const raise=far?0:(.16+waveHi*.72)*(.28*act+.72*exc)*(sd>.24?1:.45);
+      o.position.set(px+ox,yy+4.4+raise*2.2,pz+oz);
+      o.rotation.set(-raise*.32,wb,a.side*(.10+raise*.82+(far?0:wave*(.04+.12*exc)))+lean);o.scale.set(1,1,1);o.updateMatrix();
+      rallyCrowdArmMesh.setMatrixAt(a.index,o.matrix);
+    }
+    changed=true;
   }
-  rallyCrowdArmMesh.instanceMatrix.needsUpdate=true;
+  if(changed){rallyCrowdArmMesh.instanceMatrix.needsUpdate=true;rallyCrowdTorso.instanceMatrix.needsUpdate=true;rallyCrowdHead.instanceMatrix.needsUpdate=true}
 }
 function addAlpinePassDetails(){
   if(BI.n!=='Alpenpässe'&&BI.n!=='Hochgebirge'&&BI.n!=='Berge')return;
@@ -16068,13 +16152,14 @@ async function build(){
   if(gnd.material.map)gnd.material.map.dispose();
   resetSolidColliders();
   addSolidList(caveRocks,.82,8,'Fels');
-  world=new T.Group();FLOOD_SPOTS.length=0;for(const l of FLOOD_POOL)S.remove(l);FLOOD_POOL.length=0;CHK=[];
+  world=new T.Group();GRPC=[];FLOOD_SPOTS.length=0;for(const l of FLOOD_POOL)S.remove(l);FLOOD_POOL.length=0;CHK=[];
   {CPH=Math.random()*6.28;FI=Math.max(4,pts.length-12);const p1=Math.random()*6.28,p2=Math.random()*6.28;tgSetup();
    /* Endlos ist eine Einbahnstrecke: kein globaler Höhendrift über die ganze
       Fahrt. Die Höhen kommen aus den Biomprofilen in trackSlopes. */
    if(endlessRun){TGX=0;TGZ=0;}
    rh=pts.map((p,i)=>(TGA[0]*Math.sin(i*TGA[2]+p1)+TGA[1]*Math.sin(i*TGA[2]*2.9+p2))*sm(0,25,i)+TGX*(p.x-TGO.x)+TGZ*(p.y-TGO.y));
    if(trackSlopes&&trackSlopes.length===pts.length)rh=customHeights();else CBG=null;
+   addJumpCrests();
    cvk=new Float32Array(pts.length);for(const c of (typeof caves!=='undefined'?caves:[]))for(let i=Math.max(0,c.s-14);i<=Math.min(pts.length-1,c.e+14);i++)cvk[i]=Math.max(cvk[i],sm(c.s-12,c.s+2,i)*(1-sm(c.e-2,c.e+12,i)));
    GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}
    if(endlessRun)FI=0;}
@@ -16099,7 +16184,6 @@ async function build(){
     world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3]));
   }
   if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats};
-  (typeof ramps!=='undefined'?ramps:[]).forEach(r=>world.add(ramp(r)));
   world.add(finish(FI));
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
   setRaceBuildProgress(37,uiT("Tunnel, Rampen und Landschaft vorbereiten …","Preparing tunnels, ramps and landscape …"));await nextBuildFrame();
@@ -16193,6 +16277,7 @@ async function build(){
   // aufgebaut, und die Gates wurden bereits in resSetupEnv() auf den neuen Track gelegt.
   try{if(resDay&&resDay.gates&&resDay.gates.length)addResearchGateModels3D()}catch(e){console.warn('R&D-Mess-Tore',e)}
   try{await chunkInstances(world)}catch(e){console.warn('Chunking',e);CHK=[]}
+  try{registerGroupCull(world)}catch(e){console.warn('Gruppen-Culling',e);GRPC=[]}
   /* Endlos: Die Vegetation wird nach ihrer Lage eingefärbt, nicht nach dem Biom
      des Starts. Bäume in der nächsten Zone tragen schon deren Farbe, bevor man
      sie erreicht – beim Überfahren der Grenze ändert sich dadurch nichts mehr.
@@ -17082,7 +17167,7 @@ function ghostPaceFrac(t,T,ta){
   return Math.min(1,.5*a*ta*ta+v*(t-ta));
 }
 function ghostPickField(n){
-  const arr=AI_DRIVERS.map(ai=>({ai,time:Math.max(12,aiTime(ai))}));
+  const arr=AI_DRIVERS.map(ai=>({ai,time:Math.max(12,aiRunTime(ai))}));
   arr.sort((a,b)=>a.time-b.time);
   const exp=Math.max(1,Math.min(arr.length,expectedPosition()||1));
   const target=arr[exp-1].time;
@@ -17099,46 +17184,97 @@ function ghostsRebuild(force){
     const team=TEAMS[e.ai.team]||TEAMS[0];
     const group=makeGhostCar(team.col||'#9fd8ff',e.ai.name);
     S.add(group);
-    ghostRacers.push({ai:e.ai,time:e.time,group,lane:(i-(n.length-1)/2)*21,startGap:0,accel:5+(i%3)*0.9});
+    ghostRacers.push({ai:e.ai,time:e.time,group,lane:(i-(n.length-1)/2)*26,startGap:0,accel:5+(i%3)*0.9,seed:i+1});
   });
   if(ghostMine){
     const rec=bestTimes[currentTrackKey()];
     if(rec&&rec.time>5){
       const group=makeGhostCar('#e8d7a4','DEINE BESTZEIT');
       S.add(group);
-      ghostRacers.push({ai:{name:'Deine Bestzeit'},time:rec.time,group,lane:0,startGap:0,accel:6.2});
+      ghostRacers.push({ai:{name:'Deine Bestzeit'},time:rec.time,group,lane:0,startGap:0,accel:6.2,seed:7});
     }
   }
+}
+/* Fahrprofil eines Geistes: Kurventempo aus der Streckenkruemmung, Bremsen/Beschleunigen mit
+   Grenzen, danach so skaliert, dass die Gesamtzeit exakt der Wertungszeit entspricht.
+   Dazu eine Ideallinie (aussen -> innen -> aussen) und der Driftwinkel je Kurvenbelastung. */
+function ghostBuildProfile(g,info){
+  const cd=info.cd,i0=START_TRACK_INDEX,i1=Math.max(i0+6,Math.min(pts.length-1,Math.max(4,pts.length-12)));
+  const N=i1-i0+1,wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  const seed=((g.seed||0)*9301+49297)%233280/233280;
+  const grip=.92+.12*seed;                         // jeder Fahrer hat sein Limit
+  const kap=new Float32Array(N);
+  for(let j=1;j<N;j++){const i=i0+j,ds=Math.max(1,cd[i]-cd[i-1]);kap[j]=wrap(pts[i].h-pts[i-1].h)/ds}
+  kap[0]=kap[1]||0;
+  const sm=(arr,w)=>{const o=new Float32Array(N);for(let j=0;j<N;j++){let a=0,c=0;for(let k=-w;k<=w;k++){const q=j+k;if(q>=0&&q<N){a+=arr[q];c++}}o[j]=a/c}return o};
+  const ks=sm(kap,2),kw=sm(kap,5);
+  /* Kurvenschaerfe relativ zur Etappe: auch auf sanften Strecken gibt es dadurch echte
+     Bremspunkte und Driftkurven. kHi = scharfe Kurven (95. Perzentil). */
+  const absK=Array.from(ks,Math.abs).sort((a,b)=>a-b),kHi=Math.max(1/300,absK[Math.floor(absK.length*.95)]||0);
+  const VMAX=560,ACC=230,BRK=560;
+  const v=new Float32Array(N),lim=new Float32Array(N);
+  for(let j=0;j<N;j++){const r=Math.abs(ks[j])/kHi;lim[j]=VMAX*grip/(1+.9*Math.pow(r,1.5))}
+  v[0]=25;
+  for(let j=1;j<N;j++){const ds=Math.max(1,cd[i0+j]-cd[i0+j-1]);v[j]=Math.min(lim[j],Math.sqrt(v[j-1]*v[j-1]+2*ACC*ds))}
+  for(let j=N-2;j>=0;j--){const ds=Math.max(1,cd[i0+j+1]-cd[i0+j]);v[j]=Math.min(v[j],Math.sqrt(v[j+1]*v[j+1]+2*BRK*ds))}
+  const tc=new Float32Array(N);
+  for(let j=1;j<N;j++){const ds=Math.max(1,cd[i0+j]-cd[i0+j-1]);tc[j]=tc[j-1]+ds/Math.max(20,(v[j]+v[j-1])*.5)}
+  const sc=g.time/Math.max(.001,tc[N-1]);
+  for(let j=0;j<N;j++)tc[j]*=sc;
+  /* Last der Kurve 0..1 (1 = am Limit) fuer den Driftwinkel */
+  const load=new Float32Array(N);
+  for(let j=0;j<N;j++)load[j]=Math.min(1.2,Math.abs(ks[j])/kHi);
+  /* Ideallinie: innen am Scheitel, aussen vor und nach der Kurve */
+  const KREF=1/170,off=new Float32Array(N),hwMax=(typeof HW==='number'?HW:68)*.55;
+  const cl=x=>Math.max(-1,Math.min(1,x));
+  for(let j=0;j<N;j++){
+    const loc=cl(kw[j]/KREF),ah=cl(kw[Math.min(N-1,j+9)]/KREF),bh=cl(kw[Math.max(0,j-6)]/KREF),mid=1-Math.abs(loc);
+    off[j]=hwMax*(.78*loc-.55*(ah+.6*bh)*mid);
+  }
+  const offS=sm(sm(off,3),3);
+  g.prof={pts,len:pts.length,tl:Math.round(trackLen),i0,N,tc,v,load,ks,off:offS,sc,seed,time:g.time,maxSlip:Math.min(.6,.22+28*kHi),vmax:VMAX};
+}
+function ghostSample(g,t){
+  const P=g.prof,tc=P.tc;let lo=0,hi=P.N-1;
+  if(t>=tc[hi])lo=hi;else{while(lo<hi){const m=(lo+hi)>>1;if(tc[m]<t)lo=m+1;else hi=m}}
+  const j=Math.max(1,Math.min(P.N-1,lo)),t0=tc[j-1],t1=tc[j],f=Math.max(0,Math.min(1,(t-t0)/Math.max(1e-4,t1-t0)));
+  const i=P.i0+j,A=pts[i-1],B=pts[i],dh=Math.atan2(Math.sin(B.h-A.h),Math.cos(B.h-A.h));
+  const L=(a,b)=>a+(b-a)*f;
+  return {x:L(A.x,B.x),y:L(A.y,B.y),h:A.h+dh*f,off:L(P.off[j-1],P.off[j]),load:L(P.load[j-1],P.load[j]),k:L(P.ks[j-1],P.ks[j]),v:L(P.v[j-1],P.v[j])};
 }
 function updateGhosts(){
   const running=(state==='play'||state==='count');
   if(!running||ghostRivals<=0){for(const g of ghostRacers)g.group.visible=false;return;}
   ghostsRebuild();
-  const info=ghostStageInfo(),cd=info.cd,elapsed=Math.max(0,Number(t)||0);
+  const info=ghostStageInfo(),elapsed=Math.max(0,Number(t)||0);
+  const nowMs=performance.now(),dtw=Math.min(.1,Math.max(.001,(nowMs-(updateGhosts._at||nowMs))/1000));updateGhosts._at=nowMs;
   for(const g of ghostRacers){
-    const f=ghostPaceFrac(elapsed,g.time,g.accel);
     /* Neustart: die Uhr laeuft zurueck, ein eingefrorener Geist muss wieder losfahren. */
-    if(g.seenT!==undefined&&elapsed<g.seenT-.001){g.final=null;g.done=false}
+    if(g.seenT!==undefined&&elapsed<g.seenT-.001){g.final=null;g.done=false;g.slip=0}
     g.seenT=elapsed;
-    /* Im Ziel bleibt der Geist an seiner letzten Pose stehen. Erneutes Abtasten
-       von Hoehe und Kurvennormale liess ihn dort sichtbar springen. */
+    /* Im Ziel bleibt der Geist an seiner letzten Pose stehen. */
     if(g.done&&g.final){
       g.group.visible=true;
       g.group.position.set(g.final.x,g.final.y,g.final.z);
       g.group.rotation.y=g.final.rot;
       continue;
     }
-    // Startaufstellung: die Geister stehen leicht versetzt voraus, damit sie
-    // weder sich noch das eigene Auto ueberdecken.
-    const gap=Math.min(g.startGap||0,info.len*.5);
-    const p=ghostPosAt(info.d0+gap+(info.len-gap)*f,cd);
+    if(!g.prof||g.prof.pts!==pts||g.prof.len!==pts.length||g.prof.tl!==Math.round(trackLen)||g.prof.time!==g.time)ghostBuildProfile(g,info);
+    const tt=Math.min(elapsed,g.time),p=ghostSample(g,tt);
     const nx=-Math.sin(p.h),ny=Math.cos(p.h);
-    const gx=p.x+nx*g.lane,gy=carYAt(p.x,p.y)+.4,gz=p.y+ny*g.lane;
+    /* Fahrspur: Ideallinie plus fester Versatz je Fahrer (in Kurven enger, damit sie nicht aufeinander kleben)
+       und eine leichte, fahrertypische Schlenker-Bewegung. */
+    const wob=Math.sin(tt*.55+g.prof.seed*40)*3.2+Math.sin(tt*1.3+g.prof.seed*13)*1.4;
+    const lane=(g.lane||0)*.5*(1-.5*Math.min(1,p.load))+wob*(1-.5*Math.min(1,p.load));
+    const o=p.off+lane,gx=p.x+nx*o,gz=p.y+ny*o,gy=carYAt(gx,gz)+.4;
+    /* Driftwinkel: Heck kommt in Kurven nahe dem Limit raus, Karosserie dreht in die Kurve. */
+    const sx=Math.max(0,Math.min(1,(p.load-.4)/.6)),want=Math.sign(p.k||0)*g.prof.maxSlip*sx*sx*(3-2*sx)*Math.min(1,.35+p.v/(g.prof.vmax*.75))*(.85+.3*g.prof.seed);
+    g.slip=(g.slip||0)+(want-(g.slip||0))*(1-Math.exp(-dtw*6));
     g.group.visible=true;
     g.group.position.set(gx,gy,gz);
-    g.group.rotation.y=-p.h;
-    g.done=f>=1;
-    if(g.done)g.final={x:gx,y:gy,z:gz,rot:-p.h};
+    g.group.rotation.y=-(p.h+g.slip);
+    g.done=elapsed>=g.time;
+    if(g.done)g.final={x:gx,y:gy,z:gz,rot:-(p.h+g.slip)};
   }
 }
 S.add(car3);
@@ -18725,7 +18861,7 @@ function render3d(){
   /* v124: Die Schattenmap wird wieder jeden Frame gebaut. autoUpdate ist aus, und
      der Schattenkasten folgt dem Auto – mit 2–3 Frames Verzögerung zog der
      Autoschatten sichtbar hinterher. */
-  if(sun.castShadow)R.shadowMap.needsUpdate=true;
+  if(sun.castShadow&&(!gfxShThrottle||(++gfxShFrame&1)===0))R.shadowMap.needsUpdate=true;
   const _rt=performance.now();R.render(S,cam3);const _rms=performance.now()-_rt;
   if(_rms>0&&_rms<200)gfxRenderMs+=(_rms-gfxRenderMs)*.08;
   perfCalls=R.info.render.calls;mfxRestore();mfxOverlay(y);
