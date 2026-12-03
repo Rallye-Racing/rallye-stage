@@ -3840,9 +3840,22 @@ function aiRunTime(ai){
   if(v===undefined){v=aiTime(ai);_aiRunCache.t.set(ai.name,v)}
   return v;
 }
+/* Streuung je Fahrer und Etappe fest ausrechnen statt wuerfeln. Vorher kam bei jeder
+   Neuberechnung eine neue Zufallszahl dazu – und der Cache-Schluessel von aiRunTime()
+   enthaelt playerRating(), das sich waehrend der Fahrt aendert (Overboost, Push-Call,
+   Arcade-Modus). Dadurch wurde das Feld zum Ziel hin neu ausgewuerfelt: ein Gegner, der
+   auf der Strecke hinter dir lag, stand im Leaderboard ploetzlich vor dir. */
+function aiTimeJitter(ai){
+  try{
+    const s=[(ai&&ai.name)||'',currentTrackKey(),wmStage,altStageIdx].join('|');
+    let h=2166136261>>>0;
+    for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}
+    return .97+((h>>>0)%1000)/999*.06;          // 0,97 .. 1,03, pro Fahrer/Etappe fest
+  }catch(e){return 1}
+}
 function aiTime(ai){
   // Tempo kommt ausschließlich aus aiFieldPace() (Liga + Schwierigkeit + Grunddämpfung).
-  return Math.max(15,(trackLen/(390*aiFieldPace()*(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai)/AI_PREF,AI_K)*AI_OFF))*aiStagePaceMod(ai)*(0.97+Math.random()*0.06));
+  return Math.max(15,(trackLen/(390*aiFieldPace()*(ai.skill/AI_AVG_SKILL)*Math.pow(aiCarRating(ai)/AI_PREF,AI_K)*AI_OFF))*aiStagePaceMod(ai)*aiTimeJitter(ai));
 }
 /* Endurance Races = Einheitsklasse (Balance of Performance): Alle Autos liegen ungefähr auf dem Level deines
    Fahrzeugs (±5 %). Dadurch sind bei guter Fahrleistung vordere Plätze und Top 3 realistisch erreichbar,
@@ -17172,7 +17185,7 @@ function ghostPaceFrac(t,T,ta){
    Spieler besser als erwartet, lagen dadurch bisher alle Geister hinter ihm und vor ihm
    war niemand zu sehen. Der Anker unten richtet die Auswahl am tatsaechlichen Tempo aus
    (laufender Etappenschnitt, sonst eigene Bestzeit), damit auch Gegner VOR dir auftauchen. */
-let ghostLiveAnchor=0,ghostFieldBase='';
+let ghostLiveAnchor=0,ghostFieldBase='',ghostPenSmooth=0;
 function ghostPaceEstimate(){
   try{
     const el=Math.max(0,Number(t)||0);
@@ -17285,8 +17298,15 @@ function updateGhosts(){
   const running=(state==='play'||state==='count');
   if(!running||ghostRivals<=0){for(const g of ghostRacers)g.group.visible=false;return;}
   ghostsRebuild();
-  const info=ghostStageInfo(),elapsed=Math.max(0,Number(t)||0);
   const nowMs=performance.now(),dtw=Math.min(.1,Math.max(.001,(nowMs-(updateGhosts._at||nowMs))/1000));updateGhosts._at=nowMs;
+  /* Strafsekunden zaehlen in die Wertung (Gesamtzeit = t + pen). Damit die Geister auf der
+     Strecke dieselbe Reihenfolge zeigen wie das Leaderboard, laufen sie auf derselben Uhr;
+     die Strafe wird weich nachgezogen, damit die Gegner nicht springen. */
+  const penNow=Math.max(0,Number(pen)||0);
+  if(!(ghostPenSmooth>=0)||ghostPenSmooth>penNow)ghostPenSmooth=penNow;
+  ghostPenSmooth+=(penNow-ghostPenSmooth)*(1-Math.exp(-dtw*1.4));
+  if(penNow-ghostPenSmooth<.05)ghostPenSmooth=penNow;
+  const info=ghostStageInfo(),elapsed=Math.max(0,Number(t)||0)+ghostPenSmooth;
   for(const g of ghostRacers){
     /* Neustart: die Uhr laeuft zurueck, ein eingefrorener Geist muss wieder losfahren. */
     if(g.seenT!==undefined&&elapsed<g.seenT-.001){g.final=null;g.done=false;g.slip=0}
