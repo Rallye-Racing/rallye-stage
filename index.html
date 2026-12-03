@@ -8876,6 +8876,10 @@ function showCard(h, wide=false){
   $('ov').classList.remove('off');
   document.body.classList.remove('play');
   const garagePreviewHost=c.querySelector('#garageCarPreviewHost');
+  /* Kein Garagen-Bild auf diesem Kartenblatt: beim naechsten Oeffnen der Garage
+     darf die Einfahrt-Animation wieder laufen (nicht aber bei jedem Neu-Rendern
+     der offenen Garage, etwa nach einem Teilekauf). */
+  if(!c.querySelector('.gws-stage')) window.garageIntroArmed=true;
   if(garagePreviewHost && typeof window.mountGarage3DPreview==='function') window.mountGarage3DPreview(garagePreviewHost);
   if(typeof window.mountGlobeMinis==='function') window.mountGlobeMinis(c);
 }
@@ -17920,6 +17924,8 @@ function resetGaragePreviewOrbit(){
    Die Schritte lesen den aktuellen Aufbau (Tor, Fahrbahnen, Auto) in jedem Frame neu,
    damit ein Teilewechsel die Animation nicht mit alten Objekten weiterlaufen lässt. */
 let garageIntro={on:false,start:0};
+/* Nur beim Oeffnen der Garage starten, nicht bei jedem Neu-Rendern des Kartenblatts. */
+window.garageIntroArmed=true;
 const garageIntroDrive=118,garageIntroTotal=7.8;
 const garageClamp01=v=>v<0?0:v>1?1:v;
 const garageSmooth=t=>{t=garageClamp01(t);return t*t*(3-2*t)};
@@ -18438,7 +18444,7 @@ window.mountGarage3DPreview=function(host){
   host.appendChild(garagePreviewCanvas);
   if(!rebuildGaragePreviewModel()){host.textContent='3D-Modell wird vorbereitet …';return;}
   const contact=garagePreviewScene.userData.contactShadow;if(contact){const b=new T.Box3().setFromObject(garagePreviewRoot),sz=b.getSize(new T.Vector3());contact.scale.set(Math.max(1,sz.x/88),1,Math.max(1,sz.z/48));}
-  startGarageIntro();
+  if(window.garageIntroArmed&&host.closest('.gws-stage')){window.garageIntroArmed=false;startGarageIntro();}
   if(!garagePreviewRaf){garagePreviewLast=0;garagePreviewRaf=requestAnimationFrame(garagePreviewFrame);}
 };
 /* Die Attribution für das CC-BY-4.0-Modell steht jetzt in den Einstellungen unter „📜 Credits“. */
