@@ -17627,10 +17627,10 @@ function loadLanciaMainVehicle(){
             const tireColor=rallyTireColor(equipped.tires);
             const accentMat=new T.MeshStandardMaterial({color:tireColor,emissive:tireColor,emissiveIntensity:.17,metalness:.08,roughness:.46});
             for(const side of [-1,1]){
-              const band=new T.Mesh(new T.TorusGeometry(.304,.007,6,40),accentMat);
+              const band=new T.Mesh(new T.TorusGeometry(.307,.0085,6,40),accentMat);
               band.name='GarageTireAccentBand';
               band.userData.tireAccent=true;
-              band.position.set(0,0,side*.128);
+              band.position.set(0,0,side*.132);
               band.castShadow=false;band.receiveShadow=false;band.renderOrder=2;
               o.add(band);
             }
@@ -17816,10 +17816,23 @@ function addGaragePreviewFlashTarget(target){
 function startGaragePreviewFlash(){
   garagePreviewFlashStart=garagePreviewFlashMaterials.length?performance.now():0;
 }
+/* Innenmaße der Werkstatt (skaliert mit dem Raum), damit die Kamera nicht durch
+   Waende, Decke oder Boden fliegen kann. */
+function garagePreviewRoomBounds(){
+  const s=(garagePreviewRoom&&garagePreviewRoom.scale&&garagePreviewRoom.scale.x)||1,m=6;
+  return {x:95*s-m,zMin:-78*s+m,zMax:134*s-m,yMin:2.5,yMax:76*s-m};
+}
 function updateGaragePreviewCamera(){
   if(!garagePreviewCamera)return;
   const sinPhi=Math.sin(garagePreviewPhi);
-  garagePreviewCamera.position.set(garagePreviewTarget.x+garagePreviewDistance*sinPhi*Math.sin(garagePreviewTheta),garagePreviewTarget.y+garagePreviewDistance*Math.cos(garagePreviewPhi),garagePreviewTarget.z+garagePreviewDistance*sinPhi*Math.cos(garagePreviewTheta));
+  const dx=sinPhi*Math.sin(garagePreviewTheta),dy=Math.cos(garagePreviewPhi),dz=sinPhi*Math.cos(garagePreviewTheta);
+  const b=garagePreviewRoomBounds();
+  /* Blickstrahl vom Ziel aus: der erste Schnitt mit Wand/Decke/Boden begrenzt den Abstand.
+     So bleibt die Kamera immer im Innenraum, egal wie weit man zieht oder zoomt. */
+  const hit=(from,dir,lo,hi)=>{if(Math.abs(dir)<1e-6)return Infinity;const t=((dir>0?hi:lo)-from)/dir;return t>0?t:Infinity};
+  const tWall=Math.min(hit(garagePreviewTarget.x,dx,-b.x,b.x),hit(garagePreviewTarget.y,dy,b.yMin,b.yMax),hit(garagePreviewTarget.z,dz,b.zMin,b.zMax));
+  const dist=Math.max(6,Math.min(garagePreviewDistance,Number.isFinite(tWall)?tWall:garagePreviewDistance));
+  garagePreviewCamera.position.set(garagePreviewTarget.x+dist*dx,garagePreviewTarget.y+dist*dy,garagePreviewTarget.z+dist*dz);
   garagePreviewCamera.lookAt(garagePreviewTarget);
 }
 function resetGaragePreviewOrbit(){
@@ -17849,6 +17862,21 @@ function rebuildGaragePreviewModel(){
         if(mat?.color)mat.color.copy(tireColor);
         if(mat?.emissive)mat.emissive.copy(tireColor);
         if(mat)mat.needsUpdate=true;
+      }
+    }
+    /* Glas und duenne Zierbaender liegen im Modell fast in der Karosserie.
+       Ohne Versatz flimmern sie im nahen Showroom-Bild (Z-Fighting) und wirken
+       „ausgehackt“. Sie werden deshalb leicht nach vorn gezogen und schreiben
+       keinen Tiefenwert. */
+    if(o.isMesh&&o.material){
+      const mats=Array.isArray(o.material)?o.material:[o.material];
+      const glassy=/glass|window|windscreen|windshield|scheibe/i.test((o.name||'')+' '+mats.map(m=>m&&m.name||'').join(' '));
+      for(const mat of mats){
+        if(!mat)continue;
+        if(!glassy&&!mat.transparent)continue;
+        mat.transparent=true;mat.depthWrite=false;mat.side=T.DoubleSide;
+        mat.polygonOffset=true;mat.polygonOffsetFactor=-1.5;mat.polygonOffsetUnits=-1.5;
+        mat.needsUpdate=true;
       }
     }
   });
@@ -17959,7 +17987,9 @@ function rebuildGaragePreviewModel(){
   garagePreviewMinDistance=Math.max(42,Math.min(dist*.42,garagePreviewDistance*.62));
   garagePreviewMaxDistance=Math.max(garagePreviewMinDistance*1.35,Math.min(dist*2.0,165*roomScale));
   updateGaragePreviewCamera();
-  garagePreviewCamera.near=.1;garagePreviewCamera.far=dist*12;garagePreviewCamera.updateProjectionMatrix();
+  /* Nahe Ebene weit vorn und Fernebene dicht: sonst flimmern duenne Teile wie
+     Scheibenrahmen und Reifenbaender (Z-Fighting) auf dem nahen Showroom-Bild. */
+  garagePreviewCamera.near=Math.max(1.2,radius*.08);garagePreviewCamera.far=dist*7;garagePreviewCamera.updateProjectionMatrix();
   startGaragePreviewFlash();
   return true;
 }
@@ -18049,7 +18079,7 @@ function initGaragePreviewRenderer(){
     if(!garagePreviewDrag||garagePreviewDrag.id!==e.pointerId)return;
     const dx=e.clientX-garagePreviewDrag.x,dy=e.clientY-garagePreviewDrag.y;
     garagePreviewDrag.x=e.clientX;garagePreviewDrag.y=e.clientY;
-    garagePreviewTheta-=dx*.008;garagePreviewPhi=Math.max(.08,Math.min(Math.PI-.08,garagePreviewPhi+dy*.008));
+    garagePreviewTheta-=dx*.008;garagePreviewPhi=Math.max(.28,Math.min(1.46,garagePreviewPhi+dy*.008));
     updateGaragePreviewCamera();e.preventDefault();
   });
   const endGarageDrag=e=>{if(garagePreviewDrag&&garagePreviewDrag.id===e.pointerId){garagePreviewDrag=null;garagePreviewCanvas.style.cursor='grab';}};
