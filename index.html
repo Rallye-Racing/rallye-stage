@@ -495,6 +495,8 @@ html,body{background:#2b2142!important}
 .gws-stage-top{position:absolute;left:9px;right:9px;top:8px;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
 .gws-tag{font:700 8.5px/1 "Chakra Petch",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#12100d;background:#e8c96f;border-radius:2px;padding:4px 7px}
 .gws-hint{font:600 8px/1.2 "Chakra Petch",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:rgba(244,239,225,.62);text-shadow:0 1px 3px #000}
+.gws-under{position:absolute;left:9px;bottom:30px;z-index:5;cursor:pointer;padding:3px 7px;border-radius:3px;border:1px solid rgba(244,239,225,.26);background:rgba(10,9,8,.78);color:#eae3d1;font:700 8px/1.4 "Chakra Petch",sans-serif;letter-spacing:.09em;text-transform:uppercase;transition:background .15s,border-color .15s}
+.gws-under:hover{background:rgba(232,201,111,.2);border-color:rgba(240,199,106,.6)}
 .gws-stage-foot{position:absolute;left:8px;right:8px;bottom:7px;z-index:4;display:flex;flex-wrap:wrap;gap:4px;justify-content:center;pointer-events:none}
 .gws-stage-foot span{max-width:47%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;border-radius:2px;background:rgba(8,7,6,.76);border:1px solid rgba(244,239,225,.18);font:700 8px/1.4 "Chakra Petch",sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#eae3d1}
 .garage3d-canvas-host{position:absolute;inset:0;width:100%;height:100%;z-index:1}
@@ -7412,6 +7414,7 @@ window.openGarage=function(cat){
   h+='<div class="gws-stage" data-guide-target="garage-showroom">'+
       '<div id="garageCarPreviewHost" class="garage3d-canvas-host"></div>'+
       '<div class="gws-stage-top"><span class="gws-tag">360° · Showroom</span><span class="gws-hint">'+uiT('Ziehen · Zoomen · Doppelklick','Drag · zoom · double-click')+'</span></div>'+
+      '<button class="gws-under" onclick="window.garageUnderbodyView()" title="'+uiT('Unterboden ansehen','Look underneath')+'">⇕ '+uiT('Unterseite','Underbody')+'</button>'+
       '<div class="gws-stage-foot"><span>'+team.ic+' '+team.n+'</span><span>'+previewEngine+'</span><span>'+previewChassis+'</span><span>'+previewAero+'</span><span>'+previewTire+'</span></div>'+
       '</div>';
   h+='<div class="gws-card" data-guide-target="garage-stats"><div class="gws-card-h"><span>'+uiT('Fahrzeugwerte','Car stats')+'</span><span>'+uiT('Stufe','Level')+' '+maxLv+'/20</span></div>';
@@ -17838,8 +17841,9 @@ loadLanciaMainVehicle();
    ausgerüsteten Motor-, Chassis- und Aero-Paketen. Der Renderer läuft nur, solange
    die Garage geöffnet ist; Rennrenderer und Fahrphysik bleiben unberührt. */
 let garagePreviewRenderer=null,garagePreviewScene=null,garagePreviewCamera=null,garagePreviewRoot=null;
-let garagePreviewSpinAngle=0;
+let garagePreviewLift=null;
 let garagePreviewCanvas=null,garagePreviewRaf=0,garagePreviewLast=0,garagePreviewSizeW=0,garagePreviewSizeH=0,garagePreviewWaitTimer=0,garagePreviewWaitAttempts=0;
+let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageUnderViewOn=false,garagePreviewCenterY=0,garagePreviewBellyY=0;
 let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePreviewPhi=1.25,garagePreviewDistance=190,garagePreviewMinDistance=70,garagePreviewMaxDistance=430,garagePreviewDrag=null,garagePreviewHome=null;
 let garagePreviewPendingFlash=null,garagePreviewFlashMaterials=[],garagePreviewFlashStart=0;
 const garagePreviewFlashDuration=2500,garagePreviewFlashRed=new T.Color('#ff1828');
@@ -17881,9 +17885,82 @@ function updateGaragePreviewCamera(){
   garagePreviewCamera.position.set(garagePreviewTarget.x+dist*dx,garagePreviewTarget.y+dist*dy,garagePreviewTarget.z+dist*dz);
   garagePreviewCamera.lookAt(garagePreviewTarget);
 }
+/* Eigener Blick von unten: Die Kamera stellt sich unter die Hebebuehne und schaut
+   durch die offene Mitte nach oben auf den Unterboden. Verlaesslicher als den Orbit
+   so weit nach unten zu ziehen, weil der Boden den Abstand sonst stark kuerzt. */
+window.garageUnderbodyView=function(){
+  if(!garagePreviewCamera)return;
+  garageUnderViewOn=!garageUnderViewOn;
+  if(!garageUnderViewOn){resetGaragePreviewOrbit();return;}
+  const deck=garagePreviewDeckY||0,r=garagePreviewRadius||40;
+  /* Steil von unten: Die Kamera steht zwischen den beiden Fahrbahnen unter dem Auto
+     und schaut nach oben auf den Unterboden. */
+  /* Kamera am Boden, möglichst weit weg und von der Fahrzeugstirn aus: so geht der
+     Blick unter den Fahrbahnen durch auf den Unterboden. */
+  garagePreviewTarget.y=garagePreviewBellyY||garagePreviewTarget.y;
+  const wantY=Math.max(3,deck*.2);
+  const d=Math.max(r*1.7,r*2.4);
+  const cosPhi=Math.max(-.9,Math.min(-.12,-(garagePreviewTarget.y-wantY)/d));
+  garagePreviewTheta=garagePreviewAlongZ?0:Math.PI/2;
+  garagePreviewPhi=Math.acos(cosPhi);
+  garagePreviewDistance=d;
+  updateGaragePreviewCamera();
+};
 function resetGaragePreviewOrbit(){
+  garageUnderViewOn=false;
+  if(garagePreviewCenterY)garagePreviewTarget.y=garagePreviewCenterY;
   if(!garagePreviewHome)return;
   garagePreviewTheta=garagePreviewHome.theta;garagePreviewPhi=garagePreviewHome.phi;garagePreviewDistance=garagePreviewHome.distance;updateGaragePreviewCamera();
+}
+/* Hebebühne fuer die Garage: zwei offene Fahrbahnen auf vier Stuetzen. Zwischen den
+   Bahnen bleibt alles frei, damit die Kamera von unten den Unterboden zeigen kann.
+   Der Grundriss folgt dem Fahrzeug, die Hoehe richtet sich nach dessen Hoehe. */
+function buildGarageLift(bodySize,deckHeight){
+  const size=bodySize||new T.Vector3(60,28,26);
+  const long=Math.max(size.x,size.z),wide=Math.min(size.x,size.z);
+  const alongZ=size.z>=size.x;
+  const deckY=Math.max(14,Number.isFinite(deckHeight)?deckHeight:size.y*1.15);
+  const deckH=2.2,runW=wide*.27,runL=long*.98,off=wide*.30;
+  const g=new T.Group();g.name='Garage-Hebebuehne';
+  const mk=(color,roughness,metalness)=>new T.MeshStandardMaterial({color,roughness,metalness});
+  const deckMat=mk(0x8f979d,.45,.7),steel=mk(0x6c747a,.52,.62),dark=mk(0x2a2e32,.82,.18),hazard=mk(0xd7a92f,.62,.18);
+  const box=(w,h,d,x,y,z,material)=>{
+    const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),material);
+    mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;g.add(mesh);return mesh;
+  };
+  for(const side of [-1,1]){
+    if(alongZ)box(runW,deckH,runL,side*off,deckY-deckH*.5,0,deckMat);
+    else box(runL,deckH,runW,0,deckY-deckH*.5,side*off,deckMat);
+    /* Gelbe Warnkanten an beiden Enden jeder Bahn. */
+    for(const e of [-1,1]){
+      if(alongZ)box(runW+.6,deckH+.4,2.2,side*off,deckY-deckH*.5,e*(runL*.5-1.4),hazard);
+      else box(2.2,deckH+.4,runW+.6,e*(runL*.5-1.4),deckY-deckH*.5,side*off,hazard);
+    }
+  }
+  /* Quertraeger verbinden die Bahnen an den Enden, ohne die Mitte zu schliessen. */
+  const span=off*2+runW;
+  for(const e of [-1,1]){
+    if(alongZ)box(span,.7,1.5,0,deckY-deckH-.55,e*long*.47,steel);
+    else box(1.5,.7,span,e*long*.47,deckY-deckH-.55,0,steel);
+  }
+  /* Vier Stuetzen mit Fuessen und Hydraulikzylindern – ausserhalb der Fahrbahnen. */
+  const postX=alongZ?off+runW*.5+1.3:long*.44;
+  const postZ=alongZ?long*.46:off+runW*.5+1.3;
+  const postH=Math.max(6,deckY-deckH);
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const px=sx*postX,pz=sz*postZ;
+    box(2.3,postH,2.3,px,postH*.5,pz,steel);
+    box(4.6,.9,4.6,px,.45,pz,dark);
+    const cyl=new T.Mesh(new T.CylinderGeometry(1.0,1.0,postH*.7,12),deckMat);
+    cyl.position.set(px,postH*.45,pz);cyl.castShadow=true;g.add(cyl);
+  }
+  /* Kleines Steuergeraet neben der Buehne. */
+  const ctrlX=alongZ?-(postX+5):-(long*.52);
+  box(3.2,5.0,2.8,ctrlX,2.5,alongZ?long*.22:0,dark);
+  /* Weiches Licht im offenen Mittelteil, damit der Unterboden nicht schwarz bleibt. */
+  const under=new T.PointLight(0xffeac8,.9,Math.max(34,deckY*2.8),2);
+  under.position.set(0,deckY*.45,0);g.add(under);
+  return {group:g,deckY,alongZ};
 }
 function rebuildGaragePreviewModel(){
   if(!garagePreviewScene||!lanciaModelReady||!lanciaFitGroup)return false;
@@ -18016,21 +18093,34 @@ function rebuildGaragePreviewModel(){
     root.position.set(-bodyCenter.x,-bodyBounds.min.y,-bodyCenter.z);
   }
   root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-  /* Drehscheibe: Pivot um die Fahrzeugmitte, damit die Drehung nicht um eine Ecke eiert. */
-  const turntable=new T.Group();turntable.name='Garage-Turntable';turntable.add(root);
-  garagePreviewScene.add(turntable);garagePreviewRoot=turntable;
-  garagePreviewRoot.rotation.y=garagePreviewSpinAngle;
-
   const radius=Math.max(24,bodySize.length()*.5),dist=radius*2.65;
-  const firstCameraPose=!garagePreviewHome;
-  if(firstCameraPose){
-    garagePreviewTarget.set(0,Math.max(7,bodySize.y*.52),0);
-    garagePreviewDistance=dist*1.02;garagePreviewTheta=.68;garagePreviewPhi=.92;
-    garagePreviewHome={theta:garagePreviewTheta,phi:garagePreviewPhi,distance:garagePreviewDistance};
-  }
+  garagePreviewRadius=radius;
   /* Der Raum waechst mit dem Auto; die Kamera bleibt innerhalb der Werkstatt. */
   const roomScale=Math.max(.72,Math.min(2.4,radius/34));
   if(garagePreviewRoom)garagePreviewRoom.scale.setScalar(roomScale);
+  /* Hebebühne: Das Auto steht auf zwei offenen Fahrbahnen, die Mitte bleibt frei,
+     damit die Kamera von unten den Unterboden zeigen kann. Die Hoehe richtet sich
+     nach dem Auto – hoch genug fuer den Blick darunter, aber unter der Decke. */
+  if(garagePreviewLift){garagePreviewScene.remove(garagePreviewLift.group);garagePreviewLift=null;}
+  const ceiling=76*roomScale-6;
+  const liftY=Math.max(14,Math.min(bodySize.y*.75,ceiling-bodySize.y-4));
+  const lift=buildGarageLift(bodySize,liftY);
+  if(lift){garagePreviewLift=lift;garagePreviewScene.add(lift.group);}
+  const deckY=lift?lift.deckY:0;
+  garagePreviewDeckY=deckY;garagePreviewAlongZ=!!(lift&&lift.alongZ);
+  const contactShadow=garagePreviewScene.userData&&garagePreviewScene.userData.contactShadow;
+  if(contactShadow)contactShadow.visible=!lift;
+  /* Drehscheibe: Pivot um die Fahrzeugmitte, damit das Auto nicht um eine Ecke eiert. */
+  const turntable=new T.Group();turntable.name='Garage-Turntable';turntable.add(root);
+  turntable.position.y=deckY;
+  garagePreviewScene.add(turntable);garagePreviewRoot=turntable;
+  garagePreviewTarget.set(0,deckY+Math.max(7,bodySize.y*.52),0);
+  garagePreviewCenterY=garagePreviewTarget.y;garagePreviewBellyY=deckY+Math.max(3,bodySize.y*.2);
+  const firstCameraPose=!garagePreviewHome;
+  if(firstCameraPose){
+    garagePreviewDistance=dist*1.02;garagePreviewTheta=.68;garagePreviewPhi=.92;
+    garagePreviewHome={theta:garagePreviewTheta,phi:garagePreviewPhi,distance:garagePreviewDistance};
+  }
   garagePreviewMinDistance=Math.max(42,Math.min(dist*.42,garagePreviewDistance*.62));
   garagePreviewMaxDistance=Math.max(garagePreviewMinDistance*1.35,Math.min(dist*2.0,165*roomScale));
   updateGaragePreviewCamera();
@@ -18126,7 +18216,7 @@ function initGaragePreviewRenderer(){
     if(!garagePreviewDrag||garagePreviewDrag.id!==e.pointerId)return;
     const dx=e.clientX-garagePreviewDrag.x,dy=e.clientY-garagePreviewDrag.y;
     garagePreviewDrag.x=e.clientX;garagePreviewDrag.y=e.clientY;
-    garagePreviewTheta-=dx*.008;garagePreviewPhi=Math.max(.28,Math.min(1.46,garagePreviewPhi+dy*.008));
+    garagePreviewTheta-=dx*.008;garagePreviewPhi=Math.max(.18,Math.min(2.6,garagePreviewPhi+dy*.008));
     updateGaragePreviewCamera();e.preventDefault();
   });
   const endGarageDrag=e=>{if(garagePreviewDrag&&garagePreviewDrag.id===e.pointerId){garagePreviewDrag=null;garagePreviewCanvas.style.cursor='grab';}};
@@ -18180,10 +18270,7 @@ function garagePreviewFrame(now){
     garagePreviewRenderer.setPixelRatio(window.gxPreviewPR());garagePreviewRenderer.setSize(w,h,false);
     garagePreviewCamera.aspect=w/h;garagePreviewCamera.updateProjectionMatrix();
   }
-  const framePrev=garagePreviewLast;garagePreviewLast=now;
-  /* Langsame Drehscheibe: das Auto dreht sich, solange niemand zieht - wie im klassischen Showroom. */
-  const spinDt=framePrev?Math.min(.06,Math.max(0,(now-framePrev)/1000)):0;
-  if(spinDt>0&&!garagePreviewDrag&&garagePreviewRoot){garagePreviewSpinAngle+=spinDt*.13;garagePreviewRoot.rotation.y=garagePreviewSpinAngle;}
+  garagePreviewLast=now;
   if(garagePreviewFlashStart&&garagePreviewFlashMaterials.length){
     const elapsed=now-garagePreviewFlashStart;
     if(elapsed>=garagePreviewFlashDuration){
