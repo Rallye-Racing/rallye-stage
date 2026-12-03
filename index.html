@@ -502,6 +502,12 @@ html,body{background:#2b2142!important}
 .garage3d-canvas-host{position:absolute;inset:0;width:100%;height:100%;z-index:1}
 .garage3d-canvas-host canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;cursor:grab}
 .garage3d-canvas-host canvas:active{cursor:grabbing}
+/* Ersatzansicht, wenn der Browser kein WebGL (oder das 3D-Modell) liefert. */
+.garage-fallback{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;background:radial-gradient(circle at 50% 38%,rgba(58,52,42,.92),rgba(11,13,13,.97))}
+.garage-fallback svg{width:min(100%,540px);height:auto;filter:drop-shadow(0 14px 26px rgba(0,0,0,.55))}
+.garage-fallback-note{display:flex;flex-direction:column;gap:4px;max-width:460px;font-size:12px;color:#cfd8cf}
+.garage-fallback-note b{font-size:13px;color:#fff}
+.garage-fallback-note small{line-height:1.35;color:#9fb0a6}
 .gws-card{border:1px solid rgba(244,239,225,.13);border-radius:6px;background:linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.014));padding:10px 12px}
 .gws-card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font:700 8.5px/1 "Chakra Petch",sans-serif;letter-spacing:.24em;text-transform:uppercase;color:#bda97a}
 .gws-card-f{margin-top:8px;padding-top:7px;border-top:1px solid rgba(244,239,225,.1);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#9d9788}
@@ -7463,13 +7469,16 @@ window.openGarage=function(cat){
     let tunePanel='';
     if(isEq&&isOwn&&garCat==='engine'&&i===3){
       const v=tuneLevel('hybrid'), mode=v<=3?'Elektro-lastig':(v<=7?'Hybrid / ausgewogen':'Verbrenner-lastig');
+      const glowHint=v<=3?'hell leuchtend':(v<=7?'mittel':'dunkel');
       const bias=(v-5.5)/4.5, accPct=Math.round((1-0.32*bias)*100), topPct=Math.round((1+0.14*bias)*100);
-      tunePanel='<div class="tune-panel"><b>⚡ Hybrid-Mischung · Stufe '+v+'/10</b><input type="range" min="1" max="10" step="1" value="'+v+'" oninput="setVehicleTune(\'hybrid\',this.value)" style="width:100%;accent-color:var(--accent)"><div class="tune-ends"><span>1 · Elektro</span><span>5–6 · Hybrid</span><span>10 · Verbrenner</span></div><small>'+mode+' · Beschleunigung '+(accPct>=100?'+':'')+(accPct-100)+'% · Top-Speed '+(topPct>=100?'+':'')+(topPct-100)+'%</small></div>';
+      tunePanel='<div class="tune-panel"><b>⚡ Hybrid-Mischung · Stufe '+v+'/10</b><input type="range" min="1" max="10" step="1" value="'+v+'" oninput="setVehicleTune(\'hybrid\',this.value)" style="width:100%;accent-color:var(--accent)"><div class="tune-ends"><span>1 · Elektro</span><span>5–6 · Hybrid</span><span>10 · Verbrenner</span></div><small>'+mode+' · Beschleunigung '+(accPct>=100?'+':'')+(accPct-100)+'% · Top-Speed '+(topPct>=100?'+':'')+(topPct-100)+'% · Batteriemodul am Modell: '+glowHint+'</small></div>';
     }
     if(isEq&&isOwn&&garCat==='aero'&&i===equipped.aero&&i===3){
       const v=tuneLevel('wing'), f=wingTuneFactors(), dfPct=Math.round((f.downforce-1)*100), dragPct=Math.round((f.drag-1)*100);
+      /* Derselbe Neigungswinkel, den das 3D-Modell zeigt (ca. −11° bis +13°). */
+      const wingDeg=Math.round(((v-5.5)/4.5)*.2*180/Math.PI);
       const mode=v<=3?'Flacher Flügel · mehr Endgeschwindigkeit':(v<=7?'Ausgewogener Flügelwinkel':'Steiler Flügel · mehr Kurvenabtrieb');
-      tunePanel='<div class="tune-panel"><b>🪽 Flügelwinkel · Stufe '+v+'/10 ('+f.angle+'°)</b><input type="range" min="1" max="10" step="1" value="'+v+'" oninput="setVehicleTune(\'wing\',this.value)" style="width:100%;accent-color:var(--accent)"><div class="tune-ends"><span>1 · Flach</span><span>5–6 · Mittel</span><span>10 · Steil</span></div><small>'+mode+' · Abtrieb '+(dfPct>=0?'+':'')+dfPct+'% · Luftwiderstand '+(dragPct>=0?'+':'')+dragPct+'%</small></div>';
+      tunePanel='<div class="tune-panel"><b>🪽 Flügelwinkel · Stufe '+v+'/10 ('+f.angle+'°)</b><input type="range" min="1" max="10" step="1" value="'+v+'" oninput="setVehicleTune(\'wing\',this.value)" style="width:100%;accent-color:var(--accent)"><div class="tune-ends"><span>1 · Flach</span><span>5–6 · Mittel</span><span>10 · Steil</span></div><small>'+mode+' · Abtrieb '+(dfPct>=0?'+':'')+dfPct+'% · Luftwiderstand '+(dragPct>=0?'+':'')+dragPct+'% · Modell: Flügel '+wingDeg+'°</small></div>';
     }
     if(isEq&&isOwn&&garCat==='chassis'&&i===3){
       const v=tuneLevel('composite'), dmgRed=Math.round((1-COMPOSITE_DMG_LEVELS[v-1])*100), stab=Math.round((COMPOSITE_STABILITY_LEVELS[v-1]-1)*100);
@@ -7558,7 +7567,7 @@ window.buyPart=function(k,i){
     if(k==='tires'&&typeof updateCarLivery==='function')updateCarLivery();
     // Neu gekaufte Teile starten direkt auf der in der Vorschau angezeigten Stufe (xferLevel).
     partLvls[k][i]=Math.max(1,partLvls[k][i]||1,xferLevel(k,i)||1);
-    window.queueGaragePreviewFlash?.(k,previous,i);saveGame();window.openGarage(k);
+    window.queueGaragePreviewMount?.(k,previous,i);saveGame();window.openGarage(k);
   }
 };
 function playTireMountFx(label,previousLabel){
@@ -7570,7 +7579,7 @@ function playTireMountFx(label,previousLabel){
   document.body.appendChild(fx);
   setTimeout(()=>{try{fx.remove()}catch(e){}},1300);
 }
-window.equipPart=function(k,i){if(PARTS[k]&&PARTS[k][i]&&!PARTS[k][i].hidden&&owned[k][i]){const previous=equipped[k];equipped[k]=i;if(k==='tires'&&typeof updateCarLivery==='function')updateCarLivery();fuelLoad=Math.max(15,Math.min(getTankCapacity(),fuelLoad));if(previous!==i)window.queueGaragePreviewFlash?.(k,previous,i);saveGame();window.openGarage(k);}};
+window.equipPart=function(k,i){if(PARTS[k]&&PARTS[k][i]&&!PARTS[k][i].hidden&&owned[k][i]){const previous=equipped[k];equipped[k]=i;if(k==='tires'&&typeof updateCarLivery==='function')updateCarLivery();fuelLoad=Math.max(15,Math.min(getTankCapacity(),fuelLoad));if(previous!==i)window.queueGaragePreviewMount?.(k,previous,i);saveGame();window.openGarage(k);}};
 function partUpgradeCost(lv,k){return Math.max(1000,Math.round(12000*Math.pow(lv,1.35)*(1-teamInfo().upgradeDiscount)*(1-spPerk('upgDisc'))*(k==='tires'?1-spPerk('tireDisc'):1)));}
 function partBuyCost(k,i){
   // Mindestpreis 1.000 €: Ein fehlender/0-Basispreis darf nie zu 1-€-Teilen führen.
@@ -7583,7 +7592,7 @@ window.upgradePart=function(k,i){
   const lv=partLvls[k][i], c=partUpgradeCost(lv,k), cap=maxPartLevel();
   if(coins>=c&&lv<cap){
     if(!devMode)coins-=c;partLvls[k][i]++;
-    window.queueGaragePreviewFlash?.(k,i,i);saveGame();window.openGarage(k);
+    window.queueGaragePreviewMount?.(k,i,i);saveGame();window.openGarage(k);
   }
 };
 
@@ -16573,8 +16582,14 @@ for(let type=0;type<4;type++){
   }else{
     const electricM=PM('#12748a',.32,.42),glowM=LM('#49e7f2','#1bbdd5');
     addBox(g,5.5,.82,7.2,electricM,18.1,12.45,0);
-    addBox(g,1.2,.2,5.4,glowM,18.8,13.02,0);
-    for(const z of [-4.4,4.4])addBox(g,7.0,.18,.32,glowM,17.5,12.35,z);
+    /* Die Leuchtstreifen zeigen in der Garage, wie elektro-lastig die Hybrid-Mischung
+       steht: Stufe 1 hell, Stufe 10 dunkel und wärmer. */
+    const glowBar=addBox(g,1.2,.2,5.4,glowM,18.8,13.02,0);
+    if(glowBar)glowBar.userData.hybridGlow=true;
+    for(const z of [-4.4,4.4]){
+      const rail=addBox(g,7.0,.18,.32,glowM,17.5,12.35,z);
+      if(rail)rail.userData.hybridGlow=true;
+    }
     addBox(g,2.1,.18,.8,PM('#ffe45b',.36,.08),20.0,13.08,0,.38);
   }
   // Gemeinsamer, sichtbar modellierter Motorblock auf der Haube: Block, Kopf,
@@ -16693,9 +16708,14 @@ function addCamberedWing(group,xCenter,yBase,span,chord,material,accentMaterial,
     }
   }
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));geo.setIndex(indices);geo.computeVertexNormals();
-  const mat=material.clone();mat.side=T.DoubleSide;const blade=new T.Mesh(geo,mat);blade.castShadow=true;blade.receiveShadow=true;group.add(blade);
+  const mat=material.clone();mat.side=T.DoubleSide;const blade=new T.Mesh(geo,mat);blade.castShadow=true;blade.receiveShadow=true;
+  /* Die Flügelflächen (Blatt + Abschlusskante) liegen in einer eigenen Gruppe: so kann
+     die Garage den Anstellwinkel am Modell neigen, ohne Stützen und Endplatten
+     mitzudrehen. */
+  const bladeGroup=new T.Group();bladeGroup.name='Aero-Fläche';bladeGroup.userData.aeroBlade=true;group.add(bladeGroup);
+  bladeGroup.add(blade);
   // Dünne farbige Abschlusskante über die gesamte Spannweite.
-  addTubeBetween(group,[xCenter-chord*.46,yBase-.01,-span*.5],[xCenter-chord*.46,yBase-.01,span*.5],.085,accentMaterial);
+  addTubeBetween(bladeGroup,[xCenter-chord*.46,yBase-.01,-span*.5],[xCenter-chord*.46,yBase-.01,span*.5],.085,accentMaterial);
   return blade;
 }
 function addRearWing(group,active=false){
@@ -17851,26 +17871,78 @@ let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageU
 /* Buehne und Auto werden als ein Bauteil gedreht: 90° gegen den Uhrzeigersinn. */
 const GARAGE_RIG_ROTATION=Math.PI/2;
 let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePreviewPhi=1.25,garagePreviewDistance=190,garagePreviewMinDistance=70,garagePreviewMaxDistance=430,garagePreviewDrag=null,garagePreviewHome=null;
-let garagePreviewPendingFlash=null,garagePreviewFlashMaterials=[],garagePreviewFlashStart=0;
-const garagePreviewFlashDuration=2500,garagePreviewFlashRed=new T.Color('#ff1828');
-window.queueGaragePreviewFlash=function(category,fromIndex,toIndex){
-  garagePreviewPendingFlash={category,fromIndex:Number.isFinite(fromIndex)?fromIndex:null,toIndex:Number.isFinite(toIndex)?toIndex:null};
+/* Teilewechsel in der 3D-Bühne: Das neue Teil fährt kurz an seinen Platz, statt dass
+   die Materialien mehrere Sekunden rot blinken. Räder fallen nacheinander ein,
+   Aero-Teile klappen herunter, Motor und Chassis setzen sich von oben bzw. unten ein. */
+let garagePreviewPendingMount=null,garageMount=null;
+const garageMountDuration=520;
+window.queueGaragePreviewMount=function(category,fromIndex,toIndex){
+  garagePreviewPendingMount={category,fromIndex:Number.isFinite(fromIndex)?fromIndex:null,toIndex:Number.isFinite(toIndex)?toIndex:null};
 };
-function addGaragePreviewFlashTarget(target){
-  if(!target)return;
-  target.traverse(obj=>{
-    if(!obj.isMesh||!obj.material)return;
-    const source=Array.isArray(obj.material)?obj.material:[obj.material];
-    const flashed=source.map(material=>{
-      const clone=material.clone();
-      garagePreviewFlashMaterials.push({material:clone,color:clone.color?clone.color.clone():null,emissive:clone.emissive?clone.emissive.clone():null,emissiveIntensity:Number.isFinite(clone.emissiveIntensity)?clone.emissiveIntensity:1});
-      return clone;
-    });
-    obj.material=Array.isArray(obj.material)?flashed:flashed[0];
+/* Mittelpunkt eines Bauteils in der Ebene seines Elternteils – Drehpunkt für das
+   Einklappen, damit ein Flügel nicht um den Fahrzeugmittelpunkt schwenkt. */
+function garageMountPartBounds(node){
+  if(!node)return null;
+  node.updateWorldMatrix(true,true);
+  const inv=new T.Matrix4().copy(node.matrixWorld).invert(),m=new T.Matrix4();
+  const box=new T.Box3(),tmp=new T.Box3();
+  node.traverse(o=>{
+    if(!o.isMesh||!o.geometry)return;
+    o.updateWorldMatrix(false,false);
+    const gb=o.geometry.boundingBox||(o.geometry.computeBoundingBox(),o.geometry.boundingBox);
+    if(!gb)return;
+    m.multiplyMatrices(inv,o.matrixWorld);
+    tmp.copy(gb).applyMatrix4(m);box.union(tmp);
   });
+  if(box.isEmpty())return null;
+  return box.getCenter(new T.Vector3()).applyMatrix4(node.matrix);
 }
-function startGaragePreviewFlash(){
-  garagePreviewFlashStart=garagePreviewFlashMaterials.length?performance.now():0;
+/* Welche lokale Achse eines Knotens zeigt am steilsten nach oben? Raeder haengen in
+   unterschiedlich gedrehten Aufhaengungen; ohne diese Umrechnung wuerde ein Rad
+   seitlich statt nach unten fahren. */
+function garageVerticalMove(node){
+  if(!node||!node.parent)return {axis:'y',factor:1};
+  node.parent.updateWorldMatrix(true,false);
+  const m=new T.Matrix3().setFromMatrix4(node.parent.matrixWorld);
+  const basis=[new T.Vector3(1,0,0),new T.Vector3(0,1,0),new T.Vector3(0,0,1)].map(v=>v.applyMatrix3(m));
+  let best=1,bestAbs=Math.abs(basis[1].y);
+  for(const i of [0,2]){const a=Math.abs(basis[i].y);if(a>bestAbs+.02){best=i;bestAbs=a}}
+  const comp=basis[best].y;
+  return {axis:best===0?'x':best===2?'t':'y',factor:Math.abs(comp)>.05?1/comp:1};
+}
+function garageMountItem(node,opts){
+  if(!node||!opts)return null;
+  return {node,axis:opts.axis||'y',from:Number(opts.from)||0,delay:Number(opts.delay)||0,pivot:opts.pivot||null,
+    factor:Number.isFinite(opts.factor)&&opts.factor?opts.factor:1,
+    baseX:node.position.x,baseY:node.position.y,baseZ:node.position.z,baseRotZ:node.rotation.z};
+}
+function garageMountStep(now){
+  if(!garageMount)return;
+  const t=now-garageMount.start;
+  let running=false;
+  for(const it of garageMount.items){
+    const p=(t-it.delay)/garageMountDuration;
+    if(p<0){running=true;continue}
+    const e=1-Math.pow(1-Math.min(1,p),3),left=1-e;
+    if(left>0)running=true;
+    if(it.axis==='z'&&it.pivot){
+      const a=it.from*left,c=it.pivot,cos=Math.cos(a),sin=Math.sin(a);
+      it.node.rotation.z=it.baseRotZ+a;
+      it.node.position.x=c.x-(cos*c.x-sin*c.y);
+      it.node.position.y=c.y-(sin*c.x+cos*c.y);
+    }else if(it.axis==='x'){
+      it.node.position.x=it.baseX+it.from*left*it.factor;
+    }else if(it.axis==='t'){
+      it.node.position.z=it.baseZ+it.from*left*it.factor;
+    }else{
+      it.node.position.y=it.baseY+it.from*left*it.factor;
+    }
+  }
+  if(running)return;
+  for(const it of garageMount.items){
+    it.node.position.x=it.baseX;it.node.position.y=it.baseY;it.node.position.z=it.baseZ;it.node.rotation.z=it.baseRotZ;
+  }
+  garageMount=null;
 }
 /* Innenmaße der Werkstatt (skaliert mit dem Raum), damit die Kamera nicht durch
    Waende, Decke oder Boden fliegen kann. */
@@ -17950,10 +18022,13 @@ function startGarageIntro(){
   garageIntroDoor(0);garageIntroDeck(0);garageIntroDriveIn(0);
   garagePreviewTarget.set(0,22,-20);garagePreviewTheta=.58;garagePreviewPhi=1.42;garagePreviewDistance=158;
   updateGaragePreviewCamera();
+  scheduleGarageIntroSfx();
 }
 function endGarageIntro(){
   if(!garageIntro.on)return;
-  garageIntro.on=false;garageIntroSettled();resetGaragePreviewOrbit();
+  garageIntro.on=false;
+  garageIntroSfxTimers.forEach(id=>clearTimeout(id));garageIntroSfxTimers=[];
+  garageIntroSettled();resetGaragePreviewOrbit();
 }
 /* Die Animation laeuft nach Uhrzeit, nicht nach Frameschritten: so bleibt sie auch
    auf langsamen Rechnern gleich lang und springt statt zu kriechen. */
@@ -17975,6 +18050,76 @@ function garageIntroStep(now){
   garagePreviewDistance=158+back*(home.distance-158);
   updateGaragePreviewCamera();
   if(t>garageIntroTotal)endGarageIntro();
+}
+/* ===== Werkstatt-Ton =====
+   Tor, Hydraulik und Aufsetzen als kurze, prozedurale Geraeusche ueber den vorhandenen
+   Audio-Bus. Sie folgen dem Ambient-Regler und der Stummschaltung des Spiels. */
+let garageIntroSfxTimers=[];
+function garageSoundReady(){
+  return typeof au!=='undefined'&&!!au&&!!au.A&&!platformMuted&&!(window.CG&&CG.muted)&&Number(ambientVolume)>0;
+}
+function garageSfx(name,delay){
+  if(!garageSoundReady())return;
+  const A=au.A;
+  try{if(A.state==='suspended')A.resume()}catch(e){}
+  const vol=Math.max(0,Math.min(1.5,Number(ambientVolume)||0));
+  if(vol<=0)return;
+  const t0=A.currentTime+Math.max(0,delay||0);
+  const gain=v=>{const g=A.createGain();g.gain.value=v;return g};
+  const band=(type,f,q)=>{const b=A.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q||1;return b};
+  /* Motorbrummen des Tores: tiefe Saegezahn mit Tiefpass, damit es nach Antrieb und
+     nicht nach Synthesizer klingt. */
+  const hum=(f0,f1,dur,level)=>{
+    const o=A.createOscillator();o.type='sawtooth';
+    o.frequency.setValueAtTime(Math.max(20,f0),t0);
+    o.frequency.linearRampToValueAtTime(Math.max(20,f1),t0+dur*.45);
+    o.frequency.linearRampToValueAtTime(Math.max(20,f1*.93),t0+dur);
+    const lp=band('lowpass',340,1.3),g=gain(0);
+    g.gain.setValueAtTime(.0001,t0);
+    g.gain.linearRampToValueAtTime(level*vol,t0+.18);
+    g.gain.setValueAtTime(level*vol,t0+Math.max(.2,dur-.25));
+    g.gain.linearRampToValueAtTime(.0001,t0+dur);
+    o.connect(lp);lp.connect(g);g.connect(au.m);o.start(t0);o.stop(t0+dur+.06);
+  };
+  /* Rauschen (Lamellenrasseln, Hydraulikzischen, Reifen auf Beton). */
+  const hiss=(dur,type,f0,f1,level,q)=>{
+    const s=A.createBufferSource();s.buffer=au.nb;s.loop=true;
+    const b=band(type,f0,q);
+    b.frequency.setValueAtTime(Math.max(30,f0),t0);
+    b.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t0+dur);
+    const g=gain(0);
+    g.gain.setValueAtTime(.0001,t0);
+    g.gain.linearRampToValueAtTime(level*vol,t0+Math.min(.22,dur*.3));
+    g.gain.setValueAtTime(level*vol,t0+Math.max(.25,dur-.3));
+    g.gain.linearRampToValueAtTime(.0001,t0+dur);
+    s.connect(b);b.connect(g);g.connect(au.m);s.start(t0,Math.random()*1.4);s.stop(t0+dur+.08);
+  };
+  if(name==='doorUp'){hum(44,62,1.45,.115);hiss(1.4,'bandpass',560,900,.022,.9)}
+  else if(name==='doorDown'){hum(60,40,1.2,.105);hiss(1.15,'bandpass',820,420,.02,.9)}
+  else if(name==='hydraulic'){hum(150,205,1.9,.032);hiss(1.85,'highpass',1200,2400,.03,.6)}
+  else if(name==='roll'){hiss(2.7,'lowpass',420,660,.018,.5)}
+  else if(name==='clunk'){
+    const o=A.createOscillator();o.type='sine';
+    o.frequency.setValueAtTime(115,t0);o.frequency.exponentialRampToValueAtTime(42,t0+.18);
+    const g=gain(0);
+    g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(.16*vol,t0+.012);
+    g.gain.exponentialRampToValueAtTime(.0001,t0+.22);
+    o.connect(g);g.connect(au.m);o.start(t0);o.stop(t0+.26);
+    hiss(.14,'lowpass',900,260,.05,.7);
+  }
+}
+/* Geraeusche passend zur Zeitleiste der Einfahrt (Tor 0,2–1,7 s, Rollen ab 1,35 s,
+   Buehne 4,4–6,4 s, Tor zu 6,2–7,4 s). Jede geplante Stimme prueft vor dem Start,
+   ob die Animation noch laeuft – ein Klick bricht damit auch den Ton ab. */
+function scheduleGarageIntroSfx(){
+  garageIntroSfxTimers.forEach(id=>clearTimeout(id));garageIntroSfxTimers=[];
+  const at=(ms,fn)=>garageIntroSfxTimers.push(setTimeout(()=>{if(garageIntro.on)fn()},ms));
+  at(140,()=>garageSfx('doorUp'));
+  at(1330,()=>garageSfx('roll'));
+  at(1750,()=>garageSfx('clunk'));
+  at(4400,()=>garageSfx('hydraulic'));
+  at(6200,()=>garageSfx('doorDown'));
+  at(7480,()=>garageSfx('clunk'));
 }
 /* Hebebühne fuer die Garage: zwei offene Fahrbahnen auf vier Stuetzen. Zwischen den
    Bahnen bleibt alles frei, damit die Kamera von unten den Unterboden zeigen kann.
@@ -18036,8 +18181,9 @@ function rebuildGaragePreviewModel(){
   if(!garagePreviewScene||!lanciaModelReady||!lanciaFitGroup)return false;
   if(garagePreviewRig){garagePreviewScene.remove(garagePreviewRig);garagePreviewRig=null;garagePreviewLift=null;garagePreviewRoot=null;}
   else if(garagePreviewRoot){garagePreviewScene.remove(garagePreviewRoot);garagePreviewRoot=null;}
-  garagePreviewFlashMaterials=[];garagePreviewFlashStart=0;
-  const flashRequest=garagePreviewPendingFlash;garagePreviewPendingFlash=null;
+  garageMount=null;
+  const mountRequest=garagePreviewPendingMount;garagePreviewPendingMount=null;
+  const mountTargets=[];
   const root=new T.Group();root.name='Garage 360° preview vehicle';
 
   // Die eigentliche Stradale-Karosserie ist die Referenz für Position und Kamera.
@@ -18109,23 +18255,73 @@ function rebuildGaragePreviewModel(){
   engineVisuals.forEach((g,i)=>{const c=nodeMap.get(g);if(c)c.visible=i===(equipped.engine|0);});
   chassisVisuals.forEach((g,i)=>{const c=nodeMap.get(g);if(c)c.visible=i===(equipped.chassis|0);});
   aeroVisuals.forEach((g,i)=>{const c=nodeMap.get(g);if(c)c.visible=i===(equipped.aero|0);});
-  if(flashRequest?.category==='engine'&&engineClone)addGaragePreviewFlashTarget(engineClone);
-  if(flashRequest?.category==='chassis'&&chassisClone)addGaragePreviewFlashTarget(chassisClone);
-  if(flashRequest?.category==='aero'&&aeroClone){
-    const rear=aeroClone.getObjectByName('GarageAeroRearWing');
-    const front=aeroClone.getObjectByName('GarageAeroFrontSplitter');
-    const diffuser=aeroClone.getObjectByName('GarageAeroDiffuser');
-    const from=flashRequest.fromIndex,to=flashRequest.toIndex;
-    let target=null;
-    if(from!==null&&to!==null&&to>from){
-      if(to>=3&&from<3)target=diffuser;
-      else if(to>=2&&from<2)target=front;
-      else if(to>=1&&from<1)target=rear;
-    }
-    addGaragePreviewFlashTarget(target||aeroClone);
+  /* Tuning am Modell sichtbar machen: Der Flügelwinkel neigt Heck- und Frontflügel des
+     großen Aero-Kits, und die Leuchtstreifen des Hybridmoduls zeigen, wie elektro-lastig
+     die Mischung steht. */
+  if(aeroClone&&equipped.aero===3){
+    const tilt=((tuneLevel('wing')-5.5)/4.5)*.2;
+    const tiltBlades=(node,factor)=>{
+      if(!node)return;
+      node.traverse(o=>{
+        if(!o.userData||!o.userData.aeroBlade)return;
+        const c=garageMountPartBounds(o);if(!c)return;
+        const a=tilt*factor,cos=Math.cos(a),sin=Math.sin(a);
+        o.rotation.z=a;
+        o.position.set(c.x-(cos*c.x-sin*c.y),c.y-(sin*c.x+cos*c.y),0);
+      });
+    };
+    tiltBlades(aeroClone.getObjectByName('GarageAeroRearWing'),1);
+    tiltBlades(aeroClone.getObjectByName('GarageAeroFrontWing'),-.55);
   }
-  if(flashRequest?.category==='tires'){
-    for(const w of lanciaWheelPivots){const wheelNode=nodeMap.get(w.node);if(wheelNode)addGaragePreviewFlashTarget(wheelNode);}
+  if(engineClone&&equipped.engine===3){
+    const bias=(tuneLevel('hybrid')-5.5)/4.5,shift=new T.Color('#ffb04a');
+    engineClone.traverse(o=>{
+      if(!o.isMesh||!o.userData||!o.userData.hybridGlow||!o.material)return;
+      const source=Array.isArray(o.material)?o.material:[o.material];
+      const tuned=source.map(m=>{
+        if(!m)return m;
+        const mat=m.clone();
+        mat.emissiveIntensity=Math.max(.25,1.35*(1-.55*bias));
+        if(mat.emissive&&bias>0)mat.emissive.lerp(shift,bias*.5);
+        return mat;
+      });
+      o.material=Array.isArray(o.material)?tuned:tuned[0];
+    });
+  }
+  /* Montage nur ausserhalb der Einfahrt: sonst fiele das Rad, während das Auto rollt. */
+  if(mountRequest&&!garageIntro.on){
+    if(mountRequest.category==='engine'&&engineClone){
+      const it=garageMountItem(engineClone,{from:2.6});if(it)mountTargets.push(it);
+    }
+    if(mountRequest.category==='chassis'&&chassisClone){
+      const it=garageMountItem(chassisClone,{from:-2.6});if(it)mountTargets.push(it);
+    }
+    if(mountRequest.category==='aero'&&aeroClone){
+      const rear=aeroClone.getObjectByName('GarageAeroRearWing');
+      const front=aeroClone.getObjectByName('GarageAeroFrontSplitter');
+      const diffuser=aeroClone.getObjectByName('GarageAeroDiffuser');
+      const from=mountRequest.fromIndex,to=mountRequest.toIndex;
+      let target=null;
+      if(from!==null&&to!==null&&to>from){
+        if(to>=3&&from<3)target=diffuser;
+        else if(to>=2&&from<2)target=front;
+        else if(to>=1&&from<1)target=rear;
+      }
+      target=target||aeroClone;
+      const pivot=garageMountPartBounds(target);
+      const it=pivot?garageMountItem(target,{axis:'z',from:.55,pivot}):null;
+      if(it)mountTargets.push(it);
+    }
+    if(mountRequest.category==='tires'){
+      let delay=0;
+      for(const w of lanciaWheelPivots){
+        const host=nodeMap.get(w.suspensionObject||w.node);
+        if(!host)continue;
+        const move=garageVerticalMove(host);
+        const it=garageMountItem(host,{axis:move.axis,factor:move.factor,from:7,delay});
+        if(it){mountTargets.push(it);delay+=70}
+      }
+    }
   }
 
   // Das Fahrzeug wird an der Karosserie (nicht am Zubehör-/Unterboden-Bounds)
@@ -18270,7 +18466,7 @@ function rebuildGaragePreviewModel(){
      Scheibenrahmen und Reifenbaender (Z-Fighting) auf dem nahen Showroom-Bild. */
   garagePreviewCamera.near=Math.max(1.2,radius*.08);garagePreviewCamera.far=dist*7;garagePreviewCamera.updateProjectionMatrix();
   garageIntro.on=false;garageIntroSettled();
-  startGaragePreviewFlash();
+  if(mountTargets.length)garageMount={start:performance.now(),items:mountTargets};
   return true;
 }
 /* ===== Werkstatt-Raum für die Garage =====
@@ -18452,6 +18648,26 @@ function initGaragePreviewRenderer(){
   garagePreviewScene.userData.contactShadow=contact;
   return true;
 }
+/* Ersatzansicht ohne WebGL: technische Seitenansicht aus der echten Karosseriekontur
+   (bodyProfile/cabinProfile), damit die Buehne nicht als leere Flaeche endet. */
+function garagePreviewFallbackHtml(reason){
+  let accent='#ffb42e';
+  try{accent=teamInfo().col||accent}catch(e){}
+  const outline=arr=>arr.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ')+' Z';
+  const wheel=x=>'<circle cx="'+x+'" cy="5.2" r="5.2" fill="#12181a" stroke="#39424a" stroke-width="1.1"/>'+
+    '<circle cx="'+x+'" cy="5.2" r="2.45" fill="none" stroke="'+accent+'" stroke-width=".8" opacity=".85"/>';
+  const parts=[PARTS.engine[equipped.engine],PARTS.chassis[equipped.chassis],PARTS.aero[equipped.aero],PARTS.tires[equipped.tires]]
+    .map(p=>p&&p.n).filter(Boolean);
+  return '<div class="garage-fallback">'+
+    '<svg viewBox="-31 -2 62 23" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+uiT('Technische Seitenansicht des Fahrzeugs','Technical side view of the car')+'">'+
+      '<path d="'+outline(bodyProfile)+'" fill="'+accent+'" fill-opacity=".22" stroke="'+accent+'" stroke-width=".5" stroke-linejoin="round"/>'+
+      '<path d="'+outline(cabinProfile)+'" fill="#0d1518" fill-opacity=".85" stroke="'+accent+'" stroke-width=".35" stroke-linejoin="round"/>'+
+      wheel(-14)+wheel(14)+
+    '</svg>'+
+    '<div class="garage-fallback-note"><b>'+uiT('3D-Vorschau nicht verfügbar','3D preview unavailable')+'</b>'+
+    '<small>'+uiT('Der Browser liefert keine 3D-Darstellung ('+reason+') – hier die technische Seitenansicht.','This browser cannot provide 3D rendering ('+reason+') – showing a technical side view instead.')+'</small>'+
+    '<small>'+parts.join(' · ')+'</small></div></div>';
+}
 function garagePreviewFrame(now){
   if(!garagePreviewCanvas||!garagePreviewCanvas.isConnected){garagePreviewRaf=0;garagePreviewLast=0;return;}
   const host=garagePreviewCanvas.parentElement,w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);
@@ -18461,23 +18677,7 @@ function garagePreviewFrame(now){
     garagePreviewCamera.aspect=w/h;garagePreviewCamera.updateProjectionMatrix();
   }
   garagePreviewLast=now;
-  if(garagePreviewFlashStart&&garagePreviewFlashMaterials.length){
-    const elapsed=now-garagePreviewFlashStart;
-    if(elapsed>=garagePreviewFlashDuration){
-      for(const item of garagePreviewFlashMaterials){
-        if(item.color&&item.material.color)item.material.color.copy(item.color);
-        if(item.emissive&&item.material.emissive){item.material.emissive.copy(item.emissive);item.material.emissiveIntensity=item.emissiveIntensity;}
-      }
-      garagePreviewFlashMaterials=[];garagePreviewFlashStart=0;
-    }else{
-      const blink=(Math.floor(elapsed/245)%2===0)?1:0;
-      for(const item of garagePreviewFlashMaterials){
-        const m=item.material;
-        if(item.color&&m.color)m.color.copy(item.color).lerp(garagePreviewFlashRed,blink*.82);
-        if(item.emissive&&m.emissive){m.emissive.copy(item.emissive).lerp(garagePreviewFlashRed,blink);m.emissiveIntensity=Math.max(item.emissiveIntensity,blink?1.25:item.emissiveIntensity);}
-      }
-    }
-  }
+  garageMountStep(now);
   garageIntroStep(now);
   garagePreviewRenderer.render(garagePreviewScene,garagePreviewCamera);
   garagePreviewRaf=requestAnimationFrame(garagePreviewFrame);
@@ -18485,7 +18685,7 @@ function garagePreviewFrame(now){
 window.mountGarage3DPreview=function(host){
   if(!host||!host.isConnected)return;
   if(!lanciaModelReady||!lanciaFitGroup){
-    if(garagePreviewWaitAttempts++>=360){garagePreviewWaitAttempts=0;host.textContent='3D-Fahrzeugmodell konnte nicht geladen werden';return;}
+    if(garagePreviewWaitAttempts++>=360){garagePreviewWaitAttempts=0;host.innerHTML=garagePreviewFallbackHtml(uiT('3D-Modell nicht geladen','3D model failed to load'));return;}
     if(garagePreviewWaitTimer)clearTimeout(garagePreviewWaitTimer);
     garagePreviewWaitTimer=setTimeout(()=>{garagePreviewWaitTimer=0;if(host.isConnected)window.mountGarage3DPreview(host);},160);
     return;
@@ -18493,7 +18693,7 @@ window.mountGarage3DPreview=function(host){
   garagePreviewWaitAttempts=0;
   if(garagePreviewWaitTimer){clearTimeout(garagePreviewWaitTimer);garagePreviewWaitTimer=0;}
   if(!initGaragePreviewRenderer()){
-    host.textContent='3D-Vorschau nicht verfügbar';return;
+    host.innerHTML=garagePreviewFallbackHtml(uiT('WebGL nicht verfügbar','WebGL unavailable'));return;
   }
   host.appendChild(garagePreviewCanvas);
   if(!rebuildGaragePreviewModel()){host.textContent='3D-Modell wird vorbereitet …';return;}
