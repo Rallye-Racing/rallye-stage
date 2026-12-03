@@ -7501,6 +7501,8 @@ window.openGarage=function(cat){
       else acts+='<button class="btn sm" disabled>'+uiT('Stufe','Level')+' 20/20</button>';
       if(lv>=maxLv&&maxLv===10)acts+='<small style="color:#ffcf8a">🔒 '+uiT('Fertigungs-Stufe II für Stufe 15','Manufacturing II for level 15')+'</small>';
       else if(lv>=maxLv&&maxLv===15)acts+='<small style="color:#ffcf8a">🔒 '+uiT('Werksteam-Fertigung III für Stufe 20','Works team manufacturing III for level 20')+'</small>';
+      /* Auch für bereits gekaufte Teile zeigen, wie viel Zeit sie auf dieser Etappe bringen. */
+      if(!isEq)acts+=partGainText(garCat,i);
     }
     h+='<div class="gws-part'+stCls+'"'+guidePartAttr+'><div class="gws-part-main">'+
       '<div class="gws-part-name">'+p.n+badge+'</div>'+
