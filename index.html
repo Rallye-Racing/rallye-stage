@@ -17942,7 +17942,8 @@ function garageIntroDeck(v){
 function garageIntroDriveIn(v){
   if(garagePreviewRoot)garagePreviewRoot.position.x=garageIntroDrive*(1-garageClamp01(v));
 }
-function garageIntroSettled(){garageIntroDoor(1);garageIntroDeck(1);garageIntroDriveIn(1);}
+/* Endzustand: Auto oben auf der Buehne, Tor geschlossen. */
+function garageIntroSettled(){garageIntroDoor(0);garageIntroDeck(1);garageIntroDriveIn(1);}
 function startGarageIntro(){
   if(!garagePreviewScene||!garagePreviewRoot||!garagePreviewLift)return;
   garageIntro.on=true;garageIntro.start=performance.now();garageUnderViewOn=false;
@@ -17960,7 +17961,9 @@ function garageIntroStep(now){
   if(!garageIntro.on)return;
   if(!garagePreviewLift||!garagePreviewRoot||!garagePreviewCarRise){garageIntro.on=false;return;}
   const t=Math.max(0,(now-garageIntro.start)/1000);
-  garageIntroDoor(garageSmoothIO((t-.2)/1.5));
+  /* Tor faehrt auf, bleibt waehrend Einfahrt und Anheben offen und schliesst am Ende. */
+  const doorOpen=garageSmoothIO((t-.2)/1.5),doorClose=garageSmooth((t-6.2)/1.2);
+  garageIntroDoor(doorOpen*(1-doorClose));
   garageIntroDriveIn(garageSmoothIO((t-1.35)/2.9));
   garageIntroDeck(garageSmooth((t-4.4)/2.0));
   /* Kamera: erst Tor und Bühne im Blick, am Ende zurück in den gewohnten Orbit. */
@@ -18166,6 +18169,22 @@ function rebuildGaragePreviewModel(){
       root.updateMatrixWorld(true);
       info=measure();
       wheelContactY=level-tyreR;
+      /* Echter Aufstandspunkt: tiefster Eckpunkt der Rad-Geometrie statt Huellbox.
+         Die Boxen enthalten Radhaus- und Bremsteile und sind bei gelenkten Raedern
+         deutlich groesser – daher stand das Auto trotz Reifenradius noch frei. */
+      const lowestVertex=node=>{
+        let min=Infinity;const v=new T.Vector3();
+        node.traverse(o=>{
+          const pos=o.isMesh&&o.geometry&&o.geometry.attributes&&o.geometry.attributes.position;
+          if(!pos)return;
+          o.updateWorldMatrix(true,false);
+          const step=Math.max(1,Math.floor(pos.count/1800));
+          for(let i=0;i<pos.count;i+=step){v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);if(v.y<min)min=v.y;}
+        });
+        return min;
+      };
+      const lows=info.map(i=>{const n=nodeMap.get(i.w.node);return n?lowestVertex(n):Infinity;}).filter(v=>Number.isFinite(v)).sort((a,b)=>a-b);
+      if(lows.length===4)wheelContactY=(lows[1]+lows[2])/2;
     }
     wheelBoxes=info.map(i=>i.b);
   }
@@ -18190,8 +18209,8 @@ function rebuildGaragePreviewModel(){
     const contactY=Number.isFinite(wheelContactY)?wheelContactY:Math.min(...wheelBoxes.map(b=>b.min.y));
     const wc=new T.Box3();wheelBoxes.forEach(b=>wc.union(b));
     const wcc=wc.getCenter(new T.Vector3());
-    /* Minimal in die Buehne absenken: so liegt der Reifen sichtbar auf und schwebt nicht. */
-    root.position.set(-wcc.x,-contactY-.18,-wcc.z);
+    /* Leicht in die Buehne absenken: so liegt der Reifen sichtbar auf und schwebt nicht. */
+    root.position.set(-wcc.x,-contactY-.3,-wcc.z);
   }else{
     root.position.set(-bodyCenter.x,-bodyBounds.min.y,-bodyCenter.z);
   }
@@ -18264,6 +18283,7 @@ function buildGarageRoom(scene,accent){
   const blue=surf({color:0x35607f,roughness:.55,metalness:.25});
   const yellow=surf({color:0xd6a437,roughness:.62,metalness:.18});
   const bay=surf({color:0x9c7c2b,roughness:.85,metalness:.12});
+  const paint=surf({color:0x9a967f,roughness:.9,metalness:.05});
   const rubber=surf({color:0x1b1913,roughness:.97,metalness:.01});
   const lamp=surf({color:0xfff6e2,emissive:0xffeec4,emissiveIntensity:2.6,roughness:.3});
   const shutter=surf({color:0xb6bcbf,roughness:.45,metalness:.5,emissive:0x1b1d20,emissiveIntensity:1});
@@ -18279,10 +18299,35 @@ function buildGarageRoom(scene,accent){
   box(62,78,6,wall,-67,39,-78);box(62,78,6,wall,67,39,-78);
   box(72,78-doorTop,6,wall,0,(78+doorTop)*.5,-78);
   box(62,16,7,wallLow,-67,8,-78);box(62,16,7,wallLow,67,8,-78);
-  /* Zufahrt hinter dem Tor: dunkler Asphalt statt Blick ins Nichts. */
-  const apron=new T.Mesh(new T.PlaneGeometry(200,180),surf({color:0x211f1b,roughness:.96,metalness:.02}));
-  apron.rotation.x=-Math.PI/2;apron.position.set(0,.42,-152);apron.receiveShadow=true;g.add(apron);
-  const yardLight=new T.PointLight(0xffd7a2,.85,210,2);yardLight.position.set(14,36,-104);g.add(yardLight);
+  /* Hof hinter dem Tor: Asphalt mit Fahrspur, Zaun, Leuchten und Nachthimmel –
+     damit die offene Toröffnung nicht in ein schwarzes Nichts zeigt. */
+  const apron=new T.Mesh(new T.PlaneGeometry(320,220),surf({color:0x3b3830,roughness:.96,metalness:.02}));
+  apron.rotation.x=-Math.PI/2;apron.position.set(0,.42,-190);apron.receiveShadow=true;g.add(apron);
+  box(2.4,.6,190,paint,0,.7,-185);
+  box(2.4,.6,190,paint,-26,.7,-185);box(2.4,.6,190,paint,26,.7,-185);
+  /* Zaun am Ende des Hofes. */
+  const fence=surf({color:0x2b2f33,roughness:.8,metalness:.3});
+  for(let x=-140;x<=140;x+=20)box(2,26,2,fence,x,13,-252);
+  box(290,3,2,fence,0,26,-252);box(290,2,2,fence,0,14,-252);
+  /* Zwei Hofleuchten (emissiv, ohne echte Lichtquelle) und eine dunkle Nachbarhalle. */
+  const lampHead=surf({color:0xfff0cc,emissive:0xffdca8,emissiveIntensity:2.4,roughness:.4});
+  const lampPost=surf({color:0x33373b,roughness:.7,metalness:.4});
+  for(const x of [-46,46]){
+    box(2.4,44,2.4,lampPost,x,22,-130);
+    box(9,2.4,5,lampHead,x+(x<0?4.5:-4.5),45,-130);
+  }
+  box(150,90,60,surf({color:0x26282b,roughness:.95,metalness:.04}),-150,45,-215);
+  box(120,60,50,surf({color:0x222427,roughness:.95,metalness:.04}),150,30,-220);
+  /* Nachthimmel als Farbverlauf hinter dem Hof. */
+  const skyCv=document.createElement('canvas');skyCv.width=8;skyCv.height=128;
+  const skx=skyCv.getContext('2d'),skg=skx.createLinearGradient(0,0,0,128);
+  skg.addColorStop(0,'#0a101c');skg.addColorStop(.55,'#1d2734');skg.addColorStop(.84,'#3b3c39');skg.addColorStop(1,'#4a463c');
+  skx.fillStyle=skg;skx.fillRect(0,0,8,128);
+  const skyTex=new T.CanvasTexture(skyCv);skyTex.colorSpace=T.SRGBColorSpace;
+  const sky=new T.Mesh(new T.PlaneGeometry(700,260),new T.MeshBasicMaterial({map:skyTex}));
+  sky.position.set(0,110,-300);g.add(sky);
+  const yardLight=new T.PointLight(0xffd7a2,1.15,240,2);yardLight.position.set(14,40,-120);g.add(yardLight);
+  const yardLight2=new T.PointLight(0xbfd4ff,.55,220,2);yardLight2.position.set(-40,34,-200);g.add(yardLight2);
   box(6,78,210,wall,-95,39,26);box(7,16,210,wallLow,-95,8,26);
   box(6,78,210,wall,95,39,26);box(7,16,210,wallLow,95,8,26);
   box(196,78,6,wall,0,39,134);box(196,16,7,wallLow,0,8,134);
