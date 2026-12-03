@@ -17003,6 +17003,11 @@ function updateCarLivery(){
   // Color markers are attached to the GLB wheel pivots and therefore rotate
   // with the tire. Both sidewalls receive the same accent for a clear setup cue.
   for(const m of lanciaTireAccentMaterials){m.color.set(tireCol);m.emissive.set(tireCol);}
+  // Spikes sind nur mit den Spikereifen montiert – auch in der Garagenkopie.
+  const spikesOn=(tire===4);
+  for(const m of lanciaSpikeMeshes)m.visible=spikesOn;
+  if(typeof garagePreviewRoot!=='undefined'&&garagePreviewRoot)
+    garagePreviewRoot.traverse(o=>{if(o.userData&&o.userData.tireSpike)o.visible=spikesOn;});
   // Transparente, mehrschichtige Rallye-Grafik: Karosseriefarbe bleibt sichtbar.
   decalCtx.clearRect(0,0,512,256);
   decalCtx.fillStyle=accent;decalCtx.fillRect(0,18,512,18);decalCtx.fillRect(0,220,512,18);
@@ -17483,7 +17488,7 @@ car3.traverse(o=>{if(o.isMesh&&o!==sh){o.castShadow=true;o.receiveShadow=true;}}
 
 /* Main vehicle: embedded Stradale Turbo 4WD GLB. The original procedural
    car remains as a fallback until the model has loaded successfully. */
-let lanciaWheelPivots=[],lanciaWheelSpin=0,lanciaModelReady=false,lanciaTireAccentMaterials=[],lanciaFitGroup=null;
+let lanciaWheelPivots=[],lanciaWheelSpin=0,lanciaModelReady=false,lanciaTireAccentMaterials=[],lanciaSpikeMeshes=[],lanciaFitGroup=null;
 function loadLanciaMainVehicle(){
   import('./vendor/three/examples/jsm/loaders/GLTFLoader.js').then(async({GLTFLoader})=>{
     let rawGlb=null;
@@ -17651,6 +17656,45 @@ function loadLanciaMainVehicle(){
               o.add(band);
             }
             lanciaTireAccentMaterials.push(accentMat);
+            // Spikereifen: echte Spikes auf der Lauffläche. Maße kommen aus dem
+            // tatsächlichen Radmaß, damit sie auf jedem Modell richtig sitzen.
+            o.updateWorldMatrix(true,true);
+            const wb=new T.Box3(),invW=new T.Matrix4().copy(o.matrixWorld).invert(),tmpM=new T.Matrix4();
+            o.traverse(c=>{
+              if(!c.isMesh||!c.geometry)return;
+              c.geometry.computeBoundingBox();
+              tmpM.multiplyMatrices(invW,c.matrixWorld);
+              wb.union(c.geometry.boundingBox.clone().applyMatrix4(tmpM));
+            });
+            let tyreR=Math.max(wb.max.y,-wb.min.y,wb.max.x,-wb.min.x);
+            let halfW=Math.max(Math.abs(wb.max.z),Math.abs(wb.min.z));
+            // Fallback auf die bekannten Maße der Zierringe, falls die Box leer bleibt.
+            if(!isFinite(tyreR)||tyreR<.05||tyreR>2)tyreR=.315;
+            if(!isFinite(halfW)||halfW<.02||halfW>1)halfW=.14;
+
+            if(tyreR>0){
+              const studLen=Math.max(.05,tyreR*.26),studRad=studLen*.30,perRow=26;
+              const studs=new T.InstancedMesh(new T.ConeGeometry(studRad,studLen,5),
+                new T.MeshStandardMaterial({color:0xf2f8fb,metalness:.85,roughness:.34}),perRow*2);
+              const dm=new T.Object3D();let si=0;
+              for(const side of [-1,1]){
+                for(let k=0;k<perRow;k++){
+                  const a=k/perRow*Math.PI*2+(side>0?Math.PI/perRow:0);
+                  // Der Kegel sitzt mit einem Drittel im Reifen und ragt sichtbar heraus.
+                  const r=tyreR+studLen*.15;
+                  dm.position.set(Math.cos(a)*r,Math.sin(a)*r,side*halfW*.46);
+                  dm.rotation.set(0,0,a-Math.PI/2);
+                  dm.updateMatrix();studs.setMatrixAt(si++,dm.matrix);
+                }
+              }
+              studs.instanceMatrix.needsUpdate=true;
+              studs.name='TireSpikes';studs.userData.tireSpike=true;
+              studs.castShadow=false;studs.receiveShadow=false;studs.frustumCulled=false;
+              studs.visible=(equipped.tires===4);
+              o.add(studs);
+              lanciaSpikeMeshes.push(studs);
+
+            }
           }
         });
         // Separate steering pivots keep the wheel's original GLB alignment,
@@ -17869,6 +17913,7 @@ function rebuildGaragePreviewModel(){
   fitClone.position.copy(lanciaFitGroup.position);fitClone.rotation.x=0;fitClone.rotation.z=0;
   fitClone.traverse(o=>{
     if(o.isMesh){o.visible=true;o.frustumCulled=false;}
+    if(o.isMesh&&o.userData?.tireSpike)o.visible=(equipped.tires===4);
     // Die Garagenkopie bekommt die Farbe immer direkt aus dem aktuell
     // ausgeruesteten Reifensatz – unabhaengig vom Zeitpunkt des Livery-Updates.
     if(o.isMesh&&(o.name==='GarageTireAccentBand'||o.userData?.tireAccent)){
