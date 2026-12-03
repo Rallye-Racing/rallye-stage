@@ -17843,7 +17843,9 @@ loadLanciaMainVehicle();
 let garagePreviewRenderer=null,garagePreviewScene=null,garagePreviewCamera=null,garagePreviewRoot=null;
 let garagePreviewLift=null;
 let garagePreviewCanvas=null,garagePreviewRaf=0,garagePreviewLast=0,garagePreviewSizeW=0,garagePreviewSizeH=0,garagePreviewWaitTimer=0,garagePreviewWaitAttempts=0;
-let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageUnderViewOn=false,garagePreviewCenterY=0,garagePreviewBellyY=0;
+let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageUnderViewOn=false,garagePreviewCenterY=0,garagePreviewBellyY=0,garagePreviewRig=null;
+/* Buehne und Auto werden als ein Bauteil gedreht: 90° gegen den Uhrzeigersinn. */
+const GARAGE_RIG_ROTATION=Math.PI/2;
 let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePreviewPhi=1.25,garagePreviewDistance=190,garagePreviewMinDistance=70,garagePreviewMaxDistance=430,garagePreviewDrag=null,garagePreviewHome=null;
 let garagePreviewPendingFlash=null,garagePreviewFlashMaterials=[],garagePreviewFlashStart=0;
 const garagePreviewFlashDuration=2500,garagePreviewFlashRed=new T.Color('#ff1828');
@@ -17901,7 +17903,7 @@ window.garageUnderbodyView=function(){
   const wantY=Math.max(3,deck*.2);
   const d=Math.max(r*1.7,r*2.4);
   const cosPhi=Math.max(-.9,Math.min(-.12,-(garagePreviewTarget.y-wantY)/d));
-  garagePreviewTheta=garagePreviewAlongZ?0:Math.PI/2;
+  garagePreviewTheta=garagePreviewAlongZ?Math.PI:Math.PI/2;
   garagePreviewPhi=Math.acos(cosPhi);
   garagePreviewDistance=d;
   updateGaragePreviewCamera();
@@ -17968,7 +17970,8 @@ function buildGarageLift(bodySize,deckHeight,wheelGeom){
 }
 function rebuildGaragePreviewModel(){
   if(!garagePreviewScene||!lanciaModelReady||!lanciaFitGroup)return false;
-  if(garagePreviewRoot){garagePreviewScene.remove(garagePreviewRoot);garagePreviewRoot=null;}
+  if(garagePreviewRig){garagePreviewScene.remove(garagePreviewRig);garagePreviewRig=null;garagePreviewLift=null;garagePreviewRoot=null;}
+  else if(garagePreviewRoot){garagePreviewScene.remove(garagePreviewRoot);garagePreviewRoot=null;}
   garagePreviewFlashMaterials=[];garagePreviewFlashStart=0;
   const flashRequest=garagePreviewPendingFlash;garagePreviewPendingFlash=null;
   const root=new T.Group();root.name='Garage 360° preview vehicle';
@@ -18137,19 +18140,22 @@ function rebuildGaragePreviewModel(){
   /* Hebebühne: Das Auto steht auf zwei offenen Fahrbahnen, die Mitte bleibt frei,
      damit die Kamera von unten den Unterboden zeigen kann. Die Hoehe richtet sich
      nach dem Auto – hoch genug fuer den Blick darunter, aber unter der Decke. */
-  if(garagePreviewLift){garagePreviewScene.remove(garagePreviewLift.group);garagePreviewLift=null;}
+  const rig=new T.Group();rig.name='Garage-Rig';rig.rotation.y=GARAGE_RIG_ROTATION;garagePreviewScene.add(rig);garagePreviewRig=rig;
   const ceiling=76*roomScale-6;
   const liftY=Math.max(14,Math.min(bodySize.y*.75,ceiling-bodySize.y-4));
   const lift=buildGarageLift(bodySize,liftY,wheelGeom);
-  if(lift){garagePreviewLift=lift;garagePreviewScene.add(lift.group);}
+  if(lift){garagePreviewLift=lift;rig.add(lift.group);}
   const deckY=lift?lift.deckY:0;
-  garagePreviewDeckY=deckY;garagePreviewAlongZ=!!(lift&&lift.alongZ);
+  garagePreviewDeckY=deckY;
+  /* Der Unterboden-Blick muss nach der Drehung entlang der neuen Fahrzeuglaenge schauen. */
+  const rigTurnsBy90=Math.abs(Math.cos(GARAGE_RIG_ROTATION))<.5;
+  garagePreviewAlongZ=lift?(lift.alongZ!==rigTurnsBy90):rigTurnsBy90;
   const contactShadow=garagePreviewScene.userData&&garagePreviewScene.userData.contactShadow;
   if(contactShadow)contactShadow.visible=!lift;
   /* Drehscheibe: Pivot um die Fahrzeugmitte, damit das Auto nicht um eine Ecke eiert. */
   const turntable=new T.Group();turntable.name='Garage-Turntable';turntable.add(root);
   turntable.position.y=deckY;
-  garagePreviewScene.add(turntable);garagePreviewRoot=turntable;
+  rig.add(turntable);garagePreviewRoot=turntable;
   garagePreviewTarget.set(0,deckY+Math.max(7,bodySize.y*.52),0);
   garagePreviewCenterY=garagePreviewTarget.y;garagePreviewBellyY=deckY+Math.max(3,bodySize.y*.2);
   const firstCameraPose=!garagePreviewHome;
