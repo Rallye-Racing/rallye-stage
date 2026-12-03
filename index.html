@@ -17847,7 +17847,7 @@ loadLanciaMainVehicle();
 let garagePreviewRenderer=null,garagePreviewScene=null,garagePreviewCamera=null,garagePreviewRoot=null;
 let garagePreviewLift=null;
 let garagePreviewCanvas=null,garagePreviewRaf=0,garagePreviewLast=0,garagePreviewSizeW=0,garagePreviewSizeH=0,garagePreviewWaitTimer=0,garagePreviewWaitAttempts=0;
-let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageUnderViewOn=false,garagePreviewCenterY=0,garagePreviewBellyY=0,garagePreviewRig=null,garagePreviewCarRise=null;
+let garagePreviewRadius=0,garagePreviewDeckY=0,garagePreviewAlongZ=false,garageUnderViewOn=false,garagePreviewCenterX=0,garagePreviewCenterY=0,garagePreviewCenterZ=0,garagePreviewBellyY=0,garagePreviewRig=null,garagePreviewCarRise=null;
 /* Buehne und Auto werden als ein Bauteil gedreht: 90° gegen den Uhrzeigersinn. */
 const GARAGE_RIG_ROTATION=Math.PI/2;
 let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePreviewPhi=1.25,garagePreviewDistance=190,garagePreviewMinDistance=70,garagePreviewMaxDistance=430,garagePreviewDrag=null,garagePreviewHome=null;
@@ -17915,7 +17915,7 @@ window.garageUnderbodyView=function(){
 };
 function resetGaragePreviewOrbit(){
   garageUnderViewOn=false;
-  if(garagePreviewCenterY)garagePreviewTarget.y=garagePreviewCenterY;
+  if(garagePreviewCenterY)garagePreviewTarget.set(garagePreviewCenterX,garagePreviewCenterY,garagePreviewCenterZ);
   if(!garagePreviewHome)return;
   garagePreviewTheta=garagePreviewHome.theta;garagePreviewPhi=garagePreviewHome.phi;garagePreviewDistance=garagePreviewHome.distance;updateGaragePreviewCamera();
 }
@@ -17969,7 +17969,7 @@ function garageIntroStep(now){
   /* Kamera: erst Tor und Bühne im Blick, am Ende zurück in den gewohnten Orbit. */
   const back=garageSmooth((t-6.2)/1.4);
   const home=garagePreviewHome||{theta:.68,phi:.92,distance:190};
-  garagePreviewTarget.set(0,22+back*((garagePreviewCenterY||22)-22),-20*(1-back));
+  garagePreviewTarget.set(back*garagePreviewCenterX,22+back*((garagePreviewCenterY||22)-22),-20*(1-back)+back*garagePreviewCenterZ);
   garagePreviewTheta=.58+back*(home.theta-.58);
   garagePreviewPhi=1.42+back*(home.phi-1.42);
   garagePreviewDistance=158+back*(home.distance-158);
@@ -18247,7 +18247,13 @@ function rebuildGaragePreviewModel(){
      waehrend der Einfahrt die Vorwaertsbewegung. */
   const carRise=new T.Group();carRise.name='Garage-Auto-Hub';carRise.add(turntable);
   rig.add(carRise);garagePreviewCarRise=carRise;garagePreviewRoot=turntable;
-  garagePreviewTarget.set(0,deckY+Math.max(7,bodySize.y*.52),0);
+  /* Kamera-Pivot in die tatsächliche Fahrzeugmitte legen, nicht in den Ursprung
+     (= Mitte der Radstände): sonst dreht sich das Auto um einen Punkt, der vor oder
+     hinter seiner Mitte liegt. */
+  garagePreviewRoot.updateWorldMatrix(true,true);
+  const carCenter=new T.Box3().setFromObject(garagePreviewRoot).getCenter(new T.Vector3());
+  garagePreviewTarget.set(carCenter.x,Math.max(deckY+6,carCenter.y),carCenter.z);
+  garagePreviewCenterX=garagePreviewTarget.x;garagePreviewCenterZ=garagePreviewTarget.z;
   garagePreviewCenterY=garagePreviewTarget.y;garagePreviewBellyY=deckY+Math.max(3,bodySize.y*.2);
   const firstCameraPose=!garagePreviewHome;
   if(firstCameraPose){
