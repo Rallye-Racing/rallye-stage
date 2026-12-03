@@ -15774,7 +15774,7 @@ function addRallyCrowds(){
         armO.position.set(ax,y+4.4,az);armO.rotation.set(0,yaw,side*(p.seed>.72?.42:.12));armO.scale.set(1,1,1);armO.updateMatrix();arm.setMatrixAt(ai,armO.matrix);arm.setColorAt(ai,shirt);rallyCrowdArmRefs.push({index:ai,ax,az,y,yaw,side,seed:p.seed,groupX:g.px,groupZ:g.py});ai++;
       }
     });
-    for(const m of [torso,head,arm]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;m.castShadow=false;m.receiveShadow=false;m.frustumCulled=false;world.add(m)}
+    for(const m of [torso,head,arm]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;m.castShadow=false;m.receiveShadow=false;m.frustumCulled=false;m.userData.noChunk=true;world.add(m)}
     rallyCrowdArmMesh=arm;rallyCrowdTorso=torso;rallyCrowdHead=head;
   }
 
@@ -15924,7 +15924,9 @@ async function chunkInstances(root){
   CHK=[];
   if(typeof T.InstancedMesh.prototype.computeBoundingSphere!=='function')return;
   const CELL=420,MINN=32,list=[],small=[];
-  root.traverse(o=>{if(o.isInstancedMesh&&o.count){if(o.count>=MINN)list.push(o);else small.push(o)}});
+  /* Pro Frame animierte Instanz-Meshes (Zuschauer) duerfen nicht in Zellen zerlegt werden:
+     die Animation haengt an den Original-Objekten, die hier aus der Szene entfernt werden. */
+  root.traverse(o=>{if(o.isInstancedMesh&&o.count){if(o.userData&&o.userData.noChunk)return;if(o.count>=MINN)list.push(o);else small.push(o)}});
   const register=(m,visible)=>{const b=m.boundingSphere;if(m.parent===root&&!(m.material&&m.material.fog===false))CHK.push({m,v0:visible,x:b.center.x,z:b.center.z,r:b.radius})};
   let chunkWork=0;
   for(const m of small){
