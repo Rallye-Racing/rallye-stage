@@ -476,14 +476,88 @@ html,body{background:#2b2142!important}
 <!-- v18: optionale raytracing-inspirierte Beleuchtung mit weichen Licht-/Sky-Übergängen, Bounce- und Rim-Fill sowie ACES-Tonemapping; kein echtes Hardware-Raytracing. -->
 
 <style id="garage-3d-preview-style">
-.garage3d-panel{position:relative;width:100%;height:244px;overflow:hidden;border:1px solid rgba(255,220,240,.62);border-radius:9px;background:radial-gradient(ellipse at 50% 42%,rgba(255,79,135,.25),rgba(34,13,58,.98) 76%);box-shadow:inset 0 0 36px rgba(0,0,0,.36),4px 4px 0 rgba(255,62,112,.38);isolation:isolate}
-.garage3d-panel:after{content:"";position:absolute;inset:auto 15% 19px;height:18px;border-radius:50%;background:rgba(0,0,0,.36);filter:blur(15px);pointer-events:none}
-.garage3d-head{position:absolute;left:11px;top:9px;z-index:2;font:700 10px/1.2 "Chakra Petch",sans-serif;letter-spacing:1.25px;color:#ffe2ef;text-shadow:0 2px 6px #16091e;pointer-events:none}
+/* Werkstatt-Rework: klassische Garage – das Auto steht im Raum, Datenblatt links,
+   Teile-Regal rechts, ruhige Werkstatt-Optik statt Neon-Showroom. */
+.gws{display:grid;grid-template-columns:minmax(0,398px) minmax(0,1fr);gap:13px;align-items:start;text-align:left;font-family:"Chakra Petch",system-ui,sans-serif;color:#f2ede0}
+.gws-wide{grid-column:1/-1}
+.gws-head{grid-column:1/-1;display:flex;align-items:flex-end;justify-content:space-between;gap:14px;padding:0 2px 9px;border-bottom:1px solid rgba(244,239,225,.18)}
+.gws-kicker{display:block;font-size:8.5px;letter-spacing:.34em;text-transform:uppercase;color:#b9a97a;margin-bottom:3px}
+.gws-title{font:400 25px/1 Bungee,Impact,sans-serif;color:#f8f3e5}
+.gws-head-r{text-align:right}
+.gws-cash{display:block;font:400 20px/1 Bungee,Impact,sans-serif;color:#f0c76a}
+.gws-team{display:inline-block;margin-top:5px;font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;color:#cfc7b2;border:1px solid rgba(244,239,225,.22);border-radius:2px;padding:3px 7px;white-space:nowrap}
+.gws-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.gws-stage{position:relative;height:332px;border-radius:7px;overflow:hidden;background:#0a0908;border:1px solid rgba(240,199,106,.26);box-shadow:inset 0 0 80px rgba(0,0,0,.86),0 14px 30px rgba(0,0,0,.45);isolation:isolate}
+.gws-stage:after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.05),transparent 16%,transparent 76%,rgba(0,0,0,.52))}
+.gws-stage-top{position:absolute;left:9px;right:9px;top:8px;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
+.gws-tag{font:700 8.5px/1 "Chakra Petch",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#12100d;background:#e8c96f;border-radius:2px;padding:4px 7px}
+.gws-hint{font:600 8px/1.2 "Chakra Petch",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:rgba(244,239,225,.62);text-shadow:0 1px 3px #000}
+.gws-stage-foot{position:absolute;left:8px;right:8px;bottom:7px;z-index:4;display:flex;flex-wrap:wrap;gap:4px;justify-content:center;pointer-events:none}
+.gws-stage-foot span{max-width:47%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;border-radius:2px;background:rgba(8,7,6,.76);border:1px solid rgba(244,239,225,.18);font:700 8px/1.4 "Chakra Petch",sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#eae3d1}
 .garage3d-canvas-host{position:absolute;inset:0;width:100%;height:100%;z-index:1}
-.garage3d-canvas-host canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;cursor:grab}.garage3d-canvas-host canvas:active{cursor:grabbing}
-.garage3d-foot{position:absolute;left:8px;right:8px;bottom:7px;z-index:3;display:flex;justify-content:center;gap:5px;flex-wrap:wrap;pointer-events:none}
-.garage3d-foot span{max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border-radius:4px;background:rgba(14,8,25,.76);border:1px solid rgba(255,220,240,.35);color:#fff1f8;font:700 9px/1.2 "Chakra Petch",sans-serif}
-@media(max-width:640px){.garage3d-panel{height:204px}.garage3d-head{font-size:9px}.garage3d-foot span{font-size:8px}}
+.garage3d-canvas-host canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;cursor:grab}
+.garage3d-canvas-host canvas:active{cursor:grabbing}
+.gws-card{border:1px solid rgba(244,239,225,.13);border-radius:6px;background:linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.014));padding:10px 12px}
+.gws-card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font:700 8.5px/1 "Chakra Petch",sans-serif;letter-spacing:.24em;text-transform:uppercase;color:#bda97a}
+.gws-card-f{margin-top:8px;padding-top:7px;border-top:1px solid rgba(244,239,225,.1);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#9d9788}
+.gws-spec{display:grid;grid-template-columns:1fr auto;gap:0 8px;align-items:center;padding:4px 0}
+.gws-spec b{font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#e7e0cd}
+.gws-val{font-size:10px;letter-spacing:.06em;color:#b9a97a}
+.gws-meter{grid-column:1/-1;display:flex;gap:2px;margin-top:4px}
+.gws-meter i{flex:1;height:8px;background:rgba(255,255,255,.07);border-radius:1px;transform:skewX(-16deg)}
+.gws-meter i.on{background:linear-gradient(180deg,#ffe0a0,#dfa33c);box-shadow:0 0 6px rgba(223,163,60,.35)}
+.gws-fuel{display:grid;grid-template-columns:auto 1fr auto;gap:7px;align-items:center}
+.gws-fuel input{width:100%;accent-color:#e8c96f;cursor:pointer}
+.gws-mini{margin-top:6px;font-size:10px;line-height:1.45;color:#a8a294}
+.gws-unlock{margin-top:6px;border-left:3px solid #e8d7a4;padding:6px 9px;background:rgba(232,215,164,.08);font-size:10.5px;color:#ddd5c2;border-radius:0 4px 4px 0}
+.gws-cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.gws-cat{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 3px 8px;border:1px solid rgba(244,239,225,.13);border-radius:5px;background:rgba(255,255,255,.035);color:#d8d2c2;cursor:pointer;font:600 9.5px/1.1 "Chakra Petch",sans-serif;letter-spacing:.1em;text-transform:uppercase;transition:background .15s,border-color .15s}
+.gws-cat em{font-style:normal;font-size:19px;line-height:1;filter:saturate(.92)}
+.gws-cat small{font-size:8px;letter-spacing:.08em;color:#9d9788}
+.gws-cat:hover{background:rgba(255,255,255,.07)}
+.gws-cat.on{background:linear-gradient(180deg,rgba(232,201,111,.24),rgba(232,201,111,.06));border-color:rgba(232,201,111,.62);color:#fff4d6}
+.gws-cat.on:after{content:"";position:absolute;left:10%;right:10%;bottom:-1px;height:2px;background:#e8c96f}
+.gws-cat.locked{opacity:.42;cursor:not-allowed}
+.gws-reco{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid rgba(121,201,232,.32);border-left:3px solid #79c9e8;border-radius:0 5px 5px 0;background:rgba(121,201,232,.07);padding:8px 11px}
+.gws-reco b{display:block;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#cfeaf6}
+.gws-reco small{display:block;margin-top:2px;font-size:9.5px;color:#9fb6bf}
+.gws-reco .btn{width:auto;margin:0;min-height:34px;padding:7px 12px;font-size:10.5px;white-space:nowrap}
+.gws-parts{display:flex;flex-direction:column;gap:6px;max-height:min(52vh,520px);overflow-y:auto;padding-right:3px;scrollbar-width:thin}
+.gws-part{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,172px);gap:10px;padding:10px 12px 10px 14px;border:1px solid rgba(244,239,225,.1);border-radius:5px;background:linear-gradient(100deg,rgba(255,255,255,.045),rgba(255,255,255,.012));overflow:hidden}
+.gws-part:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:rgba(244,239,225,.14)}
+.gws-part.own:before{background:#5fd68a}
+.gws-part.eq{border-color:rgba(232,201,111,.42);background:linear-gradient(100deg,rgba(232,201,111,.13),rgba(255,255,255,.015))}
+.gws-part.eq:before{background:#e8c96f}
+.gws-part-main{min-width:0}
+.gws-part-name{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12.5px;font-weight:700;color:#f6f1e2;line-height:1.25}
+.gws-part-name .bdg{margin-left:0;font-size:8px;padding:2px 6px}
+.gws-part-meta{margin-top:3px;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#a8a294}
+.gws-lvl{margin:6px 0 1px;height:4px;max-width:190px;background:rgba(255,255,255,.09);border-radius:2px;overflow:hidden}
+.gws-lvl i{display:block;height:100%;background:linear-gradient(90deg,#c9a15a,#f0d08a)}
+.gws-part-desc{margin-top:5px;font-size:10.5px;line-height:1.45;color:#b6b1a3}
+.gws-part-actions{display:flex;flex-direction:column;gap:5px;align-items:flex-end;justify-content:center;min-width:116px}
+.gws-part-actions .btn{width:100%;max-width:100%;margin:0;min-height:32px;padding:6px 9px;font-size:10px;letter-spacing:.04em;white-space:normal;line-height:1.25;text-align:center}
+.gws-part-actions small{max-width:150px;text-align:right;font-size:9px;line-height:1.3}
+.gws-foot{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:2px;padding-top:11px;border-top:1px solid rgba(244,239,225,.14)}
+.gws-foot .btn{margin:0;min-height:42px;font-size:11px}
+.gws .impact{background:rgba(0,0,0,.28);border-color:rgba(244,239,225,.09);border-radius:5px}
+.gws .tune-panel{max-width:none;background:rgba(0,0,0,.22);border-radius:5px}
+/* Die zweispaltige Werkstatt braucht die breite Karte (940 px). Darunter stapelt sie,
+   damit Teilekarten und Buttons nie in eine zu schmale Spalte gequetscht werden. */
+@media(max-width:1000px){
+  .gws{grid-template-columns:1fr}
+  .gws-stage{height:280px}
+  .gws-foot{grid-template-columns:1fr 1fr}
+  .gws-parts{max-height:none}
+  .gws-part-actions{min-width:104px}
+}
+@media(max-width:520px){
+  .gws-head{flex-direction:column;align-items:flex-start;gap:6px}
+  .gws-head-r{text-align:left}
+  .gws-cats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gws-part{grid-template-columns:1fr}
+  .gws-part-actions{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;min-width:0}
+}
 </style>
 
 <style id="desert-sand-color-grade">
@@ -7302,43 +7376,44 @@ window.openGarage=function(cat){
       '<span>'+bTxt+' · '+lObj.name+' ('+(lenFuelMap[lObj.id]||'~32 L')+') · '+tObj.name+' · '+wTxt+'</span>'+
     '</div>';
   }
-  let h='<h1>🔧 Garage</h1><div class="big">'+coins+' €</div>'+trackBanner;
-  const unlockName=nextGarageUnlock();
-  if(unlockName)h+='<div class="up" style="display:block;border-left:4px solid #e8d7a4;padding:7px 11px"><small>🔓 Nächste Kategorie: <b>'+unlockName+'</b> – wird mit dem nächsten abgeschlossenen Rennwochenende freigeschaltet.</small></div>';
+  const catMeta={tires:['🛞','Reifen'],engine:['⚙️','Motor'],chassis:['🏎️','Chassis'],aero:['🪽','Aero']};
+  /* Segmentierte Wertebalken wie im klassischen Autospiel-Datenblatt. */
+  const meter=pct=>{const n=18,f=Math.round(Math.max(0,Math.min(1,(Number(pct)||0)/100))*n);let s='';for(let i=0;i<n;i++)s+='<i class="'+(i<f?'on':'')+'"></i>';return '<span class="gws-meter">'+s+'</span>'};
   const previewEngine=PARTS.engine[equipped.engine]?.n||'Motor';
   const previewChassis=PARTS.chassis[equipped.chassis]?.n||'Chassis';
   const previewAero=PARTS.aero[equipped.aero]?.n||'Aero';
   const previewTire=PARTS.tires[equipped.tires]?.n||'Reifen';
-  h+='<div class="garage3d-panel" data-guide-target="garage-showroom"><div class="garage3d-head">3D-SHOWROOM</div><div id="garageCarPreviewHost" class="garage3d-canvas-host" aria-label="Frei drehbare 3D-Vorschau des ausgerüsteten Rallyeautos"></div><div class="garage3d-foot"><span>'+team.ic+' '+team.n+'</span><span>'+previewEngine+'</span><span>'+previewChassis+'</span><span>'+previewAero+'</span><span>'+previewTire+'</span></div></div>';
-  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn sm" style="flex:1 1 130px" onclick="openResearch()">🔬 Forschung ('+researchPoints+' FP)</button><button class="btn sm sec" style="flex:1 1 130px" onclick="openLiveryDesigner()">🎨 Lackierung</button></div>';
-  h+='<div class="up" style="display:block;border-left:4px solid '+team.col+';padding:8px 12px"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · '+Math.round(team.upgradeDiscount*100)+' % Upgrade-Rabatt · '+maxLv+' Stufen freigeschaltet</div>';
-  h+='<div class="stat-grid" data-guide-target="garage-stats">'+
-     '<div>Top-Speed<div class="stat-bar"><i style="width:'+Math.min(100,Math.round(st.topSpd*65))+'%"></i></div></div>'+
-     '<div>Beschleunigung<div class="stat-bar"><i style="width:'+Math.min(100,Math.round(st.acc*65))+'%"></i></div></div>'+
-     '<div>Kurven-Grip<div class="stat-bar"><i style="width:'+Math.min(100,Math.round(st.grip*62))+'%"></i></div></div>'+
-     '<div>Handling & Aero<div class="stat-bar"><i style="width:'+Math.min(100,Math.round((st.turn+st.aero)*33))+'%"></i></div></div>'+
-     '</div>';
-  h+='<div class="up" data-guide-target="garage-fuel" style="display:block;margin:8px 0;border-left:4px solid var(--accent)">'+
-     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'+
-       '<b>⛽ Tankfüllung: <span style="color:var(--accent)">'+fuelLoad+' L / '+tankCap+' L</span></b>'+
-       '<small>Gewicht '+wtTxt+' · Tempo '+spdTxt+'</small>'+
-     '</div>'+
-     '<div style="display:flex;gap:8px;align-items:center">'+
-       '<button class="btn sm sec" onclick="changeFuel(-10)"'+(fuelLoad<=15?' disabled':'')+'>−10 L</button>'+
-       '<input type="range" min="15" max="'+tankCap+'" step="5" value="'+fuelLoad+'" oninput="setFuel(this.value)" style="flex:1;accent-color:var(--accent);cursor:pointer">'+
-       '<button class="btn sm sec" onclick="changeFuel(10)"'+(fuelLoad>=tankCap?' disabled':'')+'>+10 L</button>'+
-     '</div>'+
-     '<small style="display:block;margin-top:4px;text-align:center">'+fuelHint+'</small>'+
-     '</div>';
-  h+='<div class="maps" data-guide-target="garage-categories">';
-  for(const k in catNames){
-    const visibleParts=PARTS[k].filter(p=>!p.hidden);
-    const visibleOwned=owned[k].filter((v,i)=>v&&!PARTS[k][i].hidden).length;
-    const unlocked=garageCatUnlocked(k);
-    h+='<button class="chip'+(garCat===k?' on':'')+'" '+(unlocked?'onclick="openGarage(\''+k+'\')"':'onclick="garageLockedToast(\''+k+'\')" style="opacity:.55"')+'>'+(unlocked?'':'🔒 ')+catNames[k]+' <small style="opacity:.8">'+(unlocked?visibleOwned+'/'+visibleParts.length:'gesperrt')+'</small></button>';
+  const unlockName=nextGarageUnlock();
+  const backAction = (wmActive && wmIsFreeWeekend && altEventActive) ? 'loadAltStage()' : (wmActive ? 'loadWMStage()' : 'menuCard()');
+  let h='<div class="gws">';
+  h+='<div class="gws-head"><div><span class="gws-kicker">'+uiT('Werkstatt','Workshop')+' · '+team.n+'</span><div class="gws-title">Garage</div></div>'+
+     '<div class="gws-head-r"><span class="gws-cash">'+coins.toLocaleString(LANGSP())+' €</span><span class="gws-team">'+team.ic+' '+team.n+'</span></div></div>';
+  if(trackBanner||unlockName){
+    h+='<div class="gws-wide">'+trackBanner;
+    if(unlockName)h+='<div class="gws-unlock">🔓 '+uiT('Nächste Kategorie','Next category')+': <b>'+unlockName+'</b> – '+uiT('wird mit dem nächsten abgeschlossenen Rennwochenende freigeschaltet.','unlocks after the next completed race weekend.')+'</div>';
+    h+='</div>';
   }
-  h+='</div>';
-  h+='<div class="up" data-guide-target="garage-setup" style="display:flex;gap:8px;align-items:center;justify-content:space-between;border-left:4px solid #79c9e8;padding:7px 11px"><small>🧠 Beste Ausrüstung aus deinem Besitz für Strecke und Wetter wählen.</small><button class="btn sm" style="white-space:nowrap" onclick="window.applyAllRecommendations()">Empfehlung</button></div>';
+  /* Linke Spalte: Bühne, Datenblatt, Tank. Rechte Spalte: Kategorien, Empfehlung, Teile. */
+  h+='<div class="gws-col">';
+  h+='<div class="gws-stage" data-guide-target="garage-showroom">'+
+      '<div id="garageCarPreviewHost" class="garage3d-canvas-host"></div>'+
+      '<div class="gws-stage-top"><span class="gws-tag">360° · Showroom</span><span class="gws-hint">'+uiT('Ziehen · Zoomen · Doppelklick','Drag · zoom · double-click')+'</span></div>'+
+      '<div class="gws-stage-foot"><span>'+team.ic+' '+team.n+'</span><span>'+previewEngine+'</span><span>'+previewChassis+'</span><span>'+previewAero+'</span><span>'+previewTire+'</span></div>'+
+      '</div>';
+  h+='<div class="gws-card" data-guide-target="garage-stats"><div class="gws-card-h"><span>'+uiT('Fahrzeugwerte','Car stats')+'</span><span>'+uiT('Stufe','Level')+' '+maxLv+'/20</span></div>';
+  [['Top-Speed',Math.min(100,Math.round(st.topSpd*65))],
+   [uiT('Beschleunigung','Acceleration'),Math.min(100,Math.round(st.acc*65))],
+   [uiT('Kurven-Grip','Corner grip'),Math.min(100,Math.round(st.grip*62))],
+   [uiT('Handling & Aero','Handling & aero'),Math.min(100,Math.round((st.turn+st.aero)*33))]].forEach(r=>{
+    h+='<div class="gws-spec"><b>'+r[0]+'</b><span class="gws-val">'+r[1]+'</span>'+meter(r[1])+'</div>';
+  });
+  h+='<div class="gws-card-f">'+team.ic+' '+team.n+' · '+Math.round(team.upgradeDiscount*100)+' % '+uiT('Upgrade-Rabatt','upgrade discount')+'</div></div>';
+  h+='<div class="gws-card" data-guide-target="garage-fuel"><div class="gws-card-h"><span>⛽ '+uiT('Tankfüllung','Fuel load')+'</span><span>'+fuelLoad+' / '+tankCap+' L</span></div>'+
+     '<div class="gws-fuel">'+
+       '<button class="btn sm sec" onclick="changeFuel(-10)"'+(fuelLoad<=15?' disabled':'')+'>−10 L</button>'+
+       '<input type="range" min="15" max="'+tankCap+'" step="5" value="'+fuelLoad+'" oninput="setFuel(this.value)">'+
+       '<button class="btn sm sec" onclick="changeFuel(10)"'+(fuelLoad>=tankCap?' disabled':'')+'>+10 L</button>'+
+     '</div><div class="gws-mini">'+uiT('Gewicht','Weight')+' '+wtTxt+' · '+uiT('Tempo','Pace')+' '+spdTxt+'<br>'+fuelHint+'</div></div>';
   // Die Garage bewertet für jede Kategorie die tatsächlich besessenen Teile (Reifen, Motor, Chassis, Aero).
   if(hasKnownEnv){
     const envB=wmActive?BI:BIOMES[mapSel], envW=wmActive?weather:weatherSel;
@@ -7353,18 +7428,32 @@ window.openGarage=function(cat){
         '</div>';
     }
   }
-  // Eigenes, gut sichtbares Anpassungsfenster oberhalb der Reifenliste.
-
+  h+='</div>';
+  h+='<div class="gws-col">';
+  h+='<div class="gws-cats" data-guide-target="garage-categories">';
+  for(const k of GARAGE_CAT_ORDER){
+    const meta=catMeta[k]||['🔧',GARAGE_CAT_NAMES[k]||k];
+    const unlocked=garageCatUnlocked(k);
+    const visibleParts=PARTS[k].filter(p=>!p.hidden);
+    const visibleOwned=owned[k].filter((v,i)=>v&&!PARTS[k][i].hidden).length;
+    h+='<button class="gws-cat'+(garCat===k?' on':'')+(unlocked?'':' locked')+'" '+(unlocked?'onclick="openGarage(\''+k+'\')"':'onclick="garageLockedToast(\''+k+'\')"')+'>'+
+       '<em>'+(unlocked?meta[0]:'🔒')+'</em><span>'+meta[1]+'</span><small>'+(unlocked?visibleOwned+'/'+visibleParts.length:uiT('gesperrt','locked'))+'</small></button>';
+  }
+  h+='</div>';
+  h+='<div class="gws-reco" data-guide-target="garage-setup"><div><b>🧠 '+uiT('Setup-Empfehlung','Setup recommendation')+'</b><small>'+uiT('Beste Ausrüstung aus deinem Besitz für Strecke und Wetter.','Best equipment you own for this track and weather.')+'</small></div><button class="btn sm" onclick="window.applyAllRecommendations()">'+uiT('Empfehlung','Recommend')+'</button></div>';
   let garageFirstPartGuide=true;
+  h+='<div class="gws-parts">';
   PARTS[garCat].forEach((p,i)=>{
     if(p.hidden)return;
     const isOwn=owned[garCat][i], isEq=equipped[garCat]===i, lv=partLvls[garCat][i];
+    const guidePartAttr=garageFirstPartGuide?' data-guide-target="garage-parts"':'';
     if(p.res && !researched[p.res]){
+      garageFirstPartGuide=false;
       const rr=resById(p.res);
-      const guidePartAttr=garageFirstPartGuide?' data-guide-target="garage-parts"':'';garageFirstPartGuide=false;
-      h+='<div class="up"'+guidePartAttr+' style="opacity:.75"><div><b>🔒 '+p.n+'</b><br><small>Erforsche zuerst: '+rr.ic+' '+rr.n+'</small><br><small style="color:#9fe6a8">'+xferHint(garCat,i)+'</small></div><div><button class="btn sm sec" onclick="openResearch()">🔬 Forschung</button></div></div>';
+      h+='<div class="gws-part no"'+guidePartAttr+'><div class="gws-part-main"><div class="gws-part-name">🔒 '+p.n+'</div><div class="gws-part-desc">'+uiT('Erforsche zuerst','Research first')+': '+rr.ic+' '+rr.n+'<br><span style="color:#9fe6a8">'+xferHint(garCat,i)+'</span></div></div><div class="gws-part-actions"><button class="btn sm sec" onclick="openResearch()">🔬 Forschung</button></div></div>';
       return;
     }
+    garageFirstPartGuide=false;
     const upCost=partUpgradeCost(lv,garCat);
     const stCls=isEq?' eq':(isOwn?' own':' no');
     const badge=isEq?'<span class="bdg eq">✔ AUSGERÜSTET</span>':(isOwn?'<span class="bdg own">✔ IM BESITZ</span>':'<span class="bdg no">NICHT GEKAUFT</span>');
@@ -7387,23 +7476,35 @@ window.openGarage=function(cat){
     /* Balken unter dem Teil: Was bringt es gegenüber dem aktuellen Setup – und beim
        ausgerüsteten Teil, was die nächste Upgradestufe tatsächlich verändert. */
     const impactPanel=(isOwn&&isEq&&lv>=maxLv)?'':partImpactHtml(garCat,i,isOwn&&isEq);
-    h+='<div class="up'+stCls+'"><div style="flex:1;min-width:170px"><b>'+p.n+'</b>'+badge+' · <span style="color:var(--accent)">Stufe '+lv+'/'+maxLv+'</span><div class="stat-bar" style="max-width:220px;margin:5px 0"><i style="width:'+Math.min(100,lv/maxLv*100)+'%"></i></div><small>'+p.desc+'</small>'+impactPanel+tunePanel+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">';
+    let acts='';
     if(!isOwn){
-      h+='<button class="btn sm" onclick="buyPart(\''+garCat+'\','+i+')"'+(coins<partBuyCost(garCat,i)?' disabled':'')+'>Kaufen '+partBuyCost(garCat,i).toLocaleString(LANGSP())+' €</button>';
-      h+=partGainText(garCat,i);
+      acts+='<button class="btn sm" onclick="buyPart(\''+garCat+'\','+i+')"'+(coins<partBuyCost(garCat,i)?' disabled':'')+'>Kaufen '+partBuyCost(garCat,i).toLocaleString(LANGSP())+' €</button>';
+      acts+=partGainText(garCat,i);
     }else{
-      if(!isEq) h+='<button class="btn sm sec" onclick="equipPart(\''+garCat+'\','+i+')">Wählen</button>';
-      if(lv<maxLv) h+='<button class="btn sm" onclick="upgradePart(\''+garCat+'\','+i+')"'+(coins<upCost?' disabled':'')+'>+Upgrade '+upCost.toLocaleString(LANGSP())+' €</button>';
-      else if(maxLv<20) h+='<button class="btn sm sec" onclick="openResearch()">🔒 Stufe '+(maxLv+5)+' erforschen</button>';
-      else h+='<button class="btn sm" disabled>Stufe 20/20 MAX</button>';
-      if(lv>=maxLv&&maxLv===10) h+='<small style="display:block;max-width:160px;color:#ffcf8a">🔒 Erforsche Fertigungs-Stufe II für Stufe 15</small>';
-      else if(lv>=maxLv&&maxLv===15) h+='<small style="display:block;max-width:160px;color:#ffcf8a">🔒 Erforsche Werksteam-Fertigung III für Stufe 20</small>';
+      if(!isEq)acts+='<button class="btn sm sec" onclick="equipPart(\''+garCat+'\','+i+')">Wählen</button>';
+      if(lv<maxLv)acts+='<button class="btn sm" onclick="upgradePart(\''+garCat+'\','+i+')"'+(coins<upCost?' disabled':'')+'>'+uiT('Upgrade','Upgrade')+' '+upCost.toLocaleString(LANGSP())+' €</button>';
+      else if(maxLv<20)acts+='<button class="btn sm sec" onclick="openResearch()">🔒 '+uiT('Stufe','Level')+' '+(maxLv+5)+'</button>';
+      else acts+='<button class="btn sm" disabled>'+uiT('Stufe','Level')+' 20/20</button>';
+      if(lv>=maxLv&&maxLv===10)acts+='<small style="color:#ffcf8a">🔒 '+uiT('Fertigungs-Stufe II für Stufe 15','Manufacturing II for level 15')+'</small>';
+      else if(lv>=maxLv&&maxLv===15)acts+='<small style="color:#ffcf8a">🔒 '+uiT('Werksteam-Fertigung III für Stufe 20','Works team manufacturing III for level 20')+'</small>';
     }
-    h+='</div></div>';
+    h+='<div class="gws-part'+stCls+'"'+guidePartAttr+'><div class="gws-part-main">'+
+      '<div class="gws-part-name">'+p.n+badge+'</div>'+
+      '<div class="gws-part-meta">'+uiT('Stufe','Level')+' '+lv+'/'+maxLv+'</div>'+
+      '<div class="gws-lvl"><i style="width:'+Math.min(100,lv/maxLv*100)+'%"></i></div>'+
+      '<div class="gws-part-desc">'+p.desc+'</div>'+
+      impactPanel+tunePanel+'</div>'+
+      '<div class="gws-part-actions">'+acts+'</div></div>';
   });
-
-  const backAction = (wmActive && wmIsFreeWeekend && altEventActive) ? 'loadAltStage()' : (wmActive ? 'loadWMStage()' : 'menuCard()');
-  showCard(h+'<button class="btn sec" onclick="openResearch()">🔬 Forschung</button><button class="btn sec" onclick="'+backAction+'">Zurück</button>');
+  h+='</div>';
+  h+='</div>';
+  h+='<div class="gws-foot">'+
+      '<button class="btn sm" onclick="openResearch()">🔬 '+uiT('Forschung','Research')+' ('+researchPoints+' FP)</button>'+
+      '<button class="btn sm sec" onclick="openLiveryDesigner()">🎨 '+uiT('Lackierung','Livery')+'</button>'+
+      '<button class="btn sm sec" onclick="'+backAction+'">← '+uiT('Zurück','Back')+'</button>'+
+      '</div>';
+  h+='</div>';
+  showCard(h, true);
   if(!guidedTours.garage&&!guidedTourActive){
     startGuidedTour('garage',['🔧 Deine Garage','Your garage'],[
       {target:'[data-guide-target="garage-stats"]',title:['Fahrzeugwerte','Car statistics'],body:['Top-Speed, Beschleunigung, Kurven-Grip sowie Handling und Aero zeigen, wie sich dein Auto gerade fährt. Jede Änderung an einem Teil ist direkt darunter als Balken mit Vorher/Nachher-Wert sichtbar.','Top speed, acceleration, corner grip, handling and aero show how your car performs right now. Every part change is shown directly below as a bar with before/after values.']},
@@ -17691,6 +17792,7 @@ loadLanciaMainVehicle();
    ausgerüsteten Motor-, Chassis- und Aero-Paketen. Der Renderer läuft nur, solange
    die Garage geöffnet ist; Rennrenderer und Fahrphysik bleiben unberührt. */
 let garagePreviewRenderer=null,garagePreviewScene=null,garagePreviewCamera=null,garagePreviewRoot=null;
+let garagePreviewSpinAngle=0;
 let garagePreviewCanvas=null,garagePreviewRaf=0,garagePreviewLast=0,garagePreviewSizeW=0,garagePreviewSizeH=0,garagePreviewWaitTimer=0,garagePreviewWaitAttempts=0;
 let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePreviewPhi=1.25,garagePreviewDistance=190,garagePreviewMinDistance=70,garagePreviewMaxDistance=430,garagePreviewDrag=null,garagePreviewHome=null;
 let garagePreviewPendingFlash=null,garagePreviewFlashMaterials=[],garagePreviewFlashStart=0;
@@ -17839,21 +17941,98 @@ function rebuildGaragePreviewModel(){
     root.position.set(-bodyCenter.x,-bodyBounds.min.y,-bodyCenter.z);
   }
   root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-  garagePreviewScene.add(root);garagePreviewRoot=root;
+  /* Drehscheibe: Pivot um die Fahrzeugmitte, damit die Drehung nicht um eine Ecke eiert. */
+  const turntable=new T.Group();turntable.name='Garage-Turntable';turntable.add(root);
+  garagePreviewScene.add(turntable);garagePreviewRoot=turntable;
+  garagePreviewRoot.rotation.y=garagePreviewSpinAngle;
 
   const radius=Math.max(24,bodySize.length()*.5),dist=radius*2.65;
   const firstCameraPose=!garagePreviewHome;
   if(firstCameraPose){
     garagePreviewTarget.set(0,Math.max(7,bodySize.y*.52),0);
-    garagePreviewDistance=dist;garagePreviewTheta=.65;garagePreviewPhi=1.12;
+    garagePreviewDistance=dist*1.02;garagePreviewTheta=.68;garagePreviewPhi=.92;
     garagePreviewHome={theta:garagePreviewTheta,phi:garagePreviewPhi,distance:garagePreviewDistance};
   }
-  garagePreviewMinDistance=Math.max(48,Math.min(dist*.42,garagePreviewDistance*.62));
-  garagePreviewMaxDistance=Math.max(dist*2.15,garagePreviewDistance*1.55);
+  /* Der Raum waechst mit dem Auto; die Kamera bleibt innerhalb der Werkstatt. */
+  const roomScale=Math.max(.72,Math.min(2.4,radius/34));
+  if(garagePreviewRoom)garagePreviewRoom.scale.setScalar(roomScale);
+  garagePreviewMinDistance=Math.max(42,Math.min(dist*.42,garagePreviewDistance*.62));
+  garagePreviewMaxDistance=Math.max(garagePreviewMinDistance*1.35,Math.min(dist*2.0,165*roomScale));
   updateGaragePreviewCamera();
   garagePreviewCamera.near=.1;garagePreviewCamera.far=dist*12;garagePreviewCamera.updateProjectionMatrix();
   startGaragePreviewFlash();
   return true;
+}
+/* ===== Werkstatt-Raum für die Garage =====
+   Ein echter Innenraum statt Showroom-Nebel: Betonboden mit markierter Arbeitsbucht,
+   Rückwand mit Rolltor, Werkbank, Reifenstapel, Ölfässer und Leuchtpaneelen.
+   Alles prozedural aufgebaut (keine Assets); die Größe skaliert mit dem Fahrzeug.
+   Die Maße sind bewusst eng: die Kamera steht dicht am Auto, der Raum muss in ihrem
+   Blickwinkel liegen und wird von einer eigenen Frontal-Leuchte angestrahlt. */
+let garagePreviewRoom=null;
+function buildGarageRoom(scene,accent){
+  const g=new T.Group();g.name='Werkstatt-Raum';
+  const surf=o=>new T.MeshStandardMaterial(o);
+  const conc=surf({color:0x3a362f,roughness:.94,metalness:.03});
+  const wall=surf({color:0x5d5749,roughness:.9,metalness:.03,emissive:0x171410,emissiveIntensity:1});
+  const wallLow=surf({color:0x4a443a,roughness:.92,metalness:.02});
+  const metal=surf({color:0x9aa0a3,roughness:.4,metalness:.75});
+  const dark=surf({color:0x2a2722,roughness:.86,metalness:.12});
+  const red=surf({color:0xa83a2c,roughness:.55,metalness:.25});
+  const blue=surf({color:0x35607f,roughness:.55,metalness:.25});
+  const yellow=surf({color:0xd6a437,roughness:.62,metalness:.18});
+  const bay=surf({color:0x9c7c2b,roughness:.85,metalness:.12});
+  const rubber=surf({color:0x1b1913,roughness:.97,metalness:.01});
+  const lamp=surf({color:0xfff6e2,emissive:0xffeec4,emissiveIntensity:2.6,roughness:.3});
+  const shutter=surf({color:0xb6bcbf,roughness:.45,metalness:.5,emissive:0x1b1d20,emissiveIntensity:1});
+  const accCol=new T.Color(accent||'#e8c96f');
+  const accentMat=surf({color:accCol,emissive:accCol,emissiveIntensity:.9,roughness:.45});
+  const box=(w,h,d,m,x,y,z)=>{const me=new T.Mesh(new T.BoxGeometry(w,h,d),m);me.position.set(x,y,z);me.castShadow=false;me.receiveShadow=true;g.add(me);return me};
+  // Boden und aufgezeichnete Arbeitsbucht
+  const floor=new T.Mesh(new T.PlaneGeometry(1400,1400),conc);floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;g.add(floor);
+  box(112,.8,1.4,bay,0,.4,52);box(112,.8,1.4,bay,0,.4,-52);
+  box(1.4,.8,106,bay,-56,.4,0);box(1.4,.8,106,bay,56,.4,0);
+  // Raumhülle (Rückwand, Seiten, Frontwand hinter der Kamera, Decke)
+  box(196,78,6,wall,0,39,-78);box(196,16,7,wallLow,0,8,-78);
+  box(6,78,210,wall,-95,39,26);box(7,16,210,wallLow,-95,8,26);
+  box(6,78,210,wall,95,39,26);box(7,16,210,wallLow,95,8,26);
+  box(196,78,6,wall,0,39,134);box(196,16,7,wallLow,0,8,134);
+  box(197,6,212,dark,0,78,26);
+  // Deckenbalken und Leuchtpaneelen
+  for(const z of [-70,-10,46])box(194,4,7,dark,0,74,z);
+  box(46,2,14,lamp,-34,70,-48);box(46,2,14,lamp,34,70,-48);
+  box(46,2,14,lamp,-34,70,24);box(46,2,14,lamp,34,70,24);
+  // Rolltor an der Rückwand
+  for(let i=0;i<8;i++)box(70,6.4,3,shutter,0,17+i*6.6,-74);
+  box(76,4,4,dark,0,13,-74);
+  box(4,66,5,yellow,-38,45,-74);box(4,66,5,yellow,38,45,-74);
+  box(150,2.6,2.2,accentMat,0,64,-75);
+  // Werkbank und Werkzeugwand links
+  box(52,4,20,metal,-58,22,-58);
+  box(3.5,21,3.5,dark,-80,10,-58);box(3.5,21,3.5,dark,-36,10,-58);
+  box(22,11,14,red,-66,30,-58);
+  box(52,22,2,dark,-58,40,-74);
+  for(let i=0;i<6;i++)box(2.6,7+((i*4)%6),1.6,metal,-78+i*7,39,-73);
+  // Reifenstapel rechts
+  for(let s=0;s<2;s++)for(let k=0;k<3;k++){
+    const tire=new T.Mesh(new T.TorusGeometry(7,3,7,16),rubber);
+    tire.rotation.x=Math.PI/2;tire.position.set(50+s*20,4.2+k*5.6,-60+s*18);tire.castShadow=false;tire.receiveShadow=true;g.add(tire);
+  }
+  // Ölfässer und Kisten
+  const drum=(x,z,m)=>{const d=new T.Mesh(new T.CylinderGeometry(8,8,22,16),m);d.position.set(x,11,z);d.receiveShadow=true;g.add(d);const r=new T.Mesh(new T.CylinderGeometry(8.3,8.3,2.2,16),metal);r.position.set(x,18,z);g.add(r);};
+  drum(-42,-70,red);drum(-54,-74,blue);
+  box(11,9,11,yellow,38,4,-72);box(9,7,9,dark,26,3,-74);
+  // Hängeleuchte über dem Auto
+  const shade=new T.Mesh(new T.CylinderGeometry(6,10,6,16),dark);shade.position.set(0,66,-4);shade.receiveShadow=true;g.add(shade);
+  const shadeGlow=new T.Mesh(new T.CircleGeometry(8.5,20),lamp);shadeGlow.rotation.x=Math.PI/2;shadeGlow.position.set(0,62.8,-4);g.add(shadeGlow);
+  // Warmer Lichtkegel auf dem Boden (additiv, ohne echte Lichtquelle)
+  const lc=document.createElement('canvas');lc.width=lc.height=128;
+  const lx=lc.getContext('2d'),lg=lx.createRadialGradient(64,64,4,64,64,62);
+  lg.addColorStop(0,'rgba(255,236,200,.5)');lg.addColorStop(.45,'rgba(255,226,180,.18)');lg.addColorStop(1,'rgba(255,226,180,0)');
+  lx.fillStyle=lg;lx.fillRect(0,0,128,128);
+  const pool=new T.Mesh(new T.PlaneGeometry(120,120),new T.MeshBasicMaterial({map:new T.CanvasTexture(lc),transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.5}));
+  pool.rotation.x=-Math.PI/2;pool.position.y=.4;g.add(pool);
+  scene.add(g);return g;
 }
 function initGaragePreviewRenderer(){
   if(garagePreviewRenderer)return true;
@@ -17893,15 +18072,18 @@ function initGaragePreviewRenderer(){
     garagePreviewRenderer.shadowMap.type=T.PCFSoftShadowMap;
   }catch(err){console.warn('Garage-3D-Vorschau konnte nicht initialisiert werden.',err);garagePreviewRenderer=null;return false;}
   garagePreviewScene=new T.Scene();
-  garagePreviewCamera=new T.PerspectiveCamera(34,2.2,.1,2500);
-  const hemiPreview=new T.HemisphereLight(0xfff1f5,0x352943,1.65);garagePreviewScene.add(hemiPreview);
-  const keyPreview=new T.DirectionalLight(0xffe5d7,2.45);keyPreview.position.set(68,92,72);keyPreview.castShadow=true;
+  garagePreviewCamera=new T.PerspectiveCamera(46,2.2,.1,2500);
+  const hemiPreview=new T.HemisphereLight(0xfff2df,0x232019,1.05);garagePreviewScene.add(hemiPreview);
+  garagePreviewScene.add(new T.AmbientLight(0x6a6358,.62));
+  const keyPreview=new T.DirectionalLight(0xffe9d3,2.05);keyPreview.position.set(58,118,84);keyPreview.castShadow=true;
   keyPreview.shadow.mapSize.set(768,768);keyPreview.shadow.camera.left=-95;keyPreview.shadow.camera.right=95;keyPreview.shadow.camera.top=72;keyPreview.shadow.camera.bottom=-72;keyPreview.shadow.bias=-.00035;keyPreview.shadow.normalBias=.8;
   garagePreviewScene.add(keyPreview,keyPreview.target);keyPreview.target.position.set(0,8,0);
-  const fillPreview=new T.DirectionalLight(0x91b9ff,1.0);fillPreview.position.set(-65,42,-48);garagePreviewScene.add(fillPreview);
-  const rimPreview=new T.DirectionalLight(0xff70aa,1.15);rimPreview.position.set(-24,38,82);garagePreviewScene.add(rimPreview);
-  const floorPreview=new T.Mesh(new T.PlaneGeometry(360,260),new T.MeshStandardMaterial({color:0x21182f,roughness:.96,metalness:.02}));
-  floorPreview.rotation.x=-Math.PI/2;floorPreview.position.y=0;floorPreview.receiveShadow=true;garagePreviewScene.add(floorPreview);
+  const fillPreview=new T.DirectionalLight(0xa8c2ff,.7);fillPreview.position.set(-88,58,-58);garagePreviewScene.add(fillPreview);
+  const rimPreview=new T.DirectionalLight(0xffbe86,.8);rimPreview.position.set(-28,48,108);garagePreviewScene.add(rimPreview);
+  /* Frontal-Leuchte: hebt Rueckwand, Rolltor und Werkstatt-Ausstattung aus dem Schwarz. */
+  const wallPreview=new T.DirectionalLight(0xfff2de,1.15);wallPreview.position.set(-12,54,190);wallPreview.target.position.set(0,26,-78);garagePreviewScene.add(wallPreview,wallPreview.target);
+  /* Der Raum bringt Boden, Waende, Licht und Werkstatt-Ausstattung mit. */
+  try{garagePreviewRoom=buildGarageRoom(garagePreviewScene,teamInfo().col);}catch(err){console.warn('Werkstatt-Raum konnte nicht aufgebaut werden.',err);}
   // Dezenter elliptischer Kontaktschatten unter dem Modell, zusätzlich zum Lichtschatten.
   const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=128;
   const sc=shadowCanvas.getContext('2d'),sg=sc.createRadialGradient(64,64,4,64,64,62);
@@ -17921,7 +18103,10 @@ function garagePreviewFrame(now){
     garagePreviewRenderer.setPixelRatio(window.gxPreviewPR());garagePreviewRenderer.setSize(w,h,false);
     garagePreviewCamera.aspect=w/h;garagePreviewCamera.updateProjectionMatrix();
   }
-  garagePreviewLast=now;
+  const framePrev=garagePreviewLast;garagePreviewLast=now;
+  /* Langsame Drehscheibe: das Auto dreht sich, solange niemand zieht - wie im klassischen Showroom. */
+  const spinDt=framePrev?Math.min(.06,Math.max(0,(now-framePrev)/1000)):0;
+  if(spinDt>0&&!garagePreviewDrag&&garagePreviewRoot){garagePreviewSpinAngle+=spinDt*.13;garagePreviewRoot.rotation.y=garagePreviewSpinAngle;}
   if(garagePreviewFlashStart&&garagePreviewFlashMaterials.length){
     const elapsed=now-garagePreviewFlashStart;
     if(elapsed>=garagePreviewFlashDuration){
