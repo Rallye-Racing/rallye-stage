@@ -17168,15 +17168,52 @@ function ghostPaceFrac(t,T,ta){
   if(t<=ta)return Math.max(0,.5*a*t*t);
   return Math.min(1,.5*a*ta*ta+v*(t-ta));
 }
+/* Auswahl des Geisterfelds: expectedPosition() schaetzt nur die Autostaerke. Faehrt der
+   Spieler besser als erwartet, lagen dadurch bisher alle Geister hinter ihm und vor ihm
+   war niemand zu sehen. Der Anker unten richtet die Auswahl am tatsaechlichen Tempo aus
+   (laufender Etappenschnitt, sonst eigene Bestzeit), damit auch Gegner VOR dir auftauchen. */
+let ghostLiveAnchor=0,ghostFieldBase='';
+function ghostPaceEstimate(){
+  try{
+    const el=Math.max(0,Number(t)||0);
+    if(el<8)return 0;
+    const cd=trackCum(),d0=cd[START_TRACK_INDEX]||0,dEnd=cd[Math.max(4,pts.length-12)]||trackLen;
+    const len=Math.max(1,dEnd-d0),i=Math.max(0,Math.min(cd.length-1,idx));
+    const frac=((cd[i]||0)-d0)/len;
+    if(frac<.22)return 0;                       // erst ab gut einem Fuenftel der Etappe belastbar
+    const est=el/frac;
+    return est>0&&isFinite(est)?est:0;
+  }catch(e){return 0}
+}
+function ghostAnchorTime(){
+  const live=ghostLiveAnchor||ghostPaceEstimate();
+  if(live){ghostLiveAnchor=live;return live}
+  try{
+    const rec=bestTimes[currentTrackKey()];
+    if(rec&&rec.time>5)return rec.time;         // eigene Bestzeit als Naeherung
+  }catch(e){}
+  return 0;
+}
 function ghostPickField(n){
   const arr=AI_DRIVERS.map(ai=>({ai,time:Math.max(12,aiRunTime(ai))}));
   arr.sort((a,b)=>a.time-b.time);
   const exp=Math.max(1,Math.min(arr.length,expectedPosition()||1));
-  const target=arr[exp-1].time;
-  return arr.slice().sort((a,b)=>Math.abs(a.time-target)-Math.abs(b.time-target)).slice(0,n);
+  const anchor=ghostAnchorTime();
+  const target=anchor>0?anchor:arr[exp-1].time;
+  /* Etwa die Haelfte der Plaetze geht an Fahrer, die schneller sind als du – sie fahren
+     dann vor dir. Der Rest kommt von hinten, damit du auch selbst ueberholen kannst. */
+  const faster=arr.filter(e=>e.time<target).reverse(),slower=arr.filter(e=>e.time>=target);
+  const aheadN=Math.min(Math.ceil(n/2),faster.length),behindN=Math.min(n-aheadN,slower.length);
+  const out=faster.slice(0,aheadN).concat(slower.slice(0,behindN));
+  /* Reicht eine Seite nicht (Anker am Feldrand), von der anderen die naechsten Zeiten nehmen. */
+  if(out.length<n)for(const e of faster.slice(aheadN).concat(slower.slice(behindN))){if(out.length>=n)break;out.push(e)}
+  return out;
 }
 function ghostsRebuild(force){
-  const key=[ghostRivals,pts.length,wmStage,altStageIdx].join('|');
+  const base=[ghostRivals,pts.length,wmStage,altStageIdx].join('|');
+  if(base!==ghostFieldBase){ghostFieldBase=base;ghostLiveAnchor=0;force=true}
+  const anchor=ghostAnchorTime();
+  const key=base+'|'+(anchor>0?Math.round(anchor):0);
   if(!force&&key===ghostFieldKey)return;
   ghostFieldKey=key;
   for(const g of ghostRacers)if(g.group.parent)g.group.parent.remove(g.group);
