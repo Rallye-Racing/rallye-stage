@@ -525,7 +525,7 @@ html,body{background:#2b2142!important}
 .gws-reco b{display:block;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#cfeaf6}
 .gws-reco small{display:block;margin-top:2px;font-size:9.5px;color:#9fb6bf}
 .gws-reco .btn{width:auto;margin:0;min-height:34px;padding:7px 12px;font-size:10.5px;white-space:nowrap}
-.gws-parts{display:flex;flex-direction:column;gap:6px;max-height:min(52vh,520px);overflow-y:auto;padding-right:3px;scrollbar-width:thin}
+.gws-parts{display:flex;flex-direction:column;gap:6px;padding-right:3px}
 .gws-parts>*{flex:0 0 auto}
 .gws-part{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,172px);gap:10px;padding:10px 12px 10px 14px;border:1px solid rgba(244,239,225,.1);border-radius:5px;background:linear-gradient(100deg,rgba(255,255,255,.045),rgba(255,255,255,.012));overflow:hidden}
 .gws-part:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:rgba(244,239,225,.14)}
@@ -7428,20 +7428,6 @@ window.openGarage=function(cat){
        '<input type="range" min="15" max="'+tankCap+'" step="5" value="'+fuelLoad+'" oninput="setFuel(this.value)">'+
        '<button class="btn sm sec" onclick="changeFuel(10)"'+(fuelLoad>=tankCap?' disabled':'')+'>+10 L</button>'+
      '</div><div class="gws-mini">'+uiT('Gewicht','Weight')+' '+wtTxt+' · '+uiT('Tempo','Pace')+' '+spdTxt+'<br>'+fuelHint+'</div></div>';
-  // Die Garage bewertet für jede Kategorie die tatsächlich besessenen Teile (Reifen, Motor, Chassis, Aero).
-  if(hasKnownEnv){
-    const envB=wmActive?BI:BIOMES[mapSel], envW=wmActive?weather:weatherSel;
-    const rec=recommendPartForConditions(garCat,envB,envW,trackType);
-    if(rec){
-      const recLabel=({tires:'Reifen',engine:'Motor',chassis:'Chassis',aero:'Aero'})[garCat]||'Bauteil';
-      const isCurrent=equipped[garCat]===rec.index;
-      h+='<div class="up" style="display:block;border-left:4px solid #5fd68a;background:linear-gradient(110deg,rgba(95,214,138,.13),rgba(255,255,255,.025))">'+
-        '<b style="color:#8debb0">🧠 Setup-Analyse · '+recLabel+'</b><br><small>'+envB.ic+' '+envB.n+' · '+(WEATHERS[envW]||WEATHERS[0]).ic+' '+(WEATHERS[envW]||WEATHERS[0]).n+' · '+(TRACK_TYPES.find(x=>x.id===trackType)||TRACK_TYPES[1]).name+'</small><br>'+
-        '<b>'+rec.name+'</b> <small>– '+rec.tag+'</small><br><small>'+(isCurrent?'✅ Deine aktuelle Wahl ist bereits die beste aus deinem Besitz.':'Empfehlung: Diese Wahl passt besser zu den Bedingungen als dein aktuelles Bauteil.')+'</small>'+
-        (isCurrent?'':'<button class="btn sm" style="margin-top:7px" onclick="equipPart(\''+garCat+'\','+rec.index+')">Empfehlung ausrüsten</button>')+
-        '</div>';
-    }
-  }
   h+='</div>';
   h+='<div class="gws-col">';
   h+='<div class="gws-cats" data-guide-target="garage-categories">';
