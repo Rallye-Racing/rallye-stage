@@ -15986,7 +15986,7 @@ const _crowdO=new T.Object3D(),_crowdH=new T.Object3D(),_crowdT=new T.Object3D()
    wenn es naeher kommt. Nur Personen im Umkreis des Autos werden berechnet (ausserhalb: Ruhepose). */
 function updateRallyCrowdAnimation(){
   if(!rallyCrowdArmMesh||!rallyCrowdPpl.length)return;
-  const now=performance.now()*.001,spd=Math.hypot(car.vx,car.vy),cx=car.x,cz=car.y,R2=520*520;
+  const now=performance.now()*.001,spd=Math.hypot(car.vx,car.vy),cx=car.x,cz=car.y,R2=620*620;
   const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/420);let changed=false;
   const clampA=(a,m)=>a>m?m:a<-m?-m:a,wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
   for(const r of rallyCrowdPpl){
@@ -15995,30 +15995,30 @@ function updateRallyCrowdAnimation(){
     r.rest=far;
     const d=Math.sqrt(d2),sd=r.seed;
     /* near: 0..1 je naeher am Auto, act: Grundlebendigkeit auch in der Ferne */
-    const near=far?0:1-sm(95,330,d),act=far?0:.3+.7*near,exc=near*rush;
+    const near=far?0:1-sm(95,330,d),act=far?0:.45+.55*near,exc=near*rush;
     const ph=now+sd*40;
-    const breathe=far?0:Math.sin(ph*1.9)*.018*act;
-    const lean=far?0:Math.sin(ph*1.25)*.05*act+Math.sin(ph*2.9+sd*7)*.02*exc;
-    const shuf=far?0:Math.sin(now*.37+sd*31)*2.2*act;                    // Schritt am Absperrband entlang
-    const hop=far?0:Math.pow(Math.max(0,Math.sin(now*(5.2+sd*1.6)+sd*30)),2)*2.8*exc*(sd>.4?1:.25);
-    const bob=far?0:Math.sin(ph*2.3)*.35*act;
+    const breathe=far?0:Math.sin(ph*1.9)*.045*act;
+    const lean=far?0:Math.sin(ph*1.25)*.13*act+Math.sin(ph*2.9+sd*7)*.06*exc;
+    const shuf=far?0:Math.sin(now*.37+sd*31)*7*act;                      // Schritt am Absperrband entlang
+    const hop=far?0:Math.pow(Math.max(0,Math.sin(now*(5.2+sd*1.6)+sd*30)),2)*6.5*exc*(sd>.4?1:.3);
+    const bob=far?0:Math.sin(ph*2.3)*1.2*act;
     /* zum herankommenden Auto drehen (Blickrichtung = +z lokal, zur Strecke) */
-    const face=far?0:clampA(wrapA(Math.atan2(dx,dz)-r.yaw),.85)*(.35+.65*near);
+    const face=far?0:clampA(wrapA(Math.atan2(dx,dz)-r.yaw),1.15)*(.35+.65*near);
     const ch=Math.cos(r.h),sh=Math.sin(r.h),px=r.x+ch*shuf,pz=r.z+sh*shuf,yy=r.y+hop+bob;
     to.position.set(px,yy+4.2,pz);to.rotation.set(0,r.yaw+face*.6,lean);to.scale.set(1,(.92+sd*.18)*(1+breathe),1);to.updateMatrix();
     rallyCrowdTorso.setMatrixAt(r.i,to.matrix);
     const wb=r.yaw+face*.6,lx=-lean*5.8;
     ho.position.set(px+Math.cos(wb)*lx,yy+9.7+breathe*8,pz-Math.sin(wb)*lx);
-    ho.rotation.set(Math.sin(ph*2.1+1)*.08*act+(hop>.5?-.15:0),r.yaw+face,lean*.8);ho.scale.set(1,1,1);ho.updateMatrix();
+    ho.rotation.set(Math.sin(ph*2.1+1)*.16*act+(hop>.5?-.3:0),r.yaw+face,lean*1.1);ho.scale.set(1,1,1);ho.updateMatrix();
     rallyCrowdHead.setMatrixAt(r.i,ho.matrix);
     const cw=Math.cos(face*.6),sw=Math.sin(face*.6);
     for(const a of r.arms){
       /* Armversatz mit dem Koerper mitdrehen */
       const ox=a.ox*cw+a.oz*sw,oz=-a.ox*sw+a.oz*cw;
       const wave=Math.sin(now*4.6+sd*9+r.i*.19),waveHi=far?0:Math.max(0,wave);
-      const raise=far?0:(.16+waveHi*.72)*(.28*act+.72*exc)*(sd>.24?1:.45);
-      o.position.set(px+ox,yy+4.4+raise*2.2,pz+oz);
-      o.rotation.set(-raise*.32,wb,a.side*(.10+raise*.82+(far?0:wave*(.04+.12*exc)))+lean);o.scale.set(1,1,1);o.updateMatrix();
+      const raise=far?0:(.2+waveHi*.95)*(.3*act+.7*exc)*(sd>.24?1:.5);
+      o.position.set(px+ox,yy+4.4+raise*3.2,pz+oz);
+      o.rotation.set(-raise*.5,wb,a.side*(.12+raise*1.1+(far?0:wave*(.1+.3*exc)))+lean);o.scale.set(1,1,1);o.updateMatrix();
       rallyCrowdArmMesh.setMatrixAt(a.index,o.matrix);
     }
     changed=true;
