@@ -8959,8 +8959,8 @@ function pvBuild(info){
   scene.add(new THREE.Mesh(pvArrows(loop,7),new THREE.MeshBasicMaterial({color:0xffd166,transparent:true,opacity:.92,depthWrite:false,side:THREE.DoubleSide})));
 
   /* Start- und Zielbogen mit Schildern. */
-  pvGate(scene,loop[0],loop[1],'START');
-  pvGate(scene,loop[nEnd],loop[nEnd-1],'ZIEL');
+  pvGate(scene,loop[0],loop[1],uiT('START','START'));
+  pvGate(scene,loop[nEnd],loop[nEnd-1],uiT('ZIEL','FINISH'));
 
   /* Bäume und Felsbrocken als Instanzen – ein Draw-Call pro Art. */
   if(b.dens>0&&!b.noTrees){
@@ -9045,13 +9045,13 @@ function pvHud(info){
 function switchStage(k){
   if(!U||!PREVIEW.on||!PREVIEW.it)return;
   const info=pvInfo(PREVIEW.it,k);if(!info)return;
-  try{
-    disposePreview();
-    const built=pvBuild(info);
-    PREVIEW.scene=built.scene;PREVIEW.cam=built.cam;PREVIEW.radius=built.radius;
-    PREVIEW.t0=performance.now();PREVIEW.w=0;PREVIEW.h=0;
-    pvHud(info);
-  }catch(e){console.warn('Streckenvorschau',e)}
+  /* Erst bauen, dann tauschen: scheitert der Aufbau, bleibt die alte Karte stehen. */
+  let built=null;
+  try{built=pvBuild(info)}catch(e){console.warn('Streckenvorschau',e);return}
+  disposePreview();
+  PREVIEW.scene=built.scene;PREVIEW.cam=built.cam;PREVIEW.radius=built.radius;
+  PREVIEW.t0=performance.now();PREVIEW.w=0;PREVIEW.h=0;
+  pvHud(info);
 }
 function disposePreview(){
   const s=PREVIEW.scene;if(!s)return;
@@ -9064,8 +9064,8 @@ function disposePreview(){
   });
   s.clear();PREVIEW.scene=null;PREVIEW.cam=null;
 }
-function openTrackPreview(it,stage){
-  const info=pvInfo(it,stage);
+function openTrackPreview(it){
+  const info=pvInfo(it,0);
   if(!U||!G||!info)return;
   setWipe(1);
   try{
@@ -9147,11 +9147,23 @@ function bindPreviewPointer(cv){
 window.wmGlobePreview=function(){
   if(U&&U.sel&&!U.dive&&!U.flight&&!PREVIEW.on)startGlobeDive(U.sel);
 };
-/* Die feine Erde im Leerlauf vortbereiten: dann öffnet die Karte ohne Ruckeln. */
+/* Die feine Erde im Leerlauf vorbereiten: dann öffnet die Karte ohne Ruckeln.
+   Während Rennen und Countdown wird der Aufbau verschoben – ein halber
+   Sekunden-Stillstand mitten in der Wertungsprüfung wäre nicht akzeptabel. */
 try{
-  const warmEarth=()=>{try{if(!G)initScene();ensureEarthHi()}catch(e){}};
-  if(window.requestIdleCallback)requestIdleCallback(warmEarth,{timeout:12000});
-  else setTimeout(warmEarth,7000);
+  const racing=()=>{try{return typeof state!=='undefined'&&(state==='play'||state==='count')}catch(e){return false}};
+  const planWarm=()=>{
+    if(window.requestIdleCallback)requestIdleCallback(warmEarth,{timeout:12000});
+    else setTimeout(warmEarth,7000);
+  };
+  const warmEarth=()=>{
+    try{
+      if(racing()){planWarm();return}
+      if(!G)initScene();
+      ensureEarthHi();
+    }catch(e){}
+  };
+  planWarm();
 }catch(e){}
 
 /* ---------- Inhalte ---------- */
@@ -21684,7 +21696,7 @@ else bootRallyStage();
 .wg-recon-card b{display:block;margin:2px 0;font-size:17px;line-height:1.25;color:#f6f1e2;overflow-wrap:anywhere}
 .wg-recon-card span{display:block;font-size:11.5px;line-height:1.45;color:rgba(244,239,225,.78);overflow-wrap:anywhere}
 .wg-recon-stages{display:flex;gap:5px;margin-top:7px;pointer-events:auto}
-.wg-recon-stages button{min-width:34px;height:30px;padding:0 9px;border-radius:6px;border:1px solid rgba(244,239,225,.32);background:rgba(10,15,13,.72);color:#f4efe1;font:600 12px "Chakra Petch",system-ui,sans-serif;letter-spacing:.04em;cursor:pointer}
+.wg-recon-stages button{min-width:36px;height:38px;padding:0 9px;border-radius:6px;border:1px solid rgba(244,239,225,.32);background:rgba(10,15,13,.72);color:#f4efe1;font:600 12px "Chakra Petch",system-ui,sans-serif;letter-spacing:.04em;cursor:pointer}
 .wg-recon-stages button.on{background:#e8d7a4;color:#151a16;border-color:#e8d7a4}
 .wg-recon-back{pointer-events:auto;flex:0 0 auto;min-height:44px;padding:8px 14px;border-radius:7px;border:1px solid rgba(244,239,225,.32);background:rgba(10,15,13,.8);color:#f4efe1;font:600 12.5px "Chakra Petch",system-ui,sans-serif;letter-spacing:.08em;cursor:pointer}
 .wg-recon-back:hover{border-color:#e8d7a4;color:#fff}
@@ -21698,7 +21710,7 @@ else bootRallyStage();
   .wg-recon-card b{font-size:14px}
   .wg-recon-card span{font-size:10.5px}
   .wg-recon-back{padding:8px 10px;font-size:11.5px}
-  .wg-recon-stages button{min-width:38px;height:34px}
+  .wg-recon-stages button{min-width:42px;height:44px}
   .wg-recon-bottom{justify-content:flex-end}
   .wg-recon-hint{display:none}
   /* Auf dem Handy gehört der ganze Platz der Karte – die Details stehen im Kopf. */
