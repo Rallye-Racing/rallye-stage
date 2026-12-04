@@ -8469,11 +8469,12 @@ function initScene(){
   const ring=new THREE.Mesh(shared.ring,shared.ringMat);ring.visible=false;globe.add(ring);
   const plane=buildPlane();plane.visible=false;plane.traverse(o=>{o.renderOrder=6});globe.add(plane);
   const clouds=buildClouds();clouds.visible=false;globe.add(clouds);
-  bindPointer(canvas);bindPreviewPointer(canvas);
+  bindPointer(canvas);
+  /* Doppelklick auf eine Nadel startet das Rennen direkt – wie der Knopf im Panel. */
   canvas.addEventListener('dblclick',e=>{
-    if(!U||PREVIEW.on||U.flight||U.dive)return;
+    if(!U||U.flight)return;
     const r=canvas.getBoundingClientRect(),it=pinAt(e.clientX-r.left,e.clientY-r.top);
-    if(it){e.preventDefault();startGlobeDive(it)}
+    if(it){e.preventDefault();select(it,false);startSelected(it)}
   });
   return G={canvas,renderer,scene,camera,globe,earth:earthLo,earthLo,earthHi:null,pins,ring,plane,clouds,shared,headMats:{},labelTex:{}};
 }
@@ -8673,12 +8674,12 @@ function bindPointer(cv){
   const pts=new Map();let moved=0,pinch=0;
   const at=e=>{const r=cv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
   cv.addEventListener('pointerdown',e=>{
-    if(!U||PREVIEW.on)return;try{cv.setPointerCapture(e.pointerId)}catch(err){}
+    if(!U)return;try{cv.setPointerCapture(e.pointerId)}catch(err){}
     pts.set(e.pointerId,at(e));if(pts.size===1)moved=0;else moved=99;
     pinch=0;U.goal=null;U.vy=U.vp=0;U.touched=true;cv.classList.add('drag');
   });
   cv.addEventListener('pointermove',e=>{
-    if(!U||PREVIEW.on)return;const p=at(e),o=pts.get(e.pointerId);
+    if(!U)return;const p=at(e),o=pts.get(e.pointerId);
     if(!o){
       const it=pinAt(p.x,p.y);cv.classList.toggle('hot',!!it);
       U.hover=it;return;
@@ -8693,7 +8694,7 @@ function bindPointer(cv){
     U.yaw+=dx*k;U.pitch=clamp(U.pitch+dy*k,-1.3,1.3);U.vy=dx*k;U.vp=dy*k;U.last=performance.now();
   });
   const end=e=>{
-    if(!U||PREVIEW.on||!pts.has(e.pointerId))return;
+    if(!U||!pts.has(e.pointerId))return;
     const p=at(e);pts.delete(e.pointerId);pinch=0;
     if(pts.size)return;
     cv.classList.remove('drag');
@@ -8702,26 +8703,37 @@ function bindPointer(cv){
       U.vy=U.vp=0;const it=pinAt(p.x,p.y);
       if(it){
         select(it,false);
-        /* Doppeltipp (Touch) öffnet dieselbe Streckenvorschau wie der Doppelklick. */
+        /* Doppeltipp (Touch) startet dasselbe Rennen wie der Doppelklick. */
         const now=performance.now(),lp=U.lastTap;
-        if(lp&&now-lp.t<360&&Math.hypot(p.x-lp.x,p.y-lp.y)<32&&samePoint(lp.it,it)){U.lastTap=null;startGlobeDive(it)}
+        if(lp&&now-lp.t<360&&Math.hypot(p.x-lp.x,p.y-lp.y)<32&&samePoint(lp.it,it)){U.lastTap=null;startSelected(it)}
         else U.lastTap={t:now,x:p.x,y:p.y,it};
       }
     }
   };
   cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
-  cv.addEventListener('pointerleave',()=>{if(U&&!PREVIEW.on)U.hover=null});
-  cv.addEventListener('wheel',e=>{if(!U||PREVIEW.on)return;e.preventDefault();U.goal=null;U.zoom=clamp(U.zoom*Math.exp(-e.deltaY*.0012),.75,2.6)},{passive:false});
+  cv.addEventListener('pointerleave',()=>{if(U)U.hover=null});
+  cv.addEventListener('wheel',e=>{if(!U)return;e.preventDefault();U.goal=null;U.zoom=clamp(U.zoom*Math.exp(-e.deltaY*.0012),.75,2.6)},{passive:false});
+}
+/* Doppelklick, Doppeltipp oder Panel-Knopf: startet das Rennen des gewählten Punktes. */
+function startSelected(it){
+  if(!U||!it)return false;
+  if(it.type==='end'){
+    if(typeof window.wmGlobeJoin==='function'){window.wmGlobeJoin(it.k);return true}
+    return false;
+  }
+  if(it.cur){
+    if(typeof window.wmGlobeResume==='function'){window.wmGlobeResume();return true}
+    return false;
+  }
+  toast(uiT('Dieser Lauf ist noch nicht dran.','This round is not up yet.'));
+  return false;
 }
 function loop(){
   if(!U||!G)return;
   U.raf=requestAnimationFrame(loop);
   const w=U.view.clientWidth,h=U.view.clientHeight;if(!w||!h)return;
   if(w!==U.w||h!==U.h){U.w=w;U.h=h;G.sizedFor=0;G.renderer.setSize(w,h,false);G.camera.aspect=w/h;G.camera.updateProjectionMatrix()}
-  if(PREVIEW.on&&PREVIEW.scene&&PREVIEW.cam){stepPreview(performance.now());G.renderer.render(PREVIEW.scene,PREVIEW.cam);return}
-  if(U.dive){
-    stepDive();
-  }else if(U.flight){
+  if(U.flight){
     stepFlight();
   }else{
     if(U.goal){
@@ -8760,397 +8772,6 @@ function loop(){
   G.renderer.render(G.scene,G.camera);
 }
 
-/* ---------- 3D-Streckenvorschau ----------
-   Doppelklick oder Doppeltipp auf eine Nadel: die Erde stürzt auf den Ort zu,
-   danach zeigt dieselbe Leinwand das Streckenlayout als topdown gedrehte
-   3D-Karte. Eigene Szene und Kamera, weil eine Strecke in Metern und ein Planet
-   mit 12.700 km Durchmesser nicht in denselben Tiefenpuffer passen. */
-const PREVIEW={on:false,it:null,scene:null,cam:null,radius:70,fit:220,
-  yaw:.62,pitch:1.16,zoom:1,t0:0,w:0,h:0};
-function pvSeed(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
-function pvRng(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296}}
-function pvInfo(it,stage){
-  if(!it)return null;
-  let b=null,tType='normal',tLen='medium',stages=1,stageIdx=0,tod=0;
-  if(it.type==='wm'){
-    const st=wmData[it.i];if(!st||!st.biome)return null;
-    b=st.biome;tType=st.tType||'normal';tLen=st.tLen||'medium';tod=st.tod||0;
-  }else if(it.type==='end'){
-    const ar=(it.ev&&it.ev.stages)||[];stages=ar.length;
-    stageIdx=clamp(stage|0,0,ar.length-1);
-    const s=ar[stageIdx];if(!s||!s.biome)return null;
-    b=s.biome;tType=s.tType||'normal';tLen=s.tLen||'marathon';tod=s.tod||0;
-  }else return null;
-  const len=TRACK_LENGTHS.find(x=>x.id===tLen)||TRACK_LENGTHS[1];
-  return {b,tType,tLen,len,tod,stages,stageIdx,l:LOCS[it.loc],key:String(it.key||'k')+'#'+stageIdx};
-}
-/* Sanfte Hügel: dieselbe Funktion formt Boden und Strecke, damit der Asphalt
-   satt auf dem Gelände liegt und nicht darüber schwebt. */
-function pvH(x,z){return 2.6*Math.sin(x*.037+1.2)*Math.cos(z*.043-.5)+1.5*Math.sin(x*.083+z*.061)+.7*Math.sin(z*.135+.8)}
-/* Offene Etappe als Spirale: wie im Rennen führt die Strecke von Start zu Ziel,
-   nicht im Kreis. Der Radius wächst pro Windung deutlich stärker als die Wellen
-   ausschlagen, deshalb kann sich die Strecke nicht selbst kreuzen. */
-function pvLoop(rand,info){
-  const dir=rand()<.5?-1:1;
-  const turns=1.22;
-  const amp={curved:6.75,normal:5,straight:3.6}[info.tType]||5;
-  const h3=info.tType==='straight'?.18:.25;
-  const lm={short:.94,medium:1,long:1.05,marathon:1.1}[info.tLen]||1;
-  const ph=rand()*Math.PI*2,ph2=rand()*Math.PI*2,N=340,raw=[];
-  for(let i=0;i<N;i++){
-    const t=i/(N-1),th=dir*turns*Math.PI*2*t+ph;
-    /* Zwei ruhige Wellen, in der Mitte des Kringels schwächer: weite Bögen und
-       Kehren, aber keine Haarnadeln, die enger sind als die Straße selbst
-       (sonst faltet sich das Band in der Kurve). */
-    const taper=t>.88?Math.max(0,(1-t)/.12):1;
-    const a=amp*(.45+.55*t)*taper;
-    /* Zum Ziel hin läuft die Bahn ein Stück nach außen: so liegt die Ziellinie
-       frei neben der Außenrunde statt auf ihr zu kleben. */
-    const push=Math.max(0,(t-.62)/.38),dr=10*push*push;
-    const r=(32+34*t)*lm+a*Math.sin(th*2+ph2)+a*h3*Math.sin(th*3+ph)+dr;
-    raw.push({x:Math.cos(th)*r,z:Math.sin(th)*r});
-  }
-  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;
-  for(const p of raw){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z)}
-  const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2;
-  return raw.map(p=>({x:p.x-cx,z:p.z-cz}));
-}
-function pvGate(scene,A,B,label){
-  let ux=B.x-A.x,uz=B.z-A.z;const L=Math.hypot(ux,uz)||1;ux/=L;uz/=L;
-  const nx=-uz,nz=ux,y0=pvH(A.x,A.z),halfW=5.4;
-  const postM=new THREE.MeshLambertMaterial({color:0xdfd6bd});
-  for(const s of [-1,1]){
-    const px=A.x+nx*s*halfW,pz=A.z+nz*s*halfW;
-    const post=new THREE.Mesh(new THREE.BoxGeometry(.75,8.4,.75),postM);
-    post.position.set(px,y0+4,pz);scene.add(post);
-  }
-  const bar=new THREE.Mesh(new THREE.BoxGeometry(halfW*2+.75,.95,.6),new THREE.MeshLambertMaterial({color:0xe8d7a4}));
-  bar.position.set(A.x,y0+8.2,A.z);bar.rotation.y=Math.atan2(-nz,nx);scene.add(bar);
-  const sign=pvTextSprite(label);
-  sign.position.set(A.x,y0+10.3,A.z);scene.add(sign);
-}
-function pvRibbon(pts,hw,lift,off){
-  const n=pts.length,pos=[],idx=[];off=off||0;
-  for(let i=0;i<=n;i++){
-    const p=pts[i%n],q=pts[(i+1)%n],o=pts[(i-1+n)%n];
-    let tx=q.x-o.x,tz=q.z-o.z;const L=Math.hypot(tx,tz)||1;tx/=L;tz/=L;
-    const nx=-tz,nz=tx;
-    const ax=p.x+nx*(hw+off),az=p.z+nz*(hw+off),bx=p.x+nx*(off-hw),bz=p.z+nz*(off-hw);
-    pos.push(ax,pvH(ax,az)+lift,az,bx,pvH(bx,bz)+lift,bz);
-  }
-  for(let i=0;i<n;i++){const a=i*2;idx.push(a,a+2,a+1,a+1,a+2,a+3)}
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setIndex(idx);g.computeVertexNormals();return g;
-}
-function pvMarks(pts,stride,lenSamples,hw,lift){
-  const n=pts.length,pos=[],idx=[];let v=0;
-  for(let i=0;i<n;i+=stride){
-    const A=pts[i],B=pts[(i+lenSamples)%n];
-    const mx=(A.x+B.x)/2,mz=(A.z+B.z)/2;
-    let ux=B.x-A.x,uz=B.z-A.z;const L=Math.hypot(ux,uz)||1;ux/=L;uz/=L;
-    const nx=-uz*hw,nz=ux*hw,hl=L/2;
-    const p1x=mx-ux*hl,p1z=mz-uz*hl,p2x=mx+ux*hl,p2z=mz+uz*hl;
-    pos.push(p1x+nx,pvH(p1x+nx,p1z+nz)+lift,p1z+nz,p1x-nx,pvH(p1x-nx,p1z-nz)+lift,p1z-nz,
-             p2x+nx,pvH(p2x+nx,p2z+nz)+lift,p2z+nz,p2x-nx,pvH(p2x-nx,p2z-nz)+lift,p2z-nz);
-    idx.push(v,v+2,v+1,v+1,v+2,v+3);v+=4;
-  }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setIndex(idx);g.computeVertexNormals();return g;
-}
-function pvChecker(A,B){
-  const pos=[],col=[],idx=[];let v=0;
-  let ux=B.x-A.x,uz=B.z-A.z;const L=Math.hypot(ux,uz)||1;ux/=L;uz/=L;
-  const nx=-uz,nz=ux,cols=8,rows=2,cw=7.6/cols,rl=1.2;
-  for(let c=0;c<cols;c++)for(let r=0;r<rows;r++){
-    const off=(c-cols/2+.5)*cw,al=(r-rows/2+.5)*rl;
-    const cx=A.x+nx*off+ux*al,cz=A.z+nz*off+uz*al;
-    const w=(c+r)%2===0?1:.07;
-    for(const s of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-      const x=cx+nx*(s[0]*cw/2)+ux*(s[1]*rl/2),z=cz+nz*(s[0]*cw/2)+uz*(s[1]*rl/2);
-      pos.push(x,pvH(x,z)+1.06,z);col.push(w,w,w);
-    }
-    idx.push(v,v+1,v+2,v,v+2,v+3);v+=4;
-  }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
-  g.setIndex(idx);return g;
-}
-function pvArrows(pts,count){
-  const pos=[],idx=[];let v=0,n=pts.length;
-  for(let k=0;k<count;k++){
-    const i=Math.round(k*n/count+8)%n,p=pts[i],q=pts[(i+3)%n];
-    let ux=q.x-p.x,uz=q.z-p.z;const L=Math.hypot(ux,uz)||1;ux/=L;uz/=L;
-    const nx=-uz,nz=ux;
-    const T=[p.x+ux*2.6,p.z+uz*2.6],A=[p.x-ux*1.6+nx*1.6,p.z-uz*1.6+nz*1.6],B=[p.x-ux*1.6-nx*1.6,p.z-uz*1.6-nz*1.6];
-    for(const q2 of [T,A,B])pos.push(q2[0],pvH(q2[0],q2[1])+1.12,q2[1]);
-    idx.push(v,v+1,v+2);v+=3;
-  }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setIndex(idx);g.computeVertexNormals();return g;
-}
-function pvNearLoop(x,z,pts,min){
-  for(let i=0;i<pts.length;i+=4){const dx=pts[i].x-x,dz=pts[i].z-z;if(dx*dx+dz*dz<min*min)return true}
-  return false;
-}
-function pvTextSprite(txt){
-  const c=document.createElement('canvas');c.width=512;c.height=128;
-  const x=c.getContext('2d');
-  x.fillStyle='rgba(8,14,18,.84)';x.fillRect(0,0,512,128);
-  x.strokeStyle='#e8d7a4';x.lineWidth=6;x.strokeRect(4,4,504,120);
-  x.fillStyle='#f6f1e2';x.font='700 58px "Chakra Petch",system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';
-  x.fillText(txt,256,68);
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
-  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthWrite:false}));
-  s.scale.set(21,5.25,1);return s;
-}
-function pvBuild(info){
-  const b=info.b;
-  const rand=pvRng(pvSeed(info.key+'|'+info.l[3]+'|'+info.l[4]+'|'+info.tType+'|'+info.tLen));
-  const scene=new THREE.Scene();
-  scene.background=new THREE.Color(0x0b151d);
-  scene.fog=new THREE.Fog(0x0b151d,215,435);
-  scene.add(new THREE.HemisphereLight(0xdff0ff,0x1d2a24,1.15));
-  scene.add(new THREE.AmbientLight(0xffffff,.24));
-  const sun=new THREE.DirectionalLight(0xfff2d8,2.15);sun.position.set(70,150,60);scene.add(sun);
-  const fill=new THREE.DirectionalLight(0x9dc4ff,.5);fill.position.set(-90,60,-70);scene.add(fill);
-  /* Manche Biome sind von Haus aus fast schwarz (Vulkan, Nachtasphalt). Für eine
-     lesbare Karte werden zu dunkle Töne sanft aufgehellt, der Farbton bleibt. */
-  const lum=c=>c.r*.3+c.g*.59+c.b*.11;
-  const lit=(hex,min,to)=>{const c=new THREE.Color(hex);const l=lum(c);if(l<min)c.lerp(new THREE.Color(to),Math.min(.6,(min-l)*1.8));return c};
-  const groundCol=lit(b.g||'#6f9a5b',.42,0xb8c2b2);
-  const roadCol=lit(b.road||'#8a7a63',.4,0xd8d2c4);
-
-  /* Boden im Biomton, flach modelliert und mit weichem Nebel am Rand. */
-  const ground=new THREE.PlaneGeometry(560,560,72,72);ground.rotateX(-Math.PI/2);
-  const gp=ground.attributes.position,gc=new Float32Array(gp.count*3),base=groundCol,tmp=new THREE.Color();
-  for(let i=0;i<gp.count;i++){
-    const x=gp.getX(i),z=gp.getZ(i),n=rand();
-    gp.setY(i,pvH(x,z));
-    tmp.copy(base).offsetHSL((n-.5)*.03,(n-.5)*.08,(n-.5)*.07);
-    /* Rand abdunkeln: der Blick soll auf der Strecke bleiben, nicht am Bodenrand. */
-    tmp.multiplyScalar(1-.48*clamp((Math.hypot(x,z)-105)/175,0,1));
-    gc[i*3]=tmp.r;gc[i*3+1]=tmp.g;gc[i*3+2]=tmp.b;
-  }
-  ground.setAttribute('color',new THREE.BufferAttribute(gc,3));ground.computeVertexNormals();
-  scene.add(new THREE.Mesh(ground,new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true})));
-
-  /* Strecke: Schulter, Asphalt, Markierungen, Start/Ziel, Richtungspfeile. */
-  const loop=pvLoop(rand,info);let maxR=0;
-  for(const p of loop)maxR=Math.max(maxR,Math.hypot(p.x,p.z));
-  const shoulderCol=roadCol.clone().multiplyScalar(.52);
-  /* Die Fahrbahn liegt bewusst etwas über dem Gelände: das Bodenraster ist
-     gröber als die Strecke, sonst würden Hügel durch den Asphalt stechen. */
-  scene.add(new THREE.Mesh(pvRibbon(loop,5.2,.7),new THREE.MeshLambertMaterial({color:shoulderCol,side:THREE.DoubleSide})));
-  scene.add(new THREE.Mesh(pvRibbon(loop,4,.85),new THREE.MeshLambertMaterial({color:roadCol,side:THREE.DoubleSide})));
-  /* Helle Kante auf beiden Seiten: trennt Schotter und Untergrund klar. */
-  const edgeCol=roadCol.clone().lerp(new THREE.Color(0xffffff),.45);
-  for(const s of [-1,1]){
-    scene.add(new THREE.Mesh(pvRibbon(loop,.24,1.0,s*4.32),new THREE.MeshBasicMaterial({color:edgeCol,transparent:true,opacity:.5,depthWrite:false,side:THREE.DoubleSide})));
-  }
-  if(b.asphalt){
-    const mark=new THREE.Mesh(pvMarks(loop,11,5,.26,1.02),new THREE.MeshBasicMaterial({color:b.centerLine||'#f0e8cf',transparent:true,opacity:.82,depthWrite:false,side:THREE.DoubleSide}));
-    scene.add(mark);
-  }
-  const checkerMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
-  const nEnd=loop.length-1;
-  /* Karostreifen liegen auf der Fahrbahn, nicht an deren Ende. */
-  scene.add(new THREE.Mesh(pvChecker(loop[2],loop[6]),checkerMat));
-  scene.add(new THREE.Mesh(pvChecker(loop[nEnd-3],loop[nEnd-7]),checkerMat));
-  scene.add(new THREE.Mesh(pvArrows(loop,7),new THREE.MeshBasicMaterial({color:0xffd166,transparent:true,opacity:.92,depthWrite:false,side:THREE.DoubleSide})));
-
-  /* Start- und Zielbogen mit Schildern. */
-  pvGate(scene,loop[0],loop[1],uiT('START','START'));
-  pvGate(scene,loop[nEnd],loop[nEnd-1],uiT('ZIEL','FINISH'));
-
-  /* Bäume und Felsbrocken als Instanzen – ein Draw-Call pro Art. */
-  if(b.dens>0&&!b.noTrees){
-    const N=190,trunkI=new THREE.InstancedMesh(new THREE.CylinderGeometry(.24,.36,2.6,5),new THREE.MeshLambertMaterial({color:0x4a3524,flatShading:true}),N);
-    const crownI=new THREE.InstancedMesh(new THREE.ConeGeometry(1.9,5,6),new THREE.MeshLambertMaterial({color:0x2f7a4c,flatShading:true}),N);
-    const o=new THREE.Object3D(),cc=new THREE.Color(),pal=(b.deco&&b.deco.length?b.deco:['#2f7a4c','#57a066']);
-    let made=0;
-    for(let tries=0;made<N&&tries<N*16;tries++){
-      const a=rand()*Math.PI*2,r=26+rand()*190,x=Math.cos(a)*r,z=Math.sin(a)*r;
-      if(pvNearLoop(x,z,loop,14))continue;
-      const y=pvH(x,z),s=.65+rand()*.9;
-      o.rotation.set(0,rand()*6.28,0);o.scale.set(s,s,s);
-      o.position.set(x,y+1.3*s,z);o.updateMatrix();trunkI.setMatrixAt(made,o.matrix);
-      o.position.set(x,y+4.1*s,z);o.updateMatrix();crownI.setMatrixAt(made,o.matrix);
-      cc.set(pal[made%pal.length]||'#2f7a4c').offsetHSL(0,0,(rand()-.5)*.12);
-      crownI.setColorAt(made,cc);
-      made++;
-    }
-    trunkI.count=made;crownI.count=made;
-    trunkI.instanceMatrix.needsUpdate=true;crownI.instanceMatrix.needsUpdate=true;
-    if(crownI.instanceColor)crownI.instanceColor.needsUpdate=true;
-    scene.add(trunkI,crownI);
-  }
-  {
-    const N=54,rocks=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),new THREE.MeshLambertMaterial({color:b.rockColor||0x7d7a6e,flatShading:true}),N);
-    const o=new THREE.Object3D();let made=0;
-    for(let tries=0;made<N&&tries<N*12;tries++){
-      const a=rand()*Math.PI*2,r=22+rand()*200,x=Math.cos(a)*r,z=Math.sin(a)*r;
-      if(pvNearLoop(x,z,loop,11))continue;
-      const s=.5+rand()*1.9;
-      o.position.set(x,pvH(x,z)+s*.35,z);o.rotation.set(rand()*3,rand()*6,rand()*3);o.scale.set(s,s*.72,s);o.updateMatrix();
-      rocks.setMatrixAt(made++,o.matrix);
-    }
-    rocks.count=made;rocks.instanceMatrix.needsUpdate=true;scene.add(rocks);
-  }
-
-  const cam=new THREE.PerspectiveCamera(38,1,1,1400);
-  return {scene,cam,radius:maxR+11};
-}
-function pvFit(){
-  const cam=PREVIEW.cam;if(!cam)return;
-  const vf=cam.fov*Math.PI/180;
-  const hf=2*Math.atan(Math.tan(vf/2)*Math.max(.4,cam.aspect||1));
-  const f=Math.min(vf,hf);
-  PREVIEW.fit=((PREVIEW.radius||70)+4)/Math.tan(f/2)*.98;
-  /* Nebel folgt dem Kameraabstand: im Hochformat steht die Kamera deutlich
-     weiter weg, sonst würde die ganze Karte im Dunst verschwinden. */
-  const fog=PREVIEW.scene&&PREVIEW.scene.fog;
-  if(fog){fog.near=PREVIEW.fit*1.02;fog.far=PREVIEW.fit*2.4}
-}
-function stepPreview(now){
-  const cam=PREVIEW.cam;if(!cam||!U)return;
-  const vw=U.view.clientWidth,vh=U.view.clientHeight;
-  if(vw&&vh&&(PREVIEW.w!==vw||PREVIEW.h!==vh)){
-    PREVIEW.w=vw;PREVIEW.h=vh;cam.aspect=vw/vh;cam.updateProjectionMatrix();pvFit();
-  }
-  const e=easeIO(clamp((now-PREVIEW.t0)/950,0,1));
-  const pitch=.6+(PREVIEW.pitch-.6)*e;
-  const zoom=PREVIEW.zoom*(.55+.45*e);
-  const dist=PREVIEW.fit/zoom;
-  const yaw=PREVIEW.yaw+(1-e)*.45;
-  const cp=Math.cos(pitch);
-  cam.position.set(Math.cos(yaw)*cp*dist,Math.sin(pitch)*dist,Math.sin(yaw)*cp*dist);
-  cam.lookAt(0,0,0);
-}
-function pvHud(info){
-  if(!U)return;
-  const old=U.view.querySelector('.wg-recon-hud');if(old)old.remove();
-  const w=document.createElement('div');w.className='wg-recon-hud';
-  const loc=(info.l[2]||'')+' '+locName(info.l);
-  const line=trackName(info.tType)+' · '+info.len.name.replace('📏 ','')+' · '+biomeSurfaceLabel(info.b)+' · '+todName(info.tod);
-  const stageRow=info.stages>1?'<div class="wg-recon-stages">'+Array.from({length:info.stages},(_,k)=>'<button type="button" data-st="'+k+'" class="'+(k===info.stageIdx?'on':'')+'">'+(k+1)+'</button>').join('')+'</div>':'';
-  w.innerHTML='<div class="wg-recon-top"><div class="wg-recon-card"><small>🗺️ '+uiT('3D-Streckenvorschau','3D track preview')+'</small><b>'+loc+'</b><span>'+line+'</span>'+stageRow+
-    '</div><button class="wg-recon-back" type="button">← '+uiT('Zurück zur Erde','Back to globe')+'</button></div>'+
-    '<div class="wg-recon-bottom"><span class="wg-recon-hint">'+uiT('Ziehen dreht · Rad oder Pinch zoomt','Drag to rotate · wheel or pinch to zoom')+'</span>'+
-    '<span class="wg-recon-tag">'+uiT('Streckenlayout · Beispielkurs','Track layout · sample course')+'</span></div>';
-  w.querySelector('.wg-recon-back').onclick=()=>exitTrackPreview();
-  w.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>switchStage(Number(b.dataset.st)));
-  U.view.appendChild(w);
-}
-/* Etappe im laufenden Vorschaufenster wechseln, ohne die Karte zu verlassen. */
-function switchStage(k){
-  if(!U||!PREVIEW.on||!PREVIEW.it)return;
-  const info=pvInfo(PREVIEW.it,k);if(!info)return;
-  /* Erst bauen, dann tauschen: scheitert der Aufbau, bleibt die alte Karte stehen. */
-  let built=null;
-  try{built=pvBuild(info)}catch(e){console.warn('Streckenvorschau',e);return}
-  disposePreview();
-  PREVIEW.scene=built.scene;PREVIEW.cam=built.cam;PREVIEW.radius=built.radius;
-  PREVIEW.t0=performance.now();PREVIEW.w=0;PREVIEW.h=0;
-  pvHud(info);
-}
-function disposePreview(){
-  const s=PREVIEW.scene;if(!s)return;
-  s.traverse(o=>{
-    if(o.geometry)o.geometry.dispose();
-    if(o.material){
-      const ms=Array.isArray(o.material)?o.material:[o.material];
-      for(const m of ms){if(m.map)m.map.dispose();m.dispose()}
-    }
-  });
-  s.clear();PREVIEW.scene=null;PREVIEW.cam=null;
-}
-function openTrackPreview(it){
-  const info=pvInfo(it,0);
-  if(!U||!G||!info)return;
-  setWipe(1);
-  try{
-    disposePreview();
-    const built=pvBuild(info);
-    PREVIEW.scene=built.scene;PREVIEW.cam=built.cam;PREVIEW.radius=built.radius;
-    PREVIEW.it=it;
-    PREVIEW.yaw=.62;PREVIEW.pitch=1.22;PREVIEW.zoom=1;
-    PREVIEW.t0=performance.now();PREVIEW.w=0;PREVIEW.h=0;
-    PREVIEW.on=true;
-    U.root.classList.add('wg-recon');
-    pvHud(info);
-    requestAnimationFrame(()=>{if(PREVIEW.on)fadeWipe()});
-  }catch(e){
-    console.warn('Streckenvorschau',e);
-    PREVIEW.on=false;disposePreview();
-    if(U){U.zoom=1.35;U.goal={yaw:U.yaw,pitch:U.pitch,zoom:1.35};U.root.classList.remove('wg-recon')}
-    clearWipe();
-    toast(uiT('Streckenvorschau hier nicht verfügbar','Track preview not available here'));
-  }
-}
-function exitTrackPreview(){
-  if(!PREVIEW.on||!U)return;
-  setWipe(1);
-  PREVIEW.on=false;disposePreview();
-  const h=U.view.querySelector('.wg-recon-hud');if(h)h.remove();
-  U.root.classList.remove('wg-recon');
-  U.zoom=8;U.vy=U.vp=0;U.goal={yaw:U.yaw,pitch:U.pitch,zoom:1.35};
-  PREVIEW.it=null;
-  setTimeout(fadeWipe,30);
-}
-function startGlobeDive(it){
-  if(!U||!G||PREVIEW.on||U.flight||U.dive||!it||!Number.isFinite(it.lat)||!pvInfo(it))return;
-  U.touched=true;U.goal=null;U.vy=U.vp=0;U.hover=null;U.lastTap=null;
-  if(U.sel!==it){U.sel=it;renderPanel()}
-  let yaw=-it.lon*Math.PI/180;
-  yaw=U.yaw+Math.atan2(Math.sin(yaw-U.yaw),Math.cos(yaw-U.yaw));
-  U.dive={t0:performance.now(),dur:820,it,yaw0:U.yaw,yaw1:yaw,pitch0:U.pitch,pitch1:clamp(it.lat*Math.PI/180,-1.2,1.2),zoom0:U.zoom,zoom1:7.5};
-}
-function stepDive(){
-  const d=U.dive,now=performance.now(),p=clamp((now-d.t0)/d.dur,0,1),e=easeIO(p);
-  U.yaw=d.yaw0+(d.yaw1-d.yaw0)*e;
-  U.pitch=d.pitch0+(d.pitch1-d.pitch0)*e;
-  U.zoom=d.zoom0*Math.pow(d.zoom1/d.zoom0,e);
-  if(p>=1){U.dive=null;openTrackPreview(d.it)}
-}
-function bindPreviewPointer(cv){
-  const pts=new Map();let pinch=0;
-  const at=e=>{const r=cv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
-  cv.addEventListener('pointerdown',e=>{
-    if(!PREVIEW.on)return;
-    try{cv.setPointerCapture(e.pointerId)}catch(err){}
-    pts.set(e.pointerId,at(e));pinch=0;
-    if(pts.size===1)cv.classList.add('drag');
-  });
-  cv.addEventListener('pointermove',e=>{
-    if(!PREVIEW.on||!pts.has(e.pointerId))return;
-    const p=at(e),o=pts.get(e.pointerId);pts.set(e.pointerId,p);
-    if(pts.size>=2){
-      const v=[...pts.values()],d=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);
-      if(pinch)PREVIEW.zoom=clamp(PREVIEW.zoom*d/pinch,.55,2.8);
-      pinch=d;return;
-    }
-    PREVIEW.yaw+=(p.x-o.x)*.008;
-    PREVIEW.pitch=clamp(PREVIEW.pitch-(p.y-o.y)*.006,.5,1.5);
-  });
-  const end=e=>{
-    if(!PREVIEW.on)return;
-    pts.delete(e.pointerId);pinch=0;
-    if(!pts.size)cv.classList.remove('drag');
-  };
-  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
-  cv.addEventListener('wheel',e=>{
-    if(!PREVIEW.on)return;
-    e.preventDefault();PREVIEW.zoom=clamp(PREVIEW.zoom*Math.exp(-e.deltaY*.0012),.55,2.8);
-  },{passive:false});
-  cv.addEventListener('dblclick',e=>{if(PREVIEW.on){e.preventDefault();exitTrackPreview()}});
-}
-window.wmGlobePreview=function(){
-  if(U&&U.sel&&!U.dive&&!U.flight&&!PREVIEW.on)startGlobeDive(U.sel);
-};
 /* Die feine Erde im Leerlauf vorbereiten: dann öffnet die Karte ohne Ruckeln.
    Während Rennen und Countdown wird der Aufbau verschoben – ein halber
    Sekunden-Stillstand mitten in der Wertungsprüfung wäre nicht akzeptabel. */
@@ -9232,7 +8853,6 @@ function wmPanel(it){
     h+='<div class="wg-box">🌍 <b>'+uiT('Danach: freies Wochenende','Afterwards: free weekend')+'</b><br><small>'+
       (i<wmStage?(st.freeStatus||uiT('⏭️ Ausgeruht','⏭️ Rested')):next&&wmIsFreeWeekend?uiT('Läuft gerade – siehe Endurance-Nadeln.','Happening now – see the endurance pins.'):uiT('Langstreckenrennen auf der ganzen Welt zur Auswahl.','Endurance races around the world to choose from.'))+'</small></div>';
   }
-  h+='<button class="btn sec" onclick="wmGlobePreview()">🛰️ '+uiT('3D-Streckenvorschau','3D track preview')+'</button>';
   if(it.cur)h+='<button class="btn" onclick="wmGlobeResume()">▶ '+uiT('Zum Wochenende','Go to weekend')+'</button>';
   else if(i===wmStage&&wmIsFreeWeekend)h+='<button class="btn" onclick="wmGlobeTab(\'end\')">🌍 '+uiT('Endurance-Rennen ansehen','Show endurance races')+'</button>';
   return h;
@@ -9247,7 +8867,6 @@ function endPanel(it){
     h+='<div class="wg-box"><b>'+uiT('Etappe ','Stage ')+(n+1)+': '+s.biome.ic+' '+s.biome.n+'</b>'+(active&&n<altStageIdx?' ✅':'')+'<br><small>'+biomeSurfaceLabel(s.biome)+' · '+trackName(s.tType)+' · '+w.ic+' '+w.n+' · '+todName(s.tod)+'</small></div>';
   });
   h+='<small style="color:rgba(244,239,225,.6)">⛽ '+uiT('Lange Etappen (~90 L) mit durchlaufender Uhr und Tankstopps.','Long stages (~90 L) with a running clock and fuel stops.')+'</small>';
-  h+='<button class="btn sec" onclick="wmGlobePreview()">🛰️ '+uiT('3D-Streckenvorschau','3D track preview')+'</button>';
   if(locked){
     h+=active?'<button class="btn" onclick="wmGlobeResume()">▶ '+uiT('Rennen fortsetzen','Resume race')+'</button>'
       :'<div class="wg-box">🔒 '+uiT('Du bist gerade in einem anderen Etappenrennen.','You are already in another stage rally.')+'</div>';
@@ -9286,14 +8905,13 @@ function renderPanel(){
   }
   else{
     p.innerHTML=U.tab==='end'
-      ?'<h3>🌍 '+uiT('Freies Wochenende','Free weekend')+'</h3><div class="wg-sub">'+U.items.length+uiT(' Endurance-Rennen weltweit',' endurance races worldwide')+'</div><div class="wg-box">'+uiT('Drehe die Erde, tippe auf eine Nadel und doppelklicke für die 3D-Streckenvorschau. Die Farbe zeigt die Anzahl der Etappen.','Spin the globe, tap a pin and double-click for the 3D track preview. The colour shows the number of stages.')+'</div>'
-      :'<h3>🏆 '+window.champName()+'</h3><div class="wg-sub">'+uiT('Saison ','Season ')+careerSeason+' · '+wmLen+uiT(' Läufe',' rounds')+'</div>'+window.champLadderHTML()+'<div class="wg-box">'+uiT('Drehe die Erde und tippe auf eine Stecknadel. Doppelklick oder Doppeltipp öffnet die 3D-Streckenvorschau.','Spin the globe and tap a pin. Double-click or double-tap opens the 3D track preview.')+'</div>';
+      ?'<h3>🌍 '+uiT('Freies Wochenende','Free weekend')+'</h3><div class="wg-sub">'+U.items.length+uiT(' Endurance-Rennen weltweit',' endurance races worldwide')+'</div><div class="wg-box">'+uiT('Drehe die Erde, tippe auf eine Nadel und doppelklicke, um das Rennen zu starten. Die Farbe zeigt die Anzahl der Etappen.','Spin the globe, tap a pin and double-click to start the race. The colour shows the number of stages.')+'</div>'
+      :'<h3>🏆 '+window.champName()+'</h3><div class="wg-sub">'+uiT('Saison ','Season ')+careerSeason+' · '+wmLen+uiT(' Läufe',' rounds')+'</div>'+window.champLadderHTML()+'<div class="wg-box">'+uiT('Drehe die Erde und tippe auf eine Stecknadel. Doppelklick oder Doppeltipp startet das Rennen.','Spin the globe and tap a pin. Double-click or double-tap starts the race.')+'</div>';
   }
   p.scrollTop=0;
 }
 function select(it,zoomIn){
   if(U.flight)return; // waehrend des Starts bleibt die Karte gesperrt
-  if(PREVIEW.on)exitTrackPreview();
   U.sel=it;focusOn(it,zoomIn);renderPanel();
   U.chips.querySelectorAll('.wg-chip').forEach(c=>{
     const on=c.dataset.k===it.key;c.classList.toggle('on',on);
@@ -9301,7 +8919,6 @@ function select(it,zoomIn){
   });
 }
 function showTab(tab){
-  if(PREVIEW.on)exitTrackPreview();
   if(tab==='end'&&!hasEndurance())tab='wm';
   if(U.mode==='home')tab='home';
   U.tab=tab;U.sel=null;U.hover=null;
@@ -9362,7 +8979,6 @@ window.openWMGlobe=function(opts){
 window.closeWMGlobe=function(){
   if(!U)return;
   if(U.flight){U.flight=null;clearWipe()}
-  if(PREVIEW.on){PREVIEW.on=false;disposePreview();PREVIEW.it=null}
   cancelAnimationFrame(U.raf);U.root.remove();U=null;
   useEarthLo();
   /* Mini-Globus im darunterliegenden Menü weiterlaufen lassen. */
@@ -9442,7 +9058,6 @@ function miniLoop(cv,t){
 }
 addEventListener('keydown',e=>{
   if(!U)return;
-  if(PREVIEW.on&&e.code==='Escape'){e.preventDefault();exitTrackPreview();return}
   if(e.code==='Escape'){window.closeWMGlobe()}
   else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){U.goal=null;U.touched=true;U.yaw+=e.code==='ArrowLeft'?-.15:.15}
   else if(e.code==='ArrowUp'||e.code==='ArrowDown'){U.goal=null;U.touched=true;U.pitch=clamp(U.pitch+(e.code==='ArrowUp'?-.12:.12),-1.3,1.3)}
@@ -21692,34 +21307,6 @@ else bootRallyStage();
 .wg-view canvas.drag{cursor:grabbing}
 .wipe{position:fixed;inset:0;z-index:9999;pointer-events:none;opacity:0;background:#eef4fb}
 .wg-view canvas.hot{cursor:pointer}
-/* Streckenvorschau nach dem Doppelklick auf eine Nadel */
-.wg-recon-hud{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:12px;font-family:"Chakra Petch",system-ui,sans-serif}
-.wg-recon-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-.wg-recon-card{min-width:0;max-width:min(78%,440px);padding:9px 13px 10px;border-radius:8px;border:1px solid rgba(111,208,255,.42);border-left:3px solid #6fd0ff;background:rgba(8,14,18,.84);box-shadow:0 12px 34px rgba(0,0,0,.5);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
-.wg-recon-card small{display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#8fd8ff}
-.wg-recon-card b{display:block;margin:2px 0;font-size:17px;line-height:1.25;color:#f6f1e2;overflow-wrap:anywhere}
-.wg-recon-card span{display:block;font-size:11.5px;line-height:1.45;color:rgba(244,239,225,.78);overflow-wrap:anywhere}
-.wg-recon-stages{display:flex;gap:5px;margin-top:7px;pointer-events:auto}
-.wg-recon-stages button{min-width:36px;height:38px;padding:0 9px;border-radius:6px;border:1px solid rgba(244,239,225,.32);background:rgba(10,15,13,.72);color:#f4efe1;font:600 12px "Chakra Petch",system-ui,sans-serif;letter-spacing:.04em;cursor:pointer}
-.wg-recon-stages button.on{background:#e8d7a4;color:#151a16;border-color:#e8d7a4}
-.wg-recon-back{pointer-events:auto;flex:0 0 auto;min-height:44px;padding:8px 14px;border-radius:7px;border:1px solid rgba(244,239,225,.32);background:rgba(10,15,13,.8);color:#f4efe1;font:600 12.5px "Chakra Petch",system-ui,sans-serif;letter-spacing:.08em;cursor:pointer}
-.wg-recon-back:hover{border-color:#e8d7a4;color:#fff}
-.wg-recon-bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;font-size:11px;color:rgba(244,239,225,.62)}
-.wg-recon-tag{padding:4px 9px;border-radius:999px;border:1px solid rgba(244,239,225,.22);background:rgba(8,12,10,.68);letter-spacing:.1em;text-transform:uppercase;font-size:9.5px;white-space:nowrap}
-#wmGlobe.wg-recon .wg-zoom,#wmGlobe.wg-recon .wg-legend,#wmGlobe.wg-recon .wg-tip{display:none}
-#wmGlobe.wg-recon .wg-view canvas{cursor:grab}
-@media (max-width:760px),(orientation:portrait){
-  .wg-recon-hud{padding:8px}
-  .wg-recon-card{padding:7px 10px;max-width:calc(100% - 104px)}
-  .wg-recon-card b{font-size:14px}
-  .wg-recon-card span{font-size:10.5px}
-  .wg-recon-back{padding:8px 10px;font-size:11.5px}
-  .wg-recon-stages button{min-width:42px;height:44px}
-  .wg-recon-bottom{justify-content:flex-end}
-  .wg-recon-hint{display:none}
-  /* Auf dem Handy gehört der ganze Platz der Karte – die Details stehen im Kopf. */
-  #wmGlobe.wg-recon .wg-panel{display:none}
-}
 .wg-tip{position:absolute;display:none;pointer-events:none;transform:translate(-50%,-135%);white-space:nowrap;font-size:12px;background:rgba(8,12,10,.9);border:1px solid rgba(244,239,225,.3);border-radius:6px;padding:4px 8px}
 .wg-legend{position:absolute;left:12px;top:10px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;pointer-events:none;color:rgba(244,239,225,.82)}
 .wg-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
