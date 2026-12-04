@@ -17823,6 +17823,45 @@ function loadLanciaMainVehicle(){
         }else{
           console.warn('Reifen-Kontaktkorrektur übersprungen: vier Radgruppen nicht gefunden.',wheelContactSamples.length);
         }
+        /* Zweiter Durchgang, sobald alle Matrizen wirklich aktuell sind: Direkt nach dem
+           Aufbau stimmten die Hüllboxen der frisch erzeugten Spike-Ringe noch nicht, so
+           dass die erste Messung ein Rad übersah und vorne rechts rund 1,7 Einheiten zu
+           hoch blieb. Verglichen werden jetzt die Reifenmitten (Spikes/Zierringe zählen
+           nicht), genau wie in der Showroom-Kopie. */
+        const levelLanciaWheelContacts=()=>{
+          if(!lanciaModelReady||!lanciaFitGroup||lanciaWheelPivots.length!==4)return;
+          const centers=lanciaWheelPivots.map(w=>{
+            const box=new T.Box3(),tmp=new T.Box3();
+            w.node.updateWorldMatrix(true,true);
+            w.node.traverse(o=>{
+              if(!o.isMesh||!o.geometry)return;
+              if(o.userData&&(o.userData.tireSpike||o.userData.tireAccent))return;
+              if(!o.visible)return;
+              o.updateWorldMatrix(false,false);
+              if(o.geometry.boundingBox===null)o.geometry.computeBoundingBox();
+              if(!o.geometry.boundingBox)return;
+              tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+              box.union(tmp);
+            });
+            return {w,cy:box.isEmpty()?NaN:box.getCenter(new T.Vector3()).y};
+          });
+          if(centers.some(c=>!Number.isFinite(c.cy)))return;
+          const sorted=centers.map(c=>c.cy).sort((a,b)=>a-b);
+          const level=(sorted[1]+sorted[2])/2;
+          for(const {w,cy} of centers){
+            const delta=level-cy;
+            if(Math.abs(delta)<.0005)continue;
+            const host=w.suspensionObject||w.node,parent=host&&host.parent;
+            if(!parent)continue;
+            parent.updateWorldMatrix(true,false);
+            const k=new T.Vector3(0,1,0).applyMatrix3(new T.Matrix3().setFromMatrix4(parent.matrixWorld)).y;
+            if(Math.abs(k)<1e-5)continue;
+            host.position.y+=delta/k;
+            w.suspensionBaseY=host.position.y;
+          }
+          lanciaFitGroup.updateMatrixWorld(true);
+        };
+        setTimeout(levelLanciaWheelContacts,0);
         // Upgrades müssen im selben lokalen Koordinatensystem wie das GLB sitzen:
         // fit dreht die importierte Karosserie um 180° (Nase von -X nach +X).
         // Die Alignment-Transforms enthalten dazu passende Teilrotationen. Als
@@ -18537,6 +18576,11 @@ function rebuildGaragePreviewModel(){
   garageMountViewRatio=null;
   if(garageMountViewObserver){garageMountViewObserver.disconnect();garageMountViewObserver=null;}
   garageMountViewEl=null;
+  /* Startposition erst jetzt merken: Die Reifen-Nivellierung weiter oben verschiebt
+     die Rad-Aufhaengungen. Mit den alten Werten wuerde das Ende der Montage das
+     nivelierte Rad wieder auf seine unebene Ausgangshoehe zuruecksetzen – genau
+     dann stand ein Rad (vorne rechts) hoeher als die uebrigen. */
+  for(const it of mountTargets){it.baseX=it.node.position.x;it.baseY=it.node.position.y;it.baseZ=it.node.position.z;}
   if(mountTargets.length)garageMount={start:null,items:mountTargets};
   return true;
 }
