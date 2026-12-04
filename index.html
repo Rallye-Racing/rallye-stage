@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v135 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v138 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -5588,7 +5588,7 @@ function endStartCinematic(){
 try{sndEvent('gunshot');say('Los!')}catch(e){console.warn('Startsignal konnte nicht abgespielt werden:',e)}
 }
 
-const car={x:0,y:0,a:0,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,hp:100,wheels:[1,1,1,1],fuel:50,lowFuelWarn:false};
+const car={x:0,y:0,a:0,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,yr:0,fyF:0,fyR:0,spin:0,hbFree:0,hp:100,wheels:[1,1,1,1],fuel:50,lowFuelWarn:false};
 const cam={x:0,y:0};
 let marks=[],debris=[],fx=[],wxP=[],pL=null,pR=null,lastNoteHtml='',nextSplit=1,au=null,inGarage=false,inWM=false,mapSel=-1,lightningNextAt=0,lightningStartedAt=-1000;
 
@@ -9391,7 +9391,11 @@ function sfx(sp,slip,gas,ex){
   au.ambF.frequency.setTargetAtTime(180+(BI&&BI.sea?100:0)+(weather?70:0),r,.4);
   au.ambG.gain.setTargetAtTime((live?.004:0)*ambientVolume,r,.5);
   // Quietschen (Asphalt/Eis) bzw. Rutschgeräusch (Schotter/Gras) beim Querrutschen
-  const slipN=Math.max(0,Math.min(1,(slip-65)/150));
+  /* Das neue Fahrwerk liefert deutlich kleinere Quergeschwindigkeiten als der
+     alte Drift-Hack: Quietschen beginnt bei spürbarer Quergeschwindigkeit
+     (14 Einheiten/s, je nach Tempo etwa 4–13° Schlupfwinkel) und bleibt bis zum
+     vollen Rutschen moduliert. */
+  const slipN=Math.max(0,Math.min(1,(slip-14)/95));
   const squeal=live&&!air&&!off&&surf!==1?slipN:0, slide=live&&!air?slipN*(off||surf===1?1:.4):0;
   au.so.frequency.setTargetAtTime(1500+ratio*650+slip*1.2,r,.05);
   au.soG.gain.setTargetAtTime(squeal*(surf===0?.006:.003),r,.08);
@@ -9468,6 +9472,7 @@ window.start=async function(){
   const p=pts[startIdx];
   Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,
   hp:100,wheels:[1,1,1,1],fuel:(arcadeRun()?getTankCapacity():fuelLoad),lowFuelWarn:false,limpWarn:false});
+  resetLateralState(car);
   cam.x=p.x;cam.y=p.y;setReverseGear(false);driveReset();
   runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();questMilestoneToast=false;
   raceStats={crashes:0,scrapes:0,offroad:0,top:0,fuelStart:fuelLoad};
@@ -9551,6 +9556,7 @@ function triggerDNF(reason){
   // kein Nachrollen, kein Treffer-Shake und keine 3D-Fahrwerksvibration.
   if(reason==='Rennen aufgegeben'){
     car.vx=0;car.vy=0;
+    resetLateralState(car);
     if(typeof MFX!=='undefined'){
       MFX.sf=0;MFX.yaw=0;MFX.acc=0;MFX.roll=0;MFX.pitch=0;
     }
@@ -9764,6 +9770,7 @@ window.startNextAltStage=async function(){
 
     const p=pts[START_TRACK_INDEX];
     Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,fuel:Math.min(getTankCapacity(),pitTargetFuel),lowFuelWarn:false,limpWarn:false});
+    resetLateralState(car);
     cam.x=p.x;cam.y=p.y;setReverseGear(false);driveReset();
     runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();
     idx=START_TRACK_INDEX;nextSplit=1;cutCd=0;cutTime=0;cutWarned=false;marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
@@ -9864,6 +9871,7 @@ function finish(){
         return;
       }
       car.vx=0;car.vy=0;car.z=0;car.vz=0;
+      resetLateralState(car);
       if(au)au.g.gain.setTargetAtTime(0.01,au.A.currentTime,0.05);
       pitStageTime = stageTime;
       pitStageRank = currentPlayerRank;
@@ -10161,6 +10169,7 @@ function menuDemo(dt){
   car.x=a.x+(b.x-a.x)*t;car.y=a.y+(b.y-a.y)*t;
   const ang=Math.atan2(b.y-a.y,b.x-a.x);
   car.a=ang;car.z=0;car.vx=Math.cos(ang)*demoV;car.vy=Math.sin(ang)*demoV;
+  resetLateralState(car);
   const look=pts[(demoI+7)%n];
   let turn=Math.atan2(look.y-car.y,look.x-car.x)-ang;
   turn=Math.atan2(Math.sin(turn),Math.cos(turn));
@@ -10406,6 +10415,25 @@ window.openBestTimes=function(){
 };
 
 let simDt=1/60;
+/* Fahrwerksgeometrie für das Zweiachsmodell (Spiel-Einheiten). Der Schwerpunkt
+   liegt leicht hinter der Mitte, die Gier-Trägheit entspricht etwa einer
+   Limousine (Radius of gyration ≈ 0,5 · Radstand). */
+const WHEELBASE=44, A_WB=21.5, B_WB=22.5, YAW_INERTIA=480;
+/* 4WD: Bei blockierter Hinterachse behält die Vorderachse einen kleinen
+   Kraftanteil; Wheelspin kostet zusätzlich Vortrieb. */
+const FRONT_DRIVE_SHARE=0.10, WHEELSPIN_DRIVE_LOSS=0.35;
+/* Vereinfachte Pacejka-Kurve: steigt bis zum Haftungspeak, fällt danach auf
+   das Rutschplateau ab. alpha in rad, peak in Spiel-Einheiten/s². */
+function tyreLateral(alpha, peak, peakSlip){
+  const a=Math.abs(alpha), B=2.11/Math.max(0.05, peakSlip);
+  return -Math.sign(alpha) * peak * Math.sin(1.4 * Math.atan(B * a));
+}
+/* Setzt alle lateralen Zustände an einer Teleport-/Reset-Stelle zurück, damit
+   ein Drift aus der alten Etappe nicht in die nächste übernommen wird. */
+function resetLateralState(c){
+  if(!c) return;
+  c.yr=0; c.fyF=0; c.fyR=0; c.spin=0; c.hbFree=0; c.hbSlip=0;
+}
 function update(dt){
   simDt=dt;
   pauseBtnTick();
@@ -10540,13 +10568,13 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
     raceStats.hbDown=!!hb;
   }
-  /* v136: Nach dem Loslassen der Handbremse bleibt der Schlupf erst kurz stehen und
-     baut sich dann langsam ab – der Grip kommt also nicht schlagartig zurück und der
-     Wagen rutscht nach dem Lösen noch weiter. */
-  const HB_RELEASE_HOLD = 0.22, HB_RELEASE_DECAY = 0.85;
-  /* v137: Handbremse wirkt schwächer aufbauend – man muss sie länger halten, um den
-     vollen Drift zu bekommen (vorher dt*1.8, also voll in ca. 0,55 s). */
-  const HB_BUILD_RATE = 0.9;
+  /* v138: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
+     nach dem Lösen schnell wieder los – blockierte Räder rollen sofort wieder.
+     Der Wagen dreht danach nicht wegen eines künstlichen Schlupfwerts weiter,
+     sondern wegen seines echten Giermoments. Die alte, träge Aufbauzeit gehörte
+     zum künstlichen Drift-Hack. */
+  const HB_RELEASE_HOLD = 0.06, HB_RELEASE_DECAY = 7.0;
+  const HB_BUILD_RATE = 4.2;
   if(hb && !airborne){
     car.hbSlip=Math.min(1,car.hbSlip+dt*HB_BUILD_RATE);
     car.hbFree=0;
@@ -10576,14 +10604,19 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   const gearBlend=1-0.50*Math.min(1,Math.abs(vf)/Math.max(60,(hudGearTopRef||324)*.9));
   const gearPull=DRIVE.cut>0?0:1+(gearRaw-1)*gearBlend;
   const driveAccel=accel*gearPull;
+  /* Die Handbremse sperrt die Hinterräder; der Großteil der Motorkraft kann dann
+     nicht mehr auf die Straße. Die Vorderachse behält als 4WD einen kleinen
+     Anteil (FRONT_DRIVE_SHARE); Wheelspin kostet zusätzlich Vortrieb – sonst
+     würde der Wagen mit blockiertem Heck einfach weiterbeschleunigen. */
+  const driveGrip = (1 - (1 - FRONT_DRIVE_SHARE) * (hb ? 1 : sFactor)) * (1 - WHEELSPIN_DRIVE_LOSS * Math.max(0, Math.min(1, car.spin || 0)));
   if(gas > 0 && !airborne){
     if(reverseGear){
       /* Rückwärtsgang: erst die Vorwärtsfahrt sauber abbauen, dann langsam
          und nur bis Schrittgeschwindigkeit zurücksetzen. */
       if(vf > 2) vf = Math.max(0, vf - 240 * dt * gas);
-      else vf = Math.max(-REV_MAX, vf - accel * 0.28 * dt * gas);
+      else vf = Math.max(-REV_MAX, vf - accel * 0.28 * dt * gas * driveGrip);
     }else{
-      vf += driveAccel * dt * gas * (hb ? 0.85 : 1.0);
+      vf += driveAccel * dt * gas * driveGrip;
     }
   }
   /* Motorbremse: Gas weg heißt im kleinen Gang deutlich mehr Verzögerung. */
@@ -10627,40 +10660,124 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(vf > maxVf*slopeCap) vf = maxVf*slopeCap;
   if(vf < -160) vf = -160;
 
+  /* ===== v138: Fahrwerk als Zweiachsmodell =====
+     Die Längsdynamik (Motor, Bremse, Luftwiderstand) bleibt unverändert. Quer
+     wirken jetzt Vorder- und Hinterachse getrennt: Jede Achse erzeugt aus ihrem
+     Schlupfwinkel eine Seitenkraft (vereinfachte Pacejka-Kurve), und aus beiden
+     Kräften entsteht das Giermoment. Ein Drift ist damit keine feste Drehrate
+     mehr, sondern das Ergebnis von Reifenhaftung, Lastverteilung und Gasfuß:
+     Gas nimmt der Hinterachse Haftung (Reifenkreis), die Handbremse blockiert
+     sie, Gegenlenken baut Giermoment gegen die Drehung auf. */
   const wGrip = Math.min(1.05, (WEATHERS[weather] ? WEATHERS[weather].gr : 1.0) * st.tireMatch.weatherComp);
-  const surfaceBase = on ? 8.5 : (4.8 * st.tireMatch.offMult);
-  // Fahrverhalten: etwas weniger Seitenführung, trägeres Einlenken und
-  // stärkeres Giermoment bei vorhandenem Seitenschlupf (spürbares Übersteuern).
-  /* v135: Grip beim Driften abgesenkt – mit gezogener Handbremse verliert die Seite
-     deutlich mehr Haftung (Abzug 6.4 -> 7.6) und der Wagen rutscht weiter, weil auch
-     die Resthaftung tiefer auslaufen darf (Untergrenze 0.6 -> 0.45). */
-  const DriftGripLoss = 7.6, DriftGripFloor = 0.45;
-  const grip = airborne ? 1.2 : Math.max(DriftGripFloor, (surfaceBase * st.grip * downforce * Math.max(0.5, 1 - missTotal*0.15)) - (DriftGripLoss * sFactor));
+  const surfPeakLat = on ? (BI.asphalt ? 176 : 168) : (108 * st.tireMatch.offMult);
+  const gripPeak = Math.max(58, surfPeakLat * st.grip * downforce * wGrip * BI.gr * wheelPenalty);
+  /* Auf Asphalt liegt der Haftungspeak bei ~7°, auf losem Grund bei ~10°:
+     dort muss man das Auto weiter anstellen, bevor es wirklich schiebt. */
+  const baseSlipAngle = on ? (BI.asphalt ? 0.115 : 0.14) : 0.175;
+  const slipPeakF = baseSlipAngle * 0.95, slipPeakR = baseSlipAngle * 1.08;
+  const frontMissing = (1-car.wheels[0]) + (1-car.wheels[1]);
+  const rearMissing = (1-car.wheels[2]) + (1-car.wheels[3]);
+  /* wheelPenalty senkt die Gesamthaftung bereits; die Achsfaktoren verteilen
+     den Verlust zusätzlich auf die betroffene Achse. Ein fehlendes Rad kostet
+     dadurch bewusst mehr als nur ein Viertel der Seitenführung. */
   // Das Verbund-Monocoque tauscht bei der Abstimmung Crash-Schutz gegen Kurvenstabilität (Seitenführung).
-  const stabilityAtSpeed=st.compositeStability||1;
-  const lateralGrip = grip * 0.82 * stabilityAtSpeed;
-  vr *= Math.exp(-lateralGrip * wGrip * BI.gr * dt);
+  const stabilityAtSpeed = st.compositeStability || 1;
+  const agility = Math.max(0.85, Math.min(1.3, st.turn / 0.52));
 
-  // Lenkung baut langsamer auf und hat etwas weniger Wirkung.
-  car.st += (tgt - car.st) * Math.min(1, 7.5 * dt);
-  /* Untersteuern: je schneller, desto weniger Lenkwirkung. Die Handbremse hebt das auf und dreht das Heck stark ein -> in engen Kurven noetig. */
-  const underSt = airborne ? 1 : (1 - 0.28 * Math.min(1, Math.abs(vf) / 330) * (1 - sFactor));
-  /* Handbremsen-Drehung ans Setup angepasst: Starter-Auto (turn~0.52) = Referenz; staerkere Chassis/schnellere Autos bekommen nur abgeschwaechten Zuwachs */
-  const hbT = 0.52 * Math.pow(Math.max(0.3, st.turn) / 0.52, 0.25) / Math.pow(Math.max(1, st.topSpd), 0.7);
-  let turnSpeed = (airborne ? 0.55 : 2.05) * 0.88 * underSt * (st.turn + 1.5 * sFactor * hbT);
-  let turn = car.st * turnSpeed * Math.min(1, Math.abs(vf) / 90) * (vf < 0 ? -1 : 1);
-  // Seitenschlupf dreht das Fahrzeug stärker in die Drift-Richtung -> mehr Übersteuern.
-  if(vf > 10 && !airborne) turn += Math.atan2(vr, vf + 160) * (3.0 - 2.3 * sFactor);
+  /* Lenkung: digital aufgebaut, mit weniger Radeinschlag bei Tempo. So kann
+     Volleinschlag bei 300 nicht mehr schlagartig das Heck herumreißen. */
+  car.st += (tgt - car.st) * Math.min(1, (7.6 - 3.0 * Math.min(1, Math.abs(vf) / 300)) * dt);
+  const maxSteer = 0.72 - 0.30 * Math.min(1, Math.abs(vf) / 320);
+  const delta = car.st * maxSteer;
+  const revSign = vf < -0.5 ? -1 : 1;
+
+  /* Lastverteilung: Beschleunigen nimmt der Vorderachse Last, Bremsen und
+     Gaswegnehmen verlagern sie nach vorn. Die Achslast bestimmt die Haftung. */
+  const liftOff = (gas <= 0.02 && brake <= 0.02 && Math.abs(vf) > 45) ? 55 : 0;
+  const axEst = gas * driveAccel * gearPull * 0.55 - brake * 150 - liftOff - (hb ? 80 : 0);
+  const loadShift = Math.max(-0.16, Math.min(0.22, axEst * 0.0009));
+  let frontCap = gripPeak * (0.54 - loadShift) * (0.98 + 0.10 * (agility - 1)) * (1 - 0.26 * frontMissing);
+  let rearCap = gripPeak * (0.46 + loadShift) * (1.02 - 0.06 * (agility - 1)) * (1 - 0.30 * rearMissing) * stabilityAtSpeed;
+
+  /* Schlupfwinkel der Achsen. vorn addiert sich die Gierbewegung zur
+     Quergeschwindigkeit, hinten zieht sie ab. */
+  const axleSpeed = Math.max(10, Math.abs(vf));
+  const alphaF = Math.atan2(vr + A_WB * car.yr, axleSpeed) - delta * revSign;
+  const alphaR = Math.atan2(vr - B_WB * car.yr, axleSpeed);
+
+  /* Gas beansprucht den Reifenkreis der Hinterachse. Viel Leistung lässt
+     wenig Seitenführung übrig: Auf Schotter bricht das Heck unter Last zuerst
+     aus, während Rollen und sanftes Gas den Wagen stabil halten. */
+  const rearUse = Math.min(1, Math.abs(car.fyR) / Math.max(20, gripPeak * 0.46 * 1.05));
+  const driveDemand = (gas * driveAccel * gearPull) / Math.max(30, gripPeak * 0.46);
+  const readiness = Math.min(1, Math.max(0, driveDemand - 0.9) * 1.3);
+  const slideR = Math.min(1, Math.abs(alphaR) / (slipPeakR * 2.0));
+  /* Wheelspin ist ein Phänomen der unteren Gänge: Mit steigendem Tempo kann
+     der Motor immer weniger Längskraft aufbauen, also bleibt mehr Reifengrip
+     für die Seite übrig. Sonst würde jede schnelle Kurve mit Vollgas driften. */
+  const spinSpeed = 1 - 0.5 * Math.min(1, Math.abs(vf) / Math.max(90, maxVf));
+  const spinTarget = readiness * spinSpeed * (0.5 + 0.5 * Math.max(slideR, rearUse * 0.85));
+  car.spin += (spinTarget - car.spin) * Math.min(1, dt * (spinTarget > car.spin ? 8 : 3.2));
+  rearCap *= 1 - 0.68 * car.spin;
+
+  /* Handbremse: blockierte Hinterräder verlieren fast alle Seitenführung.
+     Das Heck kommt, weil vorn weiter Haftung da ist – nicht durch eine
+     zusätzliche Drehrate. */
+  rearCap *= 1 - 0.86 * sFactor;
+  // Bremsen verlagert Last nach vorn und kostet der Vorderachse Seitenhaftung.
+  frontCap *= 1 - 0.16 * brake;
+
+  if(!airborne){
+    const authority = Math.min(1, Math.abs(vf) / 12);
+    const fF = tyreLateral(alphaF, frontCap, slipPeakF) * authority;
+    const fR = tyreLateral(alphaR, rearCap, slipPeakR) * authority;
+    /* Reifenrelaxation: die Seitenkraft baut sich über wenige Millisekunden
+       auf, statt im selben Frame zu springen. Das nimmt dem Modell die
+       numerische Härte und macht das Einlenken organischer. */
+    const relax = Math.min(1, dt * 24);
+    car.fyF += (fF - car.fyF) * relax;
+    car.fyR += (fR - car.fyR) * relax;
+    const cosD = Math.cos(delta);
+    vr += (car.fyF * cosD + car.fyR) * dt;
+    car.yr += (A_WB * car.fyF * cosD - B_WB * car.fyR) / YAW_INERTIA * dt;
+  } else {
+    // In der Luft wirken keine Reifenkräfte; nur die Luft dämpft die Drehung.
+    car.fyF *= Math.exp(-dt * 2);
+    car.fyR *= Math.exp(-dt * 2);
+    car.yr *= Math.exp(-dt * 0.25);
+  }
+  car.yr = Math.max(-4.2, Math.min(4.2, car.yr));
+
+  /* Querschlupf kostet Tempo: Je weiter das Auto quer steht, desto stärker
+     zehren die Reifen an der Geschwindigkeit. Ohne diesen Term könnte man mit
+     Vollgas im 40°-Drift weiter beschleunigen, weil der Längsmotor davon nichts
+     weiß. Normale Kurven (unter ~10°) verlieren dadurch kaum Tempo. */
+  if(!airborne && Math.abs(vf) > 20){
+    const slipCG = Math.atan2(Math.abs(vr), Math.max(30, Math.abs(vf)));
+    const scrub = Math.min(1.5, 1.8 * Math.sin(slipCG) * Math.sin(slipCG)) * (on ? 1 : 1.2);
+    vf *= Math.exp(-scrub * dt);
+  }
+
+  /* Rangieren: unter Schrittgeschwindigkeit fährt das Auto kinematisch,
+     damit es beim Einparken nicht an den Reifenkräften hängt. */
+  const lowSpeed = Math.max(0, 1 - Math.abs(vf) / 25);
+  if(lowSpeed > 0.001 && !airborne){
+    const kinYaw = vf * Math.tan(delta) / WHEELBASE;
+    car.yr += (kinYaw - car.yr) * Math.min(1, dt * 10 * lowSpeed);
+    vr *= Math.exp(-dt * 5 * lowSpeed);
+  }
 
   if(missTotal > 0 && Math.abs(vf) > 15 && !airborne){
     const spdFactor = Math.min(1.2, Math.abs(vf) / 140) * (vf < 0 ? -1 : 1);
-    turn += pullDir * 1.18 * spdFactor;
+    // Ein fehlendes Rad zieht dauerhaft zur Seite: echtes Giermoment, keine
+    // aufaddierte Lenkrate. Die Stärke wächst mit dem Tempo.
+    car.yr += pullDir * 1.1 * spdFactor * dt;
     vr += pullDir * 105 * dt * Math.min(1, Math.abs(vf) / 110);
   }
 
-  car.vx = c * vf - s * vr; 
+  car.vx = c * vf - s * vr;
   car.vy = s * vf + c * vr;
-  car.a += turn * dt; 
+  car.a += car.yr * dt;
   const moveStartX=car.x,moveStartY=car.y;
   car.x += car.vx * dt; 
   car.y += car.vy * dt;
@@ -10860,6 +10977,9 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     }
     const damp = vn > 90 ? 0.84 : Math.pow(0.96, simDt*60);
     car.vx *= damp; car.vy *= damp;
+    // Ein harter Aufprall nimmt auch der Drehung Energie; ein Streifen an der Wand
+    // soll die Gierrate dagegen nicht in jedem Frame abwürgen.
+    if(-vn > 20){ car.yr *= 0.72; car.fyF *= 0.7; car.fyR *= 0.7; }
     if(Math.hypot(car.vx, car.vy) > 60 && Math.random() < 0.5){
       fx.push({x:car.x+nx*sd*14,y:car.y+ny*sd*14,vx:(Math.random()-.5)*80,vy:(Math.random()-.5)*80,col:'#ffae00',sz:2.5,life:0.22});
     }
@@ -19113,7 +19233,7 @@ function updateDust(dt){
   const surf=rallySurfaceFx(),p=surf.particle,fx=Math.cos(car.a),fz=Math.sin(car.a),yy=carY();
   dU.sc.value=R.domElement.height/(2*Math.tan(cam3.fov*Math.PI/360));
   // Pro Untergrund andere Wolkendichte, Partikelgröße und Flugbahn.
-  const speedRate=Math.max(0,(spd-12)/58),slideBoost=1+Math.min(1.8,lat/115);
+  const slipA=Math.atan2(Math.abs(lat),Math.max(14,spd)),speedRate=Math.max(0,(spd-12)/58),slideBoost=1+Math.min(1.8,slipA/0.20);
   // In the desert and coastal biomes, suppress the generic tyre-dust point cloud.
   // Keep skid marks and all other surface effects unchanged.
   const surfaceParticlesDisabled=BI.n==='Wüste'||BI.n==='Küste';
@@ -19179,7 +19299,10 @@ function skDustColor(surf,p){const k=surf.kind;if(k==='asphalt'||k==='snow'||k==
 function updateSkid(){
   const spd=Math.hypot(car.vx,car.vy),lat=-car.vx*Math.sin(car.a)+car.vy*Math.cos(car.a);
   const surf=rallySurfaceFx(),wetNow=surf.wet,asphalt=surf.kind==='asphalt',snowSurface=surf.kind==='snow'||surf.kind==='ice';
-  const sliding=Math.abs(lat)>72||Math.abs(car.brake||0)>.12,drift=Math.abs(lat)>38&&spd>55;
+  /* Spuren entstehen aus dem echten Schlupfwinkel (Quergeschwindigkeit gegen
+     Fahrtrichtung), nicht mehr aus einem festen Tempo-Schwellwert. */
+  const slipA=Math.atan2(Math.abs(lat),Math.max(14,spd));
+  const sliding=slipA>0.14||Math.abs(car.brake||0)>.12,drift=slipA>0.105&&spd>55;
   // Loser Untergrund prägt die Spuren; Asphalt zeigt sie trocken erst beim Drift/Bremsen.
   if(car.z>3||(spd<(asphalt?82:20)&&!drift)||(asphalt&&!wetNow&&!sliding&&!drift)){
     for(const w of wh){w.a=0;w.l=null;w.r=null;w.n=0;}skX=car.x;skZ=car.y;return;
@@ -20956,11 +21079,11 @@ function rpRender3d(){
   const sv={x:car.x,y:car.y,a:car.a,vx:car.vx,vy:car.vy,z:car.z,st:car.st,hp:car.hp,idx:idx,dist:dist};
   try{
     rpAdvance();rpSample(RP.rt,RS);
-    car.x=RS.x;car.y=RS.y;car.a=RS.a;car.vx=RS.vx;car.vy=RS.vy;car.z=RS.z;car.st=RS.st;car.hp=RS.hp;idx=RS.idx;dist=RS.dist;
+    car.x=RS.x;car.y=RS.y;car.a=RS.a;car.vx=RS.vx;car.vy=RS.vy;car.z=RS.z;car.st=RS.st;car.hp=RS.hp;idx=RS.idx;dist=RS.dist;resetLateralState(car);
     const kmh=Math.round(Math.hypot(RS.vx,RS.vy)*.32);if(rpEl.v.textContent!==String(kmh))rpEl.v.textContent=kmh;
     render3d();
   }finally{
-    car.x=sv.x;car.y=sv.y;car.a=sv.a;car.vx=sv.vx;car.vy=sv.vy;car.z=sv.z;car.st=sv.st;car.hp=sv.hp;idx=sv.idx;dist=sv.dist;
+    car.x=sv.x;car.y=sv.y;car.a=sv.a;car.vx=sv.vx;car.vy=sv.vy;car.z=sv.z;car.st=sv.st;car.hp=sv.hp;idx=sv.idx;dist=sv.dist;resetLateralState(car);
   }
 }
 
