@@ -17918,9 +17918,11 @@ let garagePreviewTarget=new T.Vector3(0,8,0),garagePreviewTheta=.65,garagePrevie
 /* Teilewechsel in der 3D-Bühne: Das neue Teil fährt kurz an seinen Platz, statt dass
    die Materialien mehrere Sekunden rot blinken. Räder fallen nacheinander ein, das
    Aero-Kit setzt sich von oben ein, Motor kommt von oben, Chassis von unten. Die
-   Abstände sind in Welt-Einheiten angegeben, damit sie am Modell wirklich sichtbar sind. */
+   Abstände sind in Welt-Einheiten angegeben, damit sie am Modell wirklich sichtbar sind.
+   Am Handy steht die Bühne über der Teileliste – dort tippt man ein Teil an und scrollt
+   erst danach nach oben. Deshalb startet die Montage erst, wenn die Bühne im Bild ist. */
 let garagePreviewPendingMount=null,garageMount=null;
-const garageMountDuration=620;
+const garageMountDuration=1100;
 window.queueGaragePreviewMount=function(category,fromIndex,toIndex){
   garagePreviewPendingMount={category,fromIndex:Number.isFinite(fromIndex)?fromIndex:null,toIndex:Number.isFinite(toIndex)?toIndex:null};
 };
@@ -17970,22 +17972,50 @@ function garageMountItem(node,opts){
   }
   return it;
 }
+/* Beobachtet, ob die Bühne sichtbar ist. IntersectionObserver berücksichtigt dabei auch
+   das Scrollen in der Garage-Karte, nicht nur das Fenster. */
+let garageMountViewEl=null,garageMountViewRatio=null,garageMountViewObserver=null;
+function garageMountTrackStage(){
+  const host=garagePreviewCanvas&&garagePreviewCanvas.parentElement;
+  const el=(host&&(host.closest?host.closest('.gws-stage'):null))||host||null;
+  if(el===garageMountViewEl)return;
+  if(garageMountViewObserver){garageMountViewObserver.disconnect();garageMountViewObserver=null;}
+  garageMountViewEl=el;garageMountViewRatio=el?null:1;
+  if(!el||typeof IntersectionObserver!=='function'){garageMountViewEl=null;garageMountViewRatio=1;return;}
+  garageMountViewObserver=new IntersectionObserver(entries=>{
+    for(const en of entries)if(en.target===garageMountViewEl)garageMountViewRatio=en.isIntersecting?en.intersectionRatio:0;
+  },{threshold:[0,.35,.6,.85,1]});
+  garageMountViewObserver.observe(el);
+}
+function garageMountSeen(){
+  /* Solange der Beobachter noch kein Ergebnis hat, wird gewartet – sonst waere die
+     Montage am Handy schon vorbei, bevor man hochgescrollt hat. */
+  return garageMountViewRatio!==null&&garageMountViewRatio>=.6;
+}
+function garageMountApply(it,left){
+  if(it.axis==='x')it.node.position.x=it.baseX+it.from*left*it.factor;
+  else if(it.axis==='t')it.node.position.z=it.baseZ+it.from*left*it.factor;
+  else it.node.position.y=it.baseY+it.from*left*it.factor;
+}
 function garageMountStep(now){
   if(!garageMount)return;
+  if(garageMount.start===null){
+    garageMountTrackStage();
+    if(!garageMountSeen()){
+      /* Buehne (noch) ausserhalb des Bildes: Teile bleiben am Startpunkt stehen. */
+      for(const it of garageMount.items)garageMountApply(it,1);
+      return;
+    }
+    garageMount.start=now;
+  }
   const t=now-garageMount.start;
   let running=false;
   for(const it of garageMount.items){
     const p=(t-it.delay)/garageMountDuration;
-    if(p<0){running=true;continue}
+    if(p<0){garageMountApply(it,1);running=true;continue}
     const e=1-Math.pow(1-Math.min(1,p),3),left=1-e;
     if(left>0)running=true;
-    if(it.axis==='x'){
-      it.node.position.x=it.baseX+it.from*left*it.factor;
-    }else if(it.axis==='t'){
-      it.node.position.z=it.baseZ+it.from*left*it.factor;
-    }else{
-      it.node.position.y=it.baseY+it.from*left*it.factor;
-    }
+    garageMountApply(it,left);
   }
   if(running)return;
   for(const it of garageMount.items){
@@ -18357,7 +18387,7 @@ function rebuildGaragePreviewModel(){
         const host=nodeMap.get(w.suspensionObject||w.node);
         if(!host)continue;
         const it=garageMountItem(host,{world:26,delay});
-        if(it){mountTargets.push(it);delay+=80}
+        if(it){mountTargets.push(it);delay+=130}
       }
     }
   }
@@ -18504,7 +18534,10 @@ function rebuildGaragePreviewModel(){
      Scheibenrahmen und Reifenbaender (Z-Fighting) auf dem nahen Showroom-Bild. */
   garagePreviewCamera.near=Math.max(1.2,radius*.08);garagePreviewCamera.far=dist*7;garagePreviewCamera.updateProjectionMatrix();
   garageIntro.on=false;garageIntroSettled();
-  if(mountTargets.length)garageMount={start:performance.now(),items:mountTargets};
+  garageMountViewRatio=null;
+  if(garageMountViewObserver){garageMountViewObserver.disconnect();garageMountViewObserver=null;}
+  garageMountViewEl=null;
+  if(mountTargets.length)garageMount={start:null,items:mountTargets};
   return true;
 }
 /* ===== Werkstatt-Raum für die Garage =====
