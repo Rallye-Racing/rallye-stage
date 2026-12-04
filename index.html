@@ -310,8 +310,6 @@ body.play #ovHud.on{display:flex}
 @media (pointer:coarse){body.play #tc{display:flex}}
 @media (prefers-reduced-motion:reduce){#big.go,#toast.go{animation-duration:.01s}}
 
-.rh{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:6px 0}.rh b{background:rgba(255,255,255,.07);border-radius:8px;padding:4px 10px;font-size:14px}
-.rs{font-size:11px;opacity:.75;text-align:center;margin-bottom:6px}
 .rd{border:1px solid rgba(255,178,31,.35);border-left:4px solid var(--accent);background:rgba(10,16,12,.75);border-radius:12px;padding:10px 14px;margin:8px 0;text-align:left;min-height:62px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .rw-bar{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:6px 0}
 .rw-chip{font:600 11.5px system-ui,sans-serif;background:rgba(255,255,255,.07);color:#d3dccf;border:1.5px solid rgba(255,255,255,.12);border-radius:18px;padding:5px 11px;cursor:pointer;transition:all .18s}
@@ -3025,22 +3023,47 @@ window.openResearchDay=function(){
   const st=wmActive?wmData[wmStage]:null, back=wmActive?'loadWMStage()':'openResearch()';
   const resFull=wmActive&&st&&st.resDone;
   if(wmActive&&(!wmIsFreeWeekend||altEventActive||resFull||st.resSkip)){
-    showCard('<h1>🔬 Forschungstag</h1><p>'+(resFull?'Der Forschungstag dieser Woche ist bereits erledigt.':st.resSkip?'Der Forschungstag dieser Woche wurde übersprungen.':'Forschungstage finden dienstags an freien Wochenenden vor dem Event statt.')+'</p><button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button><button class="btn sec" onclick="'+back+'">Zurück</button>');return;
+    const reason=resFull?uiT('Der Forschungstag dieser Woche ist bereits erledigt.','The research day for this week is already done.'):st.resSkip?uiT('Der Forschungstag dieser Woche wurde übersprungen.','The research day for this week was skipped.'):uiT('Forschungstage finden dienstags an freien Wochenenden vor dem Event statt.','Research days take place on Tuesdays of free weekends before the event.');
+    showCard('<div class="mnu mnu-res"><div class="mnu-hero"><div class="mnu-hero-txt">'+
+      '<span class="mnu-eyebrow"><i></i>'+uiT('Forschungstag','Research day')+'</span>'+
+      '<h1 class="mnu-title">'+uiT('Kein Testtag diese Woche','No test day this week')+'</h1>'+
+      '<p class="mnu-sub">'+reason+'</p></div></div>'+
+      '<div class="mnu-foot"><div class="mnu-btnrow">'+
+        '<button class="btn sec" onclick="menuCard()">🏠 '+uiT('Hauptmenü','Main menu')+'</button>'+
+        '<button class="btn sec" onclick="'+back+'">'+uiT('Zurück','Back')+'</button></div></div></div>');return;
   }
   const pr=RESEARCH.filter(r=>resSt(r.id)===1);
-  const runNo=1;
-  let h='<h1>🔬 Forschungstag · Forschungsprogramm</h1><p data-guide-target="research-overview">Teststrecke ohne Gegner mit '+RES_GATES+' Mess-Toren. Du kannst genau <b>ein Programm</b> absolvieren. '+(wmActive?'Der Ertrag richtet sich nach dem gewählten Programm.':'Im Freien Training gibt es 40 % der Karriere-Punkte.')+(pr.length?'<br><b style="color:#ffcf8a">⚙️ '+pr.length+' Prototyp(en) reifen im Ziel weiter (T5-Prototypen brauchen 3 Fahrten).</b>':'')+'</p>'+
-    '<button class="btn sm sec" style="margin:0 0 6px" onclick="window.openBriefing(\'research\',\'openResearchDay()\')">ℹ️ '+uiT('So läuft ein Forschungstag','How a research day works')+'</button>';
-  h+='<p style="margin:12px 0 2px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(244,239,225,.55)">'+uiT('Programme','Programmes')+'</p>';
-  RES_FOCUS.forEach((f,i)=>{const q=resRewardPreview(i);h+='<div data-guide-target="research-program-'+i+'" class="up"><div><b>'+f.ic+' '+f.n+'</b><br><small>'+f.d+'</small><br><small style="color:#ffcf8a"><b>Mögliche Belohnung:</b> '+q+'</small></div><div><button class="btn sm" onclick="startResearchDay('+i+')">Start</button></div></div>'});
+  /* Gleiche Wochennummer wie im Freien Wochenende (wmStage*2+2) – der Forschungstag
+     liegt im selben Wochenendfenster. */
+  const wkLabel=wmActive?uiT('Woche ','Week ')+(wmStage*2+2):uiT('Freies Training','Free practice');
+  const modeNote=wmActive?uiT('Der Ertrag richtet sich nach dem gewählten Programm.','The payout follows the chosen programme.'):uiT('Im Freien Training gibt es 40 % der Karriere-Punkte.','Free practice pays 40 % of the career points.');
+  const progCol=['#b47cff','#ff9d2f','#5fd68a'];
+  let h='<div class="mnu mnu-res">'+
+    '<div class="mnu-hero" data-guide-target="research-overview"><div class="mnu-hero-txt">'+
+      '<span class="mnu-eyebrow"><i></i>'+wkLabel+' · '+uiT('Forschungstag','Research day')+'</span>'+
+      '<h1 class="mnu-title">'+uiT('Forschungsprogramm','Research programme')+'</h1>'+
+      '<p class="mnu-sub">'+uiT('Teststrecke ohne Gegner: ','Test track without opponents: ')+'<b>'+RES_GATES+'</b> '+uiT('Mess-Tore, genau ein Programm pro Woche.','measurement gates, exactly one programme per week.')+'</p>'+
+    '</div><span class="mnu-badge">📡 '+RES_GATES+' '+uiT('Mess-Tore','gates')+'</span></div>'+
+    '<button class="btn sec mnu-link" onclick="window.openBriefing(\'research\',\'openResearchDay()\')">ℹ️ '+uiT('So läuft ein Forschungstag','How a research day works')+'</button>'+
+    '<div class="mnu-sec">'+uiT('Programme','Programmes')+' <em>3</em></div><div class="mnu-progs">';
+  RES_FOCUS.forEach((f,i)=>{
+    const q=resRewardParts(i), rng=a=>a[0]===a[1]?''+a[0]:a[0]+'–'+a[1];
+    const chips=(q.tp?'<span class="mnu-chip tp">📡 '+rng(q.tp)+' TP</span>':'')+(q.fp?'<span class="mnu-chip fp">🔬 '+rng(q.fp)+' FP</span>':'');
+    h+='<div class="mnu-prog" data-guide-target="research-program-'+i+'" style="--c:'+progCol[i]+'">'+
+      '<span class="mnu-prog-ic">'+f.ic+'</span>'+
+      '<div class="mnu-prog-body"><b>'+f.n+'</b><small>'+f.d+'</small><div class="mnu-chips">'+chips+'</div></div>'+
+      '<button class="btn sm mnu-go" onclick="startResearchDay('+i+')">'+uiT('Start','Start')+'</button></div>';
+  });
+  h+='</div><p class="mnu-note">'+modeNote+' '+uiT('Die Belohnung hängt von Treffern, sauberer Fahrt und Boni ab.','The reward depends on hits, clean driving and bonuses.')+
+    (pr.length?'<br>⚙️ <b>'+pr.length+' '+uiT('Prototyp(en) reifen im Ziel weiter','prototype(s) keep maturing at the finish')+'</b> – '+uiT('T5-Prototypen brauchen 3 Fahrten.','T5 prototypes need 3 drives.'):'')+'</p>';
   if(resV('sim_rig')){
-    if(wmActive){const q=resSimYield();h+='<div class="up" style="border-left:4px solid #b07bff"><div><b>🖥️ Fahrsimulator</b><br><small>Ohne einen Meter zu fahren: <b>+'+q.tp+' TP</b> · <b>+'+q.fp+' FP</b>'+(pr.length?' · Prototypen reifen aus':'')+'. Zählt als erledigter Forschungstag.</small></div><div><button class="btn sm" onclick="runSimulator()">Simulieren</button></div></div>'}
-    else h+='<p><small>🖥️ Der Fahrsimulator ersetzt den Forschungstag im Karrieremodus (einmal pro freiem Wochenende).</small></p>';
+    if(wmActive){const q=resSimYield();h+='<div class="mnu-prog" style="--c:#b07bff"><span class="mnu-prog-ic">🖥️</span><div class="mnu-prog-body"><b>'+uiT('Fahrsimulator','Driving simulator')+'</b><small>'+uiT('Ohne einen Meter zu fahren','Without driving a metre')+': <b>+'+q.tp+' TP</b> · <b>+'+q.fp+' FP</b>'+(pr.length?' · '+uiT('Prototypen reifen aus','prototypes mature'):'')+'. '+uiT('Zählt als erledigter Forschungstag.','Counts as a completed research day.')+'</small></div><button class="btn sm mnu-go" onclick="runSimulator()">'+uiT('Simulieren','Simulate')+'</button></div>'}
+    else h+='<p class="mnu-note">🖥️ '+uiT('Der Fahrsimulator ersetzt den Forschungstag im Karrieremodus (einmal pro freiem Wochenende).','In career mode the simulator replaces the research day (once per free weekend).')+'</p>';
   }
-  showCard(h+'<div class="btngrid" style="margin-top:10px">'+
-    '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>'+
-    '<button class="btn sec" onclick="'+back+'">Zurück</button>'+
-  '</div>');
+  h+='<div class="mnu-foot"><div class="mnu-btnrow">'+
+    '<button class="btn sec" onclick="menuCard()">🏠 '+uiT('Hauptmenü','Main menu')+'</button>'+
+    '<button class="btn sec" onclick="'+back+'">'+uiT('Zurück','Back')+'</button></div></div></div>';
+  showCard(h);
   if(!guidedTours.research){
     startGuidedTour('research',['🔬 Erster Forschungstag','First research day'],[
       {target:'[data-guide-target="research-overview"]',title:['Was wird gemessen?','What gets measured?'],body:['Du fährst allein über eine Teststrecke mit 12 Mess-Toren. Jedes Tor bewertet deine Fahrweise passend zum gewählten Programm – sauber durchfahren lohnt sich.','You drive alone on a test track with 12 measurement gates. Each gate scores your driving for the selected programme – clean passes matter.']},
@@ -3050,17 +3073,13 @@ window.openResearchDay=function(){
     ]);
   }
 };
-function resRewardPreview(f){
+/* Belohnung als Zahlenpaar (min/max je Punktart) – die Oberfläche baut daraus Chips. */
+function resRewardParts(f){
   const w=teamInfo(), tpBonus=Math.floor(w.weeklyTP/2), fpBonus=Math.floor(w.weeklyFP/2)+Math.round(2*resV('fp_archive'));
   const comboMult=f===1?0.7:1, modeMult=wmActive?1:0.4;
-  const loTP=Math.max(1,Math.round(3*comboMult*modeMult*RES_DAY_BONUS))+(f===2?0:tpBonus);
-  const hiTP=Math.max(1,Math.round(7*comboMult*modeMult*RES_DAY_BONUS))+(f===2?0:tpBonus);
-  const loFP=Math.max(2,Math.round(8*comboMult*modeMult*RES_DAY_BONUS))+(f===0?0:fpBonus);
-  const hiFP=Math.max(2,Math.round(19*comboMult*modeMult*RES_DAY_BONUS))+(f===0?0:fpBonus);
-  const parts=[];
-  if(f!==2)parts.push((loTP===hiTP?loTP:loTP+'–'+hiTP)+' TP');
-  if(f!==0)parts.push((loFP===hiFP?loFP:loFP+'–'+hiFP)+' FP');
-  return parts.join(' · ')+(wmActive?'':' <span style="color:#a9b8a8">(Freies Training: 40 % der Karriere-Belohnung)</span>')+' <span style="color:#a9b8a8">· abhängig von Treffern, sauberer Fahrt und Boni</span>';
+  const tp=[Math.max(1,Math.round(3*comboMult*modeMult*RES_DAY_BONUS))+(f===2?0:tpBonus),Math.max(1,Math.round(7*comboMult*modeMult*RES_DAY_BONUS))+(f===2?0:tpBonus)];
+  const fp=[Math.max(2,Math.round(8*comboMult*modeMult*RES_DAY_BONUS))+(f===0?0:fpBonus),Math.max(2,Math.round(19*comboMult*modeMult*RES_DAY_BONUS))+(f===0?0:fpBonus)];
+  return {tp:f===2?null:tp,fp:f===0?null:fp};
 }
 function resSimYield(){const w=teamInfo();return {tp:Math.round(4*RES_DAY_BONUS)+Math.floor(w.weeklyTP/2),fp:Math.round(11*RES_DAY_BONUS)+Math.floor(w.weeklyFP/2)+Math.round(2*resV('fp_archive'))}}
 window.runSimulator=function(){
@@ -3248,18 +3267,21 @@ function resNodeTile(r){
 }
 function resDetailPanel(id){
   const r=resById(id);
-  if(!r)return '<small>'+uiT('Wähle einen Knoten im Baum.','Pick a node in the tree.')+'</small>';
+  if(!r)return '<small class="rd-empty">'+uiT('Wähle einen Knoten im Baum.','Pick a node in the tree.')+'</small>';
   const s=resSt(id), g=resGate(r), exB=r.ex&&resSt(r.ex)>0, br=RES_BR[r.br], cost=teamResearchCost(r);
-  let h='<div style="flex:1;min-width:220px;text-align:left">'+
-    '<small style="color:'+br[2]+';font-weight:700;letter-spacing:.06em">'+br[0]+' '+br[1]+' · '+resTierName(r.t)+'</small><br>'+
-    '<b style="font-size:15px">'+r.ic+' '+r.n+'</b> <small style="color:var(--accent)">'+cost+' FP'+(r.tp?' · '+r.tp+' TP':'')+'</small>'+
-    (s===2?' <small style="color:#8debb0">✅ '+uiT('Serienreif','Production-ready')+'</small>':'')+
-    '<br><small>'+r.desc+'</small>';
-  if(r.sp)h+='<br><small style="color:#ffd05b">✨ '+uiT('Spezial-Feature ohne Nachteile','Special feature without drawbacks')+(r.np?' · '+uiT('sofort einsatzbereit','ready immediately'):' · '+uiT('wirkt zu 70 %, reift nach 3 Fahrten','works at 70 %, matures after 3 drives')+(s===1?' · '+resProtoN(r.id)+'/3':''))+'</small>';
-  else if(r.t>=3&&!r.np)h+='<br><small style="color:#ffcf8a">⚙️ '+uiT('Prototyp: wirkt zu 70 % mit Kinderkrankheit, reift nach einer Fahrt.','Prototype: works at 70 % with a teething issue, matures after one drive.')+'</small>';
-  if(r.ex)h+='<br><small style="color:#ffb3ab">⚖️ '+uiT('Exklusiv: nur einer der beiden Knoten kann aktiv sein.','Exclusive: only one of the two nodes can be active.')+'</small>';
-  g.forEach(x=>h+='<br><small style="color:#ff9d8f">🔒 '+x+'</small>');
-  h+='</div><div style="flex:0 0 auto;align-self:center">';
+  let h='<div class="rd-main" style="--c:'+br[2]+'">'+
+    '<div class="rd-meta"><span class="rd-br">'+br[0]+' '+br[1]+'</span><span class="rd-tier">'+resTierName(r.t)+'</span>'+
+    (s===2?'<span class="rd-tag ok">✅ '+uiT('Serienreif','Production-ready')+'</span>':'')+
+    '<span class="rd-cost">'+cost+' FP'+(r.tp?' · '+r.tp+' TP':'')+'</span></div>'+
+    '<b class="rd-name">'+r.ic+' '+r.n+'</b>'+
+    '<p class="rd-desc">'+r.desc+'</p>';
+  const flags=[];
+  if(r.sp)flags.push('<small class="spec">✨ '+uiT('Spezial-Feature ohne Nachteile','Special feature without drawbacks')+(r.np?' · '+uiT('sofort einsatzbereit','ready immediately'):' · '+uiT('wirkt zu 70 %, reift nach 3 Fahrten','works at 70 %, matures after 3 drives')+(s===1?' · '+resProtoN(r.id)+'/3':''))+'</small>');
+  else if(r.t>=3&&!r.np)flags.push('<small class="spec">⚙️ '+uiT('Prototyp: wirkt zu 70 % mit Kinderkrankheit, reift nach einer Fahrt.','Prototype: works at 70 % with a teething issue, matures after one drive.')+'</small>');
+  if(r.ex)flags.push('<small class="lock">⚖️ '+uiT('Exklusiv: nur einer der beiden Knoten kann aktiv sein.','Exclusive: only one of the two nodes can be active.')+'</small>');
+  g.forEach(x=>flags.push('<small class="lock">🔒 '+x+'</small>'));
+  if(flags.length)h+='<div class="rd-flags">'+flags.join('')+'</div>';
+  h+='</div><div class="rd-action">';
   if(s===2)h+='<button class="btn sm" disabled>✅ '+uiT('Aktiv','Active')+'</button>';
   else if(s===1)h+='<button class="btn sm" disabled>⚙️ '+uiT('Prototyp im Test','Prototype in testing')+'</button>';
   else if(exB)h+='<button class="btn sm" onclick="swapResearch(\''+id+'\')"'+((g.length||researchPoints<10)?' disabled':'')+'>🔁 '+uiT('Umpolen','Swap')+' · 10 FP</button>';
@@ -3334,69 +3356,48 @@ window.resPick=function(id){
   if(!resById(id))return;
   resSel=id;
   document.querySelectorAll('.res-n').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));
-  const d=document.getElementById('resDet');if(d)d.innerHTML=resDetailPanel(id);
+  /* Auch nachgeladene Panels durch die Übersetzung schicken – sonst springt die
+     Detailkarte im englischen UI auf Deutsch zurück. */
+  const d=document.getElementById('resDet');if(d)d.innerHTML=tr(resDetailPanel(id));
 };
-function resTreeCss(){
-  if(document.getElementById('resTreeCss'))return;
-  const st=document.createElement('style');st.id='resTreeCss';
-  st.textContent='.res-det{position:sticky;top:-2px;z-index:5;display:flex;gap:10px;flex-wrap:wrap;padding:9px 11px;margin:8px 0;border:1px solid rgba(244,239,225,.22);border-radius:12px;background:rgba(15,20,17,.97);box-shadow:0 8px 24px rgba(0,0,0,.45)}'+
-    '.res-treewrap{container-type:inline-size;overflow-x:auto;overflow-y:visible;margin:10px 0 4px;padding:2px 2px 8px}'+
-    '.res-tree{display:grid;grid-template-columns:104px repeat(5,minmax(0,1fr));column-gap:28px;row-gap:26px;position:relative}'+
-    '.res-lbl{display:flex;flex-direction:column;justify-content:center;font:700 10px "Chakra Petch",sans-serif;letter-spacing:.08em;color:rgba(255,242,210,.65);text-align:left}'+
-    '.res-corner{font-size:9px;letter-spacing:.14em;color:rgba(255,242,210,.4);text-transform:uppercase}'+
-    '.res-head{border-bottom:1px solid rgba(255,242,210,.2);padding-bottom:6px}'+
-    '.res-head b{font-size:11px;color:#f6f1e2}'+
-    '.res-head small{font-weight:500;font-size:9px;opacity:.62;letter-spacing:.02em;margin-top:2px}'+
-    '.res-rowlbl{border-left:3px solid rgba(255,255,255,.22);padding-left:10px;min-height:52px;line-height:1.35}'+
-    '.res-rowlbl b{font-size:11.5px;margin-bottom:2px}'+
-    '.res-cell{display:flex;flex-direction:column;gap:7px;position:relative;min-width:0;justify-content:center}'+
-    '.res-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}'+
-    '.res-n{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:7px 8px;border-radius:9px;border:1px solid rgba(255,242,210,.16);background:rgba(46,57,47,.96);color:#f4efe1;font-family:"Chakra Petch",sans-serif;cursor:pointer;box-sizing:border-box}'+
-    '.res-n b{font-size:11px;line-height:1.25;letter-spacing:.01em;text-transform:none;word-break:break-word}'+
-    '.res-n small{font-size:9.5px;letter-spacing:.05em;color:rgba(244,239,225,.65);text-transform:uppercase}'+
-    '.res-ic{font-size:14px;line-height:1}'+
-    '.res-n.ok{border-color:rgba(95,214,138,.6);background:rgba(38,74,49,.96)}.res-n.ok small{color:#8debb0}'+
-    '.res-n.pro{border-color:rgba(232,215,164,.6);background:rgba(66,59,40,.96)}.res-n.pro small{color:#e8d7a4}'+
-    '.res-n.lock{opacity:.5}.res-n.lock small{color:#ffb3ab}'+
-    '.res-n.av:hover{background:rgba(255,255,255,.1);border-color:rgba(232,215,164,.55)}'+
-    '.res-n.sel{outline:2px solid var(--accent);outline-offset:1px}'+
-    '.res-empty{opacity:.25;text-align:center;font-size:12px}'+
-    '@container (max-width:660px){.res-tree{grid-template-columns:1fr;row-gap:0;column-gap:0}'+
-      '.res-corner,.res-head{display:none}'+
-      '.res-rowlbl{min-height:0;margin-top:26px;font-size:11px}'+
-      '.res-cell{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:14px;padding-left:14px;border-left:2px solid rgba(232,215,164,.22)}'+
-      '.res-cell:before{content:attr(data-tier);grid-column:1/-1;font:700 9px "Chakra Petch",sans-serif;letter-spacing:.14em;color:rgba(255,242,210,.45);text-transform:uppercase}'+
-      '.res-n:before{content:"";position:absolute;left:-15px;top:50%;width:14px;border-top:2px solid rgba(232,215,164,.28)}'+
-      '.res-cell:after{display:none}'+
-      '.res-n b{font-size:11px}}';
-  document.head.appendChild(st);
-}
 window.openResearch=function(){
   if(wmActive && wmIsFreeWeekend && altEventActive && altStageIdx>0) return;
   inGarage=true;
-  resTreeCss();
   if(!resSel||!resById(resSel))resSel='tire_press';
   const lang=LANG==='de'?0:1;
-  let h='<h1>🔬 '+uiT('Forschung','Research')+'</h1>'+
-    '<div class="rh"><b>🔬 '+researchPoints+' FP</b><b>📡 '+telemetryPoints+' TP</b><b>⭐ '+rep+' '+uiT('Ruf','Reputation')+'</b></div>'+
-    '<div class="rs">'+uiT('Freigeschaltet','Unlocked')+' '+resCnt()+'/'+RESEARCH.length+'</div>'+
+  const got=resCnt(), total=RESEARCH.length, pct=total?Math.round(got/total*100):0;
+  let h='<div class="mnu mnu-res">'+
+    '<div class="mnu-hero"><div class="mnu-hero-txt">'+
+      '<span class="mnu-eyebrow"><i></i>'+uiT('Forschungslabor','Research lab')+' · '+uiT('Saison','Season')+' '+careerSeason+'</span>'+
+      '<h1 class="mnu-title">'+uiT('Forschung','Research')+'</h1>'+
+      '<p class="mnu-sub">'+uiT('Von links nach rechts forschen. Knoten antippen für Details.','Research left to right. Tap a node for details.')+'</p>'+
+    '</div>'+
+    '<div class="mnu-ring" style="--p:'+pct+'%" title="'+got+' / '+total+'"><span><b>'+got+'</b><small>/'+total+'</small></span></div>'+
+    '</div>'+
+    '<div class="mnu-stats">'+
+      '<div class="mnu-stat"><span>🔬 FP</span><b>'+researchPoints+'</b></div>'+
+      '<div class="mnu-stat"><span>📡 TP</span><b>'+telemetryPoints+'</b></div>'+
+      '<div class="mnu-stat"><span>⭐ '+uiT('Ruf','Reputation')+'</span><b>'+rep+'</b></div>'+
+    '</div>'+
     '<div id="resDet" class="res-det">'+resDetailPanel(resSel)+'</div>'+
-    '<p style="margin:6px 0"><small>'+uiT('Von links nach rechts forschen. Knoten antippen für Details.','Research left to right. Tap a node for details.')+'</small></p>'+
-    '<button class="btn sec" onclick="openResearchDay()">🧪 '+uiT('Forschungstag starten','Start research day')+'</button>'+
-    '<button class="btn sec" onclick="window.openBriefing(\'research\')">ℹ️ '+uiT('Ablauf','How it works')+'</button>'+
+    '<div class="mnu-sec">'+uiT('Forschungsbaum','Research tree')+' <em>'+got+'/'+total+'</em></div>'+
     '<div class="res-treewrap"><div class="res-tree">'+
       '<div class="res-lbl res-corner">'+uiT('Ast / Stufe','Branch / tier')+'</div>'+
       RES_TIERS.map((x,i)=>'<div class="res-lbl res-head"><b>'+x.n[lang]+' · '+RESEARCH.filter(r=>r.t===i+1&&resSt(r.id)>0).length+'/'+RESEARCH.filter(r=>r.t===i+1).length+'</b><small>'+x.h[lang]+'</small></div>').join('');
   RES_BR.forEach((b,bi)=>{
-    h+='<div class="res-lbl res-rowlbl" style="border-left-color:'+b[2]+'"><b style="color:'+b[2]+'">'+b[0]+'</b><span>'+b[1]+'</span></div>';
+    h+='<div class="res-lbl res-rowlbl" style="--c:'+b[2]+'"><b style="color:'+b[2]+'">'+b[0]+' '+b[1]+'</b></div>';
     for(let t=1;t<=5;t++){
       const nodes=RESEARCH.filter(r=>r.br===bi&&r.t===t).sort((a,b)=>a.cost-b.cost);
-      h+='<div class="res-cell" data-tier="'+resTierName(t)+'">'+(nodes.length?nodes.map(resNodeTile).join(''):'<span class="res-empty">–</span>')+'</div>';
+      h+='<div class="res-cell" data-tier="'+resTierName(t)+'" style="--brc:'+b[2]+'">'+(nodes.length?nodes.map(resNodeTile).join(''):'<span class="res-empty">–</span>')+'</div>';
     }
   });
   h+='</div></div>';
   const back=wmActive?'loadWMStage()':'menuCard()';
-  showCard(h+'<button class="btn sec" onclick="'+back+'">'+uiT('Zurück','Back')+'</button>',true);
+  h+='<div class="mnu-foot"><div class="mnu-btnrow">'+
+    '<button class="btn sec" onclick="openResearchDay()">🧪 '+uiT('Forschungstag','Research day')+'</button>'+
+    '<button class="btn sec" onclick="window.openBriefing(\'research\')">ℹ️ '+uiT('Ablauf','How it works')+'</button>'+
+  '</div><button class="btn sec" onclick="'+back+'">'+uiT('Zurück','Back')+'</button></div></div>';
+  showCard(h,true);
   resLinkRefresh();
 };
 window.buyResearch=function(id){
@@ -7873,45 +7874,64 @@ window.loadAltStage=function(){
   const tm=getTireMatch(equipped.tires, BI, weather);
   const wkNum = wmStage*2 + 2;
 
-  let stagesHtml='<div style="display:grid;grid-template-columns:repeat('+ev.stages.length+',1fr);gap:6px;margin:8px 0;font-size:11px">';
-  ev.stages.forEach((stItem, idxS)=>{
-    const wItem=WEATHERS[stItem.weather]||WEATHERS[0];
-    stagesHtml+='<div style="background:rgba(255,255,255,'+(idxS===0?'.18':'.08')+');border:2px solid '+(idxS===0?'var(--accent)':'transparent')+';border-radius:10px;padding:6px">'+
-      '<b>Etappe '+(idxS+1)+'</b><br>'+stItem.biome.ic+' '+stItem.biome.n+'<br><small>📏 Endurance (~90 L) · '+wItem.ic+' '+wItem.n+'</small></div>';
-  });
-  stagesHtml+='</div>';
+  const stageCount=ev.stages.length;
+  const surfList=[...new Set(ev.stages.map(x=>x.biome.ic+' '+x.biome.n))].join(' · ');
+  const cap=getTankCapacity(), fuelPct=Math.max(0,Math.min(100,Math.round(fuelLoad/cap*100))), fuelFull=fuelLoad>=Math.min(95,cap);
+  const stHtml=ev.stages.map((stItem,idxS)=>{
+    const wItem=WEATHERS[stItem.weather]||WEATHERS[0], tItem=TIMES[stItem.tod]||TIMES[0];
+    return '<div class="end-stage'+(idxS===0?' on':'')+'">'+
+      '<span class="end-stage-n">'+(idxS+1)+'/'+stageCount+'</span>'+
+      '<b>'+stItem.biome.ic+' '+stItem.biome.n+'</b>'+
+      '<div class="end-stage-meta"><span class="mnu-chip">'+wItem.ic+' '+wItem.n+'</span><span class="mnu-chip">'+tItem.ic+' '+tItem.n+'</span></div>'+
+      '<small>⛽ ~90 L</small></div>';
+  }).join('');
 
   const p1=getAltPrizeForRank(ev.firstPrize,1), p2=getAltPrizeForRank(ev.firstPrize,2), p3=getAltPrizeForRank(ev.firstPrize,3), p5=getAltPrizeForRank(ev.firstPrize,5), p8=getAltPrizeForRank(ev.firstPrize,8);
+  const prize=n=>Number(n).toLocaleString(LANG==='de'?'de-DE':'en-US');
 
-  let h='<h1>🌍 '+ev.ic+' '+ev.title+'</h1>'+
-    '<p style="color:#4fd8ff;font-weight:700;margin:2px 0">📅 '+uiT('Woche ','Week ')+wkNum+' · '+uiT('Freies Wochenende','Free weekend')+' · '+ev.stages.length+' '+uiT('Etappen','stages')+'</p>'+
-    '<div data-guide-target="endurance-intro" class="up" style="display:block;border-left:4px solid #5fd68a;font-size:12px">'+
-      '<b>💰 '+uiT('Preispool','Prize pool')+'</b><br>'+
-      '<small>🥇 '+uiT('1. Platz','1st place')+' <b style="color:var(--accent)">'+p1+' €</b> · 🥈 '+p2+' € · 🥉 '+p3+' € · 5. '+p5+' € · 8. '+p8+' €</small>'+
+  let h='<div class="mnu mnu-end">'+
+    '<div class="mnu-hero" data-guide-target="endurance-intro"><div class="mnu-hero-txt">'+
+      '<span class="mnu-eyebrow"><i></i>'+uiT('Woche ','Week ')+wkNum+' · '+uiT('Freies Wochenende','Free weekend')+'</span>'+
+      '<h1 class="mnu-title">'+ev.ic+' '+ev.title+'</h1>'+
+      '<div class="end-meta"><span class="mnu-chip">🏁 '+stageCount+' '+uiT('Etappen','stages')+'</span>'+
+        '<span class="mnu-chip">'+surfList+'</span>'+
+        '<span class="mnu-chip">⚖️ '+uiT('Einheitsklasse','Balance of performance')+'</span></div>'+
+    '</div></div>'+
+    '<div class="mnu-sec">'+uiT('Preispool','Prize pool')+'</div>'+
+    '<div class="end-prize">'+
+      '<div class="end-pod p1"><i>🥇</i><b>'+prize(p1)+' €</b><small>'+uiT('1. Platz','1st place')+'</small></div>'+
+      '<div class="end-pod"><i>🥈</i><b>'+prize(p2)+' €</b><small>'+uiT('2. Platz','2nd place')+'</small></div>'+
+      '<div class="end-pod"><i>🥉</i><b>'+prize(p3)+' €</b><small>'+uiT('3. Platz','3rd place')+'</small></div>'+
     '</div>'+
-    '<p style="margin:12px 0 2px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(244,239,225,.55)">'+uiT('Etappenplan','Stage plan')+'</p>'+
-    '<div data-guide-target="endurance-stages">'+stagesHtml+'</div>'+
-    '<div data-guide-target="endurance-tank" class="up" style="display:block;border-left:4px solid var(--accent)">'+
-      '<b>🛞 '+uiT('Setup für alle Etappen','Setup for every stage')+': '+curTire.n+'</b> <small>('+tm.tag+')</small><br>'+
-      '<small>⛽ '+uiT('Tank','Fuel')+': <b style="color:'+(fuelLoad>=Math.min(95,getTankCapacity())?'#5fd68a':'#ff4d3d')+'">'+fuelLoad+' L / '+getTankCapacity()+' L</b> '+(fuelLoad<Math.min(95,getTankCapacity())?'⚠️ '+uiT('prüfen','check'):'✅ '+uiT('voll für diese Tankgröße','full for this tank size'))+'</small>'+
+    '<p class="end-prize-extra">'+uiT('5. Platz','5th place')+' '+prize(p5)+' € · '+uiT('8. Platz','8th place')+' '+prize(p8)+' €</p>'+
+    '<div class="mnu-sec">'+uiT('Etappenplan','Stage plan')+' <em>'+stageCount+'</em></div>'+
+    '<div class="end-stages" data-guide-target="endurance-stages">'+stHtml+'</div>'+
+    '<div class="mnu-sec">'+uiT('Setup & Tank','Setup & fuel')+'</div>'+
+    '<div class="end-setup" data-guide-target="endurance-tank">'+
+      '<div class="end-row"><span class="end-row-ic">🛞</span><div class="end-row-txt"><b>'+curTire.n+'</b><small>'+tm.tag+'</small></div></div>'+
+      '<div class="end-fuel"><div class="end-fuel-top"><span>⛽ '+uiT('Tank','Fuel')+'</span><b>'+fuelLoad+' / '+cap+' L</b></div>'+
+        '<div class="end-fuel-bar'+(fuelFull?'':' low')+'"><i style="width:'+fuelPct+'%"></i></div>'+
+        '<small style="font-size:10px;line-height:1.4;color:'+(fuelFull?'#8debb0':'#ffcf8a')+'">'+(fuelFull?'✅ '+uiT('voll für diese Tankgröße','full for this tank size'):'⚠️ '+uiT('etwas Sprit fehlt','some fuel missing')+' – '+uiT('rund 84–90 L je Etappe','about 84–90 L per stage'))+'</small></div>'+
+      (fuelFull?'':'<button class="btn sec" onclick="fillTank100()">⛽ '+uiT('Tank auf ','Fill tank to ')+cap+' L</button>')+
     '</div>'+
-    (fuelLoad<getTankCapacity()?'<button class="btn sec" style="border:2px solid #5fd68a;color:#5fd68a" onclick="fillTank100()">⛽ '+uiT('Tank auf ','Fill tank to ')+getTankCapacity()+' L</button>':'')+
-    '<p style="margin:12px 0 2px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(244,239,225,.55)">'+uiT('Regeln','Rules')+'</p>'+
-    '<div class="up" style="display:block;font-size:12px">'+
-      '<small>⏱️ <b>'+uiT('Durchlaufender Timer','Running timer')+'</b> – '+uiT('die Uhr läuft über alle Etappen, getankt wird live in der Service-Zone.','the clock runs across all stages and you refuel live in the service zone.')+'<br>'+
-      '⚖️ <b>'+uiT('Einheitsklasse','Balance of performance')+'</b> – '+uiT('alle Autos fahren auf ungefähr deinem Level (±5 %); Fahrleistung und Spritstrategie entscheiden.','every car runs at roughly your level (±5%); driving and fuel strategy decide.')+'<br>'+
-      '⛽ <b>'+uiT('Distanz','Distance')+'</b> – '+uiT('rund 84–90 L je Etappe bei voller Fahrt; am Stopp wählst du Tankmenge gegen Stoppzeit.','about 84–90 L per stage at full pace; at the stop you trade fuel amount against stop time.')+'<br>'+
-      '🔒 <b>Parc Fermé</b> – '+uiT('jetzt vor Etappe 1 darfst du noch konfigurieren, an den Stopps nicht mehr.','you can still set up the car before stage 1, but no longer at the stops.')+'</small>'+
+    '<div class="mnu-sec">'+uiT('Regeln','Rules')+'</div>'+
+    '<div class="end-rules">'+
+      '<div class="end-rule"><i>⏱️</i><b>'+uiT('Durchlaufender Timer','Running timer')+'</b><small>'+uiT('Die Uhr läuft über alle Etappen, getankt wird live in der Service-Zone.','The clock runs across all stages; you refuel live in the service zone.')+'</small></div>'+
+      '<div class="end-rule"><i>⚖️</i><b>'+uiT('Einheitsklasse','Balance of performance')+'</b><small>'+uiT('Alle Autos fahren auf ungefähr deinem Level (±5 %); Fahrleistung und Spritstrategie entscheiden.','Every car runs at roughly your level (±5%); driving and fuel strategy decide.')+'</small></div>'+
+      '<div class="end-rule"><i>⛽</i><b>'+uiT('Distanz','Distance')+'</b><small>'+uiT('Rund 84–90 L je Etappe bei voller Fahrt; am Stopp wählst du Tankmenge gegen Stoppzeit.','About 84–90 L per stage at full pace; at the stop you trade fuel amount against stop time.')+'</small></div>'+
+      '<div class="end-rule"><i>🔒</i><b>Parc Fermé</b><small>'+uiT('Vor Etappe 1 darfst du noch konfigurieren, an den Stopps nicht mehr.','Set the car up before stage 1, not at the stops.')+'</small></div>'+
     '</div>'+
-    '<button data-guide-target="endurance-start" class="btn" style="margin-top:10px" onclick="requestStart()">🏁 '+uiT('Etappenrennen starten','Start stage race')+'</button>'+
-    '<div class="btngrid">'+
-      '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 '+uiT('Garage','Garage')+' ('+coins+' €)</button>'+
-      '<button class="btn sec" onclick="openResearch()">🔬 '+uiT('Forschung','Research')+' ('+researchPoints+' FP)</button>'+
-    '</div>'+
-    '<div class="btngrid">'+
-      '<button class="btn sec" onclick="openWMCalendar()">📅 '+uiT('Saison-Kalender','Season calendar')+'</button>'+
-      '<button class="btn sec" onclick="cancelAltEvent()">↩️ '+uiT('Zurück zur Auswahl','Back to selection')+'</button>'+
-    '</div>';
+    '<button class="btn mnu-cta" data-guide-target="endurance-start" onclick="requestStart()">🏁 '+uiT('Etappenrennen starten','Start stage race')+'</button>'+
+    '<div class="mnu-actions">'+
+      '<div class="mnu-btnrow">'+
+        '<button class="btn sec" data-guide-target="weekend-garage" onclick="openGarage()">🔧 '+uiT('Garage','Garage')+' ('+prize(coins)+' €)</button>'+
+        '<button class="btn sec" onclick="openResearch()">🔬 '+uiT('Forschung','Research')+' ('+prize(researchPoints)+' FP)</button>'+
+      '</div>'+
+      '<div class="mnu-btnrow">'+
+        '<button class="btn sec" onclick="openWMCalendar()">📅 '+uiT('Saison-Kalender','Season calendar')+'</button>'+
+        '<button class="btn sec" onclick="cancelAltEvent()">↩️ '+uiT('Zurück zur Auswahl','Back to selection')+'</button>'+
+      '</div>'+
+    '</div></div>';
   showCard(h);
   if(!guidedTours.endurance){
     startGuidedTour('endurance',['🏁 Erstes Etappenrennen','First stage race'],[
@@ -8926,6 +8946,10 @@ function showCard(h, wide=false){
   const c=$('card');
   c.className = wide ? 'card cal-wide' : 'card';
   c.innerHTML=tr(h);
+  /* Menüs mit eigenem Bauteil-Set (Forschung, Etappenrennen) bringen ihren Rahmen mit. */
+  const isMnu=!!(c.firstElementChild&&c.firstElementChild.classList.contains('mnu'));
+  if(isMnu)c.classList.add('mnu-card');
+  $('ov').classList.toggle('mnu-solid',isMnu);
   c.querySelectorAll('table:not(.cal-grid)').forEach(t=>{if(t.parentElement&&t.parentElement.classList.contains('tscroll'))return;const w=document.createElement('div');w.className='tscroll';t.parentNode.insertBefore(w,t);w.appendChild(t)});
   $('ov').classList.remove('off');
   document.body.classList.remove('play');
@@ -19853,8 +19877,15 @@ function render3d(){
      der Schattenkasten folgt dem Auto – mit 2–3 Frames Verzögerung zog der
      Autoschatten sichtbar hinterher. */
   if(sun.castShadow&&(!gfxShThrottle||(++gfxShFrame&1)===0))R.shadowMap.needsUpdate=true;
-  const _rt=performance.now();R.render(S,cam3);const _rms=performance.now()-_rt;
-  if(_rms>0&&_rms<200)gfxRenderMs+=(_rms-gfxRenderMs)*.08;
+  /* Forschung und Etappenrennen sind fast deckende Menüs: Dahinter muss die Welt
+     nicht jeden Frame neu gezeichnet werden. Auf schwachen Geräten kostet genau das
+     die Bildrate, obwohl man die Szene kaum sieht. */
+  const _ovEl=document.getElementById('ov');
+  const _hideScene=!!(_ovEl&&_ovEl.classList.contains('mnu-solid')&&!_ovEl.classList.contains('off'));
+  const _rt=performance.now();if(!_hideScene)R.render(S,cam3);const _rms=performance.now()-_rt;
+  /* Ohne Zeichenaufruf sagt die Messzeit nichts über die GPU aus – die adaptiven
+     Grafikregler dürfen davon nicht verstellt werden. */
+  if(!_hideScene&&_rms>0&&_rms<200)gfxRenderMs+=(_rms-gfxRenderMs)*.08;
   perfCalls=R.info.render.calls;mfxRestore();mfxOverlay(y);
 }
 /* ===== v86: Ego-Perspektive (Cockpit / Stoßstange) + Rennhighlights mit Replay ===== */
@@ -21231,6 +21262,154 @@ html,body{background:#101512!important}
 th{background:rgba(0,0,0,.25)!important;color:#e8d7a4!important;font-weight:500!important}
 #rallyIntro .ri-brand{font-family:"Chakra Petch",sans-serif!important;font-weight:600!important;letter-spacing:.42em!important;text-transform:none!important;color:#f7f2e4!important;text-shadow:none!important}
 #rallyIntro .ri-count{font-family:"Chakra Petch",sans-serif!important;font-weight:500!important}
+</style>
+<style id="mnuCss">
+/* ===== Menü-Chrome v3: Forschung & Etappenrennen =====
+   Ein gemeinsames Bauteil-Set (Kopf, Kennzahlen, Karten, Fußleiste) statt vieler
+   Einzel-Inline-Styles: ruhige Flächen, eine Akzentfarbe, klare Hierarchie. */
+.card.mnu-card{display:block!important;padding:0!important;text-align:left;overflow-x:hidden;background:linear-gradient(170deg,rgba(18,23,20,.975),rgba(11,15,13,.99))!important;border-color:rgba(244,239,225,.16)!important}
+/* Die beiden Menüs sind fast deckend – der Vollbild-Blur über der laufenden 3D-Szene
+   bringt hier optisch nichts und kostet auf schwachen Geräten Bildrate. */
+#ov.mnu-solid{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.mnu{--mn-line:rgba(244,239,225,.12);--mn-cream:#e8d7a4;display:flex;flex-direction:column;gap:11px;padding:16px 18px 0;font-family:"Chakra Petch",system-ui,sans-serif;color:#f4efe1;text-align:left;min-width:0}
+.mnu *{box-sizing:border-box}
+.mnu-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.mnu-hero-txt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 230px}
+.mnu-eyebrow{display:flex;align-items:center;gap:8px;font:600 10px/1 "Chakra Petch",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:rgba(244,239,225,.5)}
+.mnu-eyebrow i{display:block;width:16px;height:2px;background:var(--mn-cream);opacity:.8;font-style:normal}
+.mnu .mnu-title{font:600 clamp(19px,5vw,26px)/1.15 "Chakra Petch",sans-serif;letter-spacing:.03em;margin:0;padding:0;border:0;color:#fbf7ec;background:none;-webkit-text-fill-color:#fbf7ec;transform:none;filter:none;text-shadow:none;overflow-wrap:anywhere}
+.mnu .mnu-sub{margin:1px 0 0;font-size:12.5px;line-height:1.45;color:rgba(244,239,225,.66);max-width:64ch}
+.mnu .mnu-sub b{color:#f6f1e2}
+.mnu-badge{display:inline-flex;align-items:center;gap:6px;font:600 10.5px/1 "Chakra Petch",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#ffe3a0;background:rgba(232,215,164,.12);border:1px solid rgba(232,215,164,.34);border-radius:999px;padding:7px 11px;white-space:nowrap}
+.mnu-ring{--p:0%;position:relative;flex:0 0 auto;width:62px;height:62px;border-radius:50%;background:conic-gradient(var(--mn-cream) var(--p),rgba(244,239,225,.14) 0);display:grid;place-items:center}
+.mnu-ring:before{content:"";position:absolute;inset:5px;border-radius:50%;background:#141816}
+.mnu-ring>span{position:relative;display:flex;flex-direction:column;align-items:center;line-height:1.05}
+.mnu-ring b{font-size:14px;color:#fbf7ec;font-variant-numeric:tabular-nums}
+.mnu-ring small{font-size:8.5px;letter-spacing:.1em;color:rgba(244,239,225,.5)}
+.mnu-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mnu-stat{background:rgba(255,255,255,.045);border:1px solid var(--mn-line);border-radius:9px;padding:8px 10px;min-width:0}
+.mnu-stat span{display:block;font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:rgba(244,239,225,.48);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mnu-stat b{display:block;font-size:16px;line-height:1.3;color:#fbf7ec;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mnu-sec{display:flex;align-items:center;gap:9px;margin:1px 0 -3px;font:600 10px/1 "Chakra Petch",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:rgba(244,239,225,.5);white-space:nowrap}
+.mnu-sec:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(244,239,225,.26),rgba(244,239,225,0))}
+.mnu-sec em{font-style:normal;color:var(--mn-cream)}
+.mnu-progs{display:flex;flex-direction:column;gap:8px}
+.mnu-prog{--c:#e8d7a4;position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:11px 12px 11px 14px;border:1px solid var(--mn-line);border-radius:10px;background:linear-gradient(120deg,rgba(255,255,255,.055),rgba(255,255,255,.018));transition:background .15s,border-color .15s}
+.mnu-prog:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c);opacity:.9;border-radius:3px 0 0 3px}
+.mnu-prog:hover{background:linear-gradient(120deg,rgba(255,255,255,.085),rgba(255,255,255,.03));border-color:rgba(244,239,225,.22)}
+.mnu-prog-ic{flex:0 0 auto;width:40px;height:40px;border-radius:11px;display:grid;place-items:center;font-size:20px;background:rgba(255,255,255,.06);border:1px solid var(--mn-line)}
+.mnu-prog-body{display:flex;flex-direction:column;gap:3px;min-width:0}
+.mnu-prog-body>b{font-size:14px;font-weight:600;color:#fbf7ec;line-height:1.25}
+.mnu-prog-body>small{font-size:11.5px;line-height:1.4;color:rgba(244,239,225,.6)}
+.mnu-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.mnu-chip{display:inline-flex;align-items:center;gap:4px;font:600 10px/1 "Chakra Petch",sans-serif;letter-spacing:.06em;padding:4px 7px;border-radius:6px;border:1px solid var(--mn-line);color:rgba(244,239,225,.82);background:rgba(255,255,255,.04);white-space:nowrap}
+.mnu-chip.tp{border-color:rgba(79,216,255,.35);color:#a9ecff;background:rgba(79,216,255,.1)}
+.mnu-chip.fp{border-color:rgba(232,215,164,.35);color:#ffe8ae;background:rgba(232,215,164,.1)}
+.mnu-prog .mnu-go{margin:0!important;min-height:38px!important;padding:8px 15px!important;font-size:11px!important;letter-spacing:.12em;width:auto;flex:0 0 auto}
+.mnu-link{align-self:flex-start;margin:0!important;min-height:34px!important;padding:6px 12px!important;font-size:10.5px!important;letter-spacing:.1em;width:auto!important;text-transform:none!important}
+.mnu-note{margin:0;font-size:11px;line-height:1.45;color:rgba(244,239,225,.5)}
+.mnu-note b{color:rgba(244,239,225,.82)}
+.mnu-foot{display:flex;flex-direction:column;gap:8px;padding-bottom:14px}
+.mnu-btnrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mnu-btnrow>.btn{margin:0!important;min-height:42px!important;font-size:11px!important;letter-spacing:.1em;padding:8px 10px!important}
+.mnu-actions{display:flex;flex-direction:column;gap:8px}
+.mnu-cta{margin-top:2px!important;min-height:50px!important;font-size:13px!important;letter-spacing:.16em}
+/* --- Forschungsbaum --- */
+.res-det{--c:#e8d7a4;position:sticky;top:0;z-index:9;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;margin:2px -18px 0;padding:11px 18px;border-top:1px solid var(--mn-line);border-bottom:1px solid var(--mn-line);background:rgba(16,20,18,.98);box-shadow:0 10px 22px rgba(0,0,0,.35)}
+.rd-main{display:flex;flex-direction:column;gap:4px;min-width:0}
+.rd-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rd-br{display:inline-flex;align-items:center;gap:5px;font:600 9.5px/1 "Chakra Petch",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--c)}
+.rd-tier,.rd-cost,.rd-tag{font:600 9.5px/1 "Chakra Petch",sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:3px 6px;border-radius:5px;border:1px solid var(--mn-line);color:rgba(244,239,225,.62);background:rgba(255,255,255,.04)}
+.rd-cost{color:#ffe8ae;border-color:rgba(232,215,164,.3);background:rgba(232,215,164,.08);font-variant-numeric:tabular-nums}
+.rd-tag.ok{color:#9ff0bd;border-color:rgba(95,214,138,.4);background:rgba(95,214,138,.1)}
+.rd-name{font-size:14.5px;font-weight:600;color:#fbf7ec;line-height:1.25;overflow-wrap:anywhere}
+.rd-desc{margin:0;font-size:11.5px;line-height:1.45;color:rgba(244,239,225,.66)}
+.rd-flags{display:flex;flex-direction:column;gap:2px;margin-top:1px}
+.rd-flags small{font-size:10.5px;line-height:1.4;color:rgba(244,239,225,.55)}
+.rd-flags small.lock{color:#ffb3ab}
+.rd-flags small.spec{color:#ffd98a}
+.rd-action{display:flex;justify-content:flex-end}
+.rd-action .btn{margin:0!important;min-height:40px!important;font-size:11px!important;letter-spacing:.1em;padding:8px 14px!important;width:auto}
+.rd-empty{font-size:11.5px;color:rgba(244,239,225,.55)}
+.res-treewrap{container-type:inline-size;overflow-x:auto;overflow-y:visible;margin:0 -4px;padding:2px 4px 10px;scrollbar-width:thin;scrollbar-color:rgba(232,215,164,.4) transparent}
+.res-tree{display:grid;grid-template-columns:96px repeat(5,minmax(0,1fr));column-gap:22px;row-gap:22px;position:relative}
+.res-lbl{display:flex;flex-direction:column;justify-content:center;font:600 9.5px/1.35 "Chakra Petch",sans-serif;letter-spacing:.1em;color:rgba(244,239,225,.55);text-align:left;text-transform:uppercase}
+.res-corner{font-size:8.5px;letter-spacing:.16em;color:rgba(244,239,225,.34)}
+.res-head{gap:2px;padding-bottom:7px;border-bottom:1px solid var(--mn-line)}
+.res-head b{font-size:10.5px;font-weight:600;color:#f0e9d6;letter-spacing:.06em;text-transform:none}
+.res-head small{font-weight:400;font-size:9px;line-height:1.3;opacity:.65;letter-spacing:.02em;text-transform:none}
+.res-rowlbl{position:relative;justify-content:flex-start;padding:1px 0 0 11px;min-height:54px}
+.res-rowlbl:before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;border-radius:2px;background:var(--c,#fff);opacity:.42}
+.res-rowlbl b{font-size:11.5px;font-weight:600;margin-bottom:1px;text-transform:none;letter-spacing:.02em;line-height:1.3;overflow-wrap:anywhere}
+.res-cell{--brc:rgba(244,239,225,.4);display:flex;flex-direction:column;gap:6px;position:relative;min-width:0;justify-content:flex-start;padding-top:1px}
+.res-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
+.res-n{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;text-align:left;padding:7px 8px 7px 10px;border-radius:7px;border:1px solid var(--mn-line);border-left:3px solid var(--brc);background:rgba(255,255,255,.04);color:#f4efe1;font-family:"Chakra Petch",sans-serif;cursor:pointer;box-sizing:border-box;transition:background .15s,border-color .15s,transform .12s}
+.res-n:hover{background:rgba(255,255,255,.085);transform:translateY(-1px)}
+.res-n:focus-visible{outline:2px solid #e8d7a4;outline-offset:2px}
+.res-n b{font-size:10.5px;line-height:1.25;font-weight:600;letter-spacing:.01em;word-break:break-word;color:#f4efe1}
+.res-n small{font-size:8.5px;letter-spacing:.06em;color:rgba(244,239,225,.58);text-transform:uppercase;font-variant-numeric:tabular-nums}
+.res-ic{font-size:13px;line-height:1.1}
+.res-n.av{background:rgba(255,255,255,.055)}
+.res-n.ok{background:rgba(95,214,138,.1);border-color:rgba(95,214,138,.34);border-left-color:#5fd68a}
+.res-n.ok small{color:#8debb0}
+.res-n.pro{background:rgba(255,157,47,.1);border-color:rgba(255,157,47,.34);border-left-color:#ff9d2f}
+.res-n.pro small{color:#ffcf8a}
+.res-n.lock{opacity:.52}
+.res-n.lock small{color:#ffb3ab}
+.res-n.sel{border-color:#e8d7a4;box-shadow:inset 0 0 0 1px #e8d7a4}
+.res-empty{opacity:.22;text-align:center;font-size:12px}
+@container (max-width:640px){
+  .res-tree{grid-template-columns:1fr;row-gap:0;column-gap:0}
+  .res-corner,.res-head{display:none}
+  .res-rowlbl{min-height:0;margin-top:22px;font-size:10px}
+  .res-cell{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px;padding-left:12px;border-left:2px solid rgba(232,215,164,.18)}
+  .res-cell:before{content:attr(data-tier);grid-column:1/-1;font:600 8.5px "Chakra Petch",sans-serif;letter-spacing:.16em;color:rgba(244,239,225,.4);text-transform:uppercase}
+}
+/* --- Etappenrennen --- */
+.end-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:1px}
+.end-prize{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.end-pod{display:flex;flex-direction:column;align-items:center;gap:1px;padding:9px 6px;border-radius:9px;border:1px solid var(--mn-line);background:rgba(255,255,255,.04);min-width:0}
+.end-pod.p1{border-color:rgba(232,215,164,.45);background:linear-gradient(180deg,rgba(232,215,164,.16),rgba(232,215,164,.04))}
+.end-pod i{font-style:normal;font-size:16px;line-height:1.1}
+.end-pod b{font-size:13px;color:#fbf7ec;font-variant-numeric:tabular-nums;white-space:nowrap}
+.end-pod small{font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;color:rgba(244,239,225,.5);white-space:nowrap}
+.end-prize-extra{font-size:10.5px;color:rgba(244,239,225,.5);text-align:center;margin-top:-4px}
+.end-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:8px}
+.end-stage{position:relative;display:flex;flex-direction:column;gap:2px;padding:9px 10px;border-radius:9px;border:1px solid var(--mn-line);background:rgba(255,255,255,.035);min-width:0}
+.end-stage.on{border-color:rgba(232,215,164,.45);background:linear-gradient(160deg,rgba(232,215,164,.14),rgba(232,215,164,.03))}
+.end-stage-n{position:absolute;right:8px;top:7px;font:600 9px "Chakra Petch",sans-serif;letter-spacing:.1em;color:rgba(244,239,225,.45)}
+.end-stage b{font-size:11.5px;font-weight:600;color:#f4efe1;line-height:1.3;padding-right:14px;overflow-wrap:anywhere}
+.end-stage-meta{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.end-stage small{font-size:9.5px;color:rgba(244,239,225,.55);letter-spacing:.04em}
+.end-setup{display:flex;flex-direction:column;gap:9px;padding:11px 12px;border-radius:10px;border:1px solid var(--mn-line);background:rgba(255,255,255,.035)}
+.end-row{display:flex;align-items:center;gap:9px;min-width:0}
+.end-row-ic{flex:0 0 auto;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-size:16px;background:rgba(255,255,255,.06);border:1px solid var(--mn-line)}
+.end-row-txt{display:flex;flex-direction:column;min-width:0}
+.end-row-txt b{font-size:12px;font-weight:600;color:#f4efe1;overflow-wrap:anywhere}
+.end-row-txt small{font-size:10px;color:rgba(244,239,225,.55)}
+.end-fuel{display:flex;flex-direction:column;gap:4px}
+.end-fuel-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:rgba(244,239,225,.55)}
+.end-fuel-top b{font-size:12px;letter-spacing:.02em;text-transform:none;color:#f4efe1;font-variant-numeric:tabular-nums}
+.end-fuel-bar{height:7px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.end-fuel-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#e8d7a4,#5fd68a)}
+.end-fuel-bar.low i{background:linear-gradient(90deg,#ff9d2f,#ff5364)}
+.end-setup .btn{margin:0!important;min-height:38px!important;font-size:10.5px!important;letter-spacing:.1em;padding:7px 12px!important}
+.end-rules{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.end-rule{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border-radius:9px;border:1px solid var(--mn-line);background:rgba(255,255,255,.03);min-width:0}
+.end-rule i{font-style:normal;font-size:14px;line-height:1.1}
+.end-rule b{font-size:11.5px;font-weight:600;color:#f4efe1}
+.end-rule small{font-size:10px;line-height:1.4;color:rgba(244,239,225,.55)}
+@media (max-width:620px){
+  .mnu{padding:14px 14px 0}
+  /* Auf dem Handy nimmt das angeheftete Detailblatt sonst ein Fünftel des Schirms ein. */
+  .res-det{position:static;margin:2px -14px 0;padding:10px 14px;grid-template-columns:1fr;box-shadow:none}
+  .mnu-prog .mnu-go{min-height:44px!important}
+  .rd-action{justify-content:stretch}
+  .rd-action .btn{width:100%!important;flex:1 1 auto}
+  .mnu-prog{grid-template-columns:auto minmax(0,1fr);row-gap:9px}
+  .mnu-prog .mnu-go{grid-column:1/-1;width:100%!important}
+  .end-rules{grid-template-columns:1fr}
+}
 </style>
 <script>
 let deferredInstall=null;
