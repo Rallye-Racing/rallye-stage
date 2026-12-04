@@ -8942,6 +8942,10 @@ addEventListener('keydown',e=>{
 },true);
 })();
 
+/* Kurzes Zeitfenster nach dem Öffnen eines deckenden Menüs: Darin wird die Szene
+   noch gezeichnet, damit der eingefrorene Hintergrund den aktuellen Stand zeigt
+   (z. B. nach dem Schließen des Globus) statt eines alten Bildes. */
+let sceneWarmUntil=0;
 function showCard(h, wide=false){
   const c=$('card');
   c.className = wide ? 'card cal-wide' : 'card';
@@ -8950,6 +8954,7 @@ function showCard(h, wide=false){
   const isMnu=!!(c.firstElementChild&&c.firstElementChild.classList.contains('mnu'));
   if(isMnu)c.classList.add('mnu-card');
   $('ov').classList.toggle('mnu-solid',isMnu);
+  if(isMnu)sceneWarmUntil=performance.now()+160;
   c.querySelectorAll('table:not(.cal-grid)').forEach(t=>{if(t.parentElement&&t.parentElement.classList.contains('tscroll'))return;const w=document.createElement('div');w.className='tscroll';t.parentNode.insertBefore(w,t);w.appendChild(t)});
   $('ov').classList.remove('off');
   document.body.classList.remove('play');
@@ -19882,10 +19887,11 @@ function render3d(){
      die Bildrate, obwohl man die Szene kaum sieht. */
   const _ovEl=document.getElementById('ov');
   const _hideScene=!!(_ovEl&&_ovEl.classList.contains('mnu-solid')&&!_ovEl.classList.contains('off'));
-  const _rt=performance.now();if(!_hideScene)R.render(S,cam3);const _rms=performance.now()-_rt;
+  const _draw=!_hideScene||performance.now()<sceneWarmUntil;
+  const _rt=performance.now();if(_draw)R.render(S,cam3);const _rms=performance.now()-_rt;
   /* Ohne Zeichenaufruf sagt die Messzeit nichts über die GPU aus – die adaptiven
      Grafikregler dürfen davon nicht verstellt werden. */
-  if(!_hideScene&&_rms>0&&_rms<200)gfxRenderMs+=(_rms-gfxRenderMs)*.08;
+  if(_draw&&_rms>0&&_rms<200)gfxRenderMs+=(_rms-gfxRenderMs)*.08;
   perfCalls=R.info.render.calls;mfxRestore();mfxOverlay(y);
 }
 /* ===== v86: Ego-Perspektive (Cockpit / Stoßstange) + Rennhighlights mit Replay ===== */
