@@ -18592,7 +18592,11 @@ function rebuildGaragePreviewModel(){
   /* Nahe Ebene weit vorn und Fernebene dicht: sonst flimmern duenne Teile wie
      Scheibenrahmen und Reifenbaender (Z-Fighting) auf dem nahen Showroom-Bild. */
   garagePreviewCamera.near=Math.max(1.2,radius*.08);garagePreviewCamera.far=dist*7;garagePreviewCamera.updateProjectionMatrix();
-  garageIntro.on=false;garageIntroSettled();
+  /* Läuft noch die Einfahrt, beendet der Teilewechsel sie. Dabei muss die Kamera in
+     den Showroom-Blick zurück: sonst bleibt sie auf dem halben Kameraschwenk der
+     Einfahrt stehen, und das Auto steht je nach gewählter Kategorie aus einer
+     anderen Höhe da (die Einfahrt ist mehrere Sekunden lang). */
+  if(garageIntro.on)endGarageIntro();else garageIntroSettled();
   garageMountViewRatio=null;
   if(garageMountViewObserver){garageMountViewObserver.disconnect();garageMountViewObserver=null;}
   garageMountViewEl=null;
