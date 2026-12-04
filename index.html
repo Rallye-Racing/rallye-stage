@@ -8802,8 +8802,12 @@ function pvLoop(rand,info){
     /* Zwei ruhige Wellen, in der Mitte des Kringels schwächer: weite Bögen und
        Kehren, aber keine Haarnadeln, die enger sind als die Straße selbst
        (sonst faltet sich das Band in der Kurve). */
-    const a=amp*(.45+.55*t);
-    const r=(32+34*t)*lm+a*Math.sin(th*2+ph2)+a*h3*Math.sin(th*3+ph);
+    const taper=t>.88?Math.max(0,(1-t)/.12):1;
+    const a=amp*(.45+.55*t)*taper;
+    /* Zum Ziel hin läuft die Bahn ein Stück nach außen: so liegt die Ziellinie
+       frei neben der Außenrunde statt auf ihr zu kleben. */
+    const push=Math.max(0,(t-.62)/.38),dr=10*push*push;
+    const r=(32+34*t)*lm+a*Math.sin(th*2+ph2)+a*h3*Math.sin(th*3+ph)+dr;
     raw.push({x:Math.cos(th)*r,z:Math.sin(th)*r});
   }
   let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;
@@ -8813,7 +8817,7 @@ function pvLoop(rand,info){
 }
 function pvGate(scene,A,B,label){
   let ux=B.x-A.x,uz=B.z-A.z;const L=Math.hypot(ux,uz)||1;ux/=L;uz/=L;
-  const nx=-uz,nz=ux,y0=pvH(A.x,A.z),halfW=7.4;
+  const nx=-uz,nz=ux,y0=pvH(A.x,A.z),halfW=5.4;
   const postM=new THREE.MeshLambertMaterial({color:0xdfd6bd});
   for(const s of [-1,1]){
     const px=A.x+nx*s*halfW,pz=A.z+nz*s*halfW;
@@ -9151,7 +9155,7 @@ window.wmGlobePreview=function(){
    Während Rennen und Countdown wird der Aufbau verschoben – ein halber
    Sekunden-Stillstand mitten in der Wertungsprüfung wäre nicht akzeptabel. */
 try{
-  const racing=()=>{try{return typeof state!=='undefined'&&(state==='play'||state==='count')}catch(e){return false}};
+  const racing=()=>{try{return typeof state!=='undefined'&&(state==='play'||state==='count'||state==='intro'||state==='loading')}catch(e){return false}};
   const planWarm=()=>{
     if(window.requestIdleCallback)requestIdleCallback(warmEarth,{timeout:12000});
     else setTimeout(warmEarth,7000);
