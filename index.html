@@ -1876,10 +1876,10 @@ const PARTS={
     {n:'Alter Allwetter-Pro-Slot',gr:1.12,sp:1.03,cost:400,hidden:true,legacy:true,desc:'Legacy-Speicherplatz'}
   ],
   engine:[
-    {n:'1.6L Sprint-Turbo (Max Beschleunigung)',acc:1.50,sp:0.95,fuel:1.00,wt:0.96,cost:450,desc:'Brutaler Antritt & stärkste Beschleunigung aus engen Kurven, dafür etwas weniger Endgeschwindigkeit'},
+    {n:'1.6L Sprint-Turbo (Max Beschleunigung)',acc:1.18,sp:0.92,fuel:1.06,wt:1.02,cost:450,desc:'Stärkster Antritt und die beste Beschleunigung aus engen Kurven, dafür klar weniger Endgeschwindigkeit und durstiger – nur auf kurzen, kurvigen Sprints vorn'},
     /* Hinweis: Kein Teil darf 0 € kosten – sonst greift die Mindestpreis-Sperre (1 €).
        Die Preise unten sind Basiswerte und werden einmalig mit 100 multipliziert. */
-    {n:'2.0L Rallye-Sauger (Allrounder)',acc:0.88,sp:1.04,fuel:1.00,wt:1.00,cost:300,desc:'Solide Allrounder-Mischung aus Durchzug und Geschwindigkeit (Startausrüstung)'},
+    {n:'2.0L Rallye-Sauger (Allrounder)',acc:0.98,sp:1.06,fuel:1.00,wt:1.00,cost:300,desc:'Ausgewogener Allrounder: auf normalen und langen Etappen schneller als der Sprint-Turbo, nur auf kurzen Sprints knapp dahinter (Startausrüstung)'},
     {n:'3.0L V6 Biturbo (Sprint-Spezialist)',acc:0.78,sp:1.25,fuel:1.30,wt:1.07,cost:350,desc:'Enorme Leistung für kurze bis mittlere Etappen: sehr hohe Endgeschwindigkeit, dafür höherer Spritverbrauch und deutlich trägerer Antritt.'},
     {n:'Hybrid-V6 (Boost-Antrieb)',acc:1.02,sp:1.13,fuel:0.92,wt:1.03,cost:800,res:'engine2',desc:'🔬 Effizienter Boost mit niedrigem Verbrauch und starker Beschleunigung; die Mischungsabstimmung verschiebt den Schwerpunkt zwischen Antritt und Endgeschwindigkeit.'}
   ],
@@ -2983,7 +2983,7 @@ function resGate(r){
 /* Forschungstag: drei spezialisierte Programme mit getrennten Ertragsarten */
 const RES_FOCUS=[
  {ic:'🛞',n:'Fahrwerks- & Drift-Parcours',d:'Telemetrieprogramm: Drift-Messungen bringen ausschließlich Telemetriepunkte.'},
- {ic:'⚙️',n:'Hochgeschwindigkeits- & Brems-Messung',d:'Kombiniertes Programm: Du erhältst beide Punktarten, dafür jeweils 30 % weniger Grundbelohnung.'},
+ {ic:'🎯',n:'Tempo- & Ideallinien-Messung',d:'Kombiniertes Programm: schnelle Speed-Gates auf den Geraden und Ideallinien-Tore in den Kurven bringen beide Punktarten, dafür jeweils 30 % weniger Grundbelohnung.'},
  {ic:'💡',n:'Präzisions- & Sicht-Test',d:'Forschungsprogramm: Ideallinien-Messungen bringen ausschließlich Forschungspunkte.'}];
 let resDay=null;
 const RES_GATES=12; // Mess-Tore pro Testfahrt (vorher 9)
@@ -3045,8 +3045,8 @@ window.openResearchDay=function(){
     startGuidedTour('research',['🔬 Erster Forschungstag','First research day'],[
       {target:'[data-guide-target="research-overview"]',title:['Was wird gemessen?','What gets measured?'],body:['Du fährst allein über eine Teststrecke mit 12 Mess-Toren. Jedes Tor bewertet deine Fahrweise passend zum gewählten Programm – sauber durchfahren lohnt sich.','You drive alone on a test track with 12 measurement gates. Each gate scores your driving for the selected programme – clean passes matter.']},
       {target:'[data-guide-target="research-program-0"]',title:['Drift-Parcours','Drift course'],body:['Dieses Programm misst Drifts und bringt ausschließlich Telemetriepunkte (TP). Halte das Auto in der Spur und stelle es an den markierten Messpunkten kontrolliert an.','This programme measures drifts and awards telemetry points (TP) only. Stay on the road and set the car into a controlled slide at the marked gates.']},
-      {target:'[data-guide-target="research-program-1"]',title:['Tempo & Bremsen','Speed & braking'],body:['Das Kombiprogramm belohnt Tempo- und Bremsmessungen und gibt sowohl TP als auch Forschungspunkte (FP), dafür jeweils mit 30 % weniger Grundbelohnung.','The combined programme rewards speed and braking measurements and grants both TP and research points (FP), with 30% less base reward for each.']},
-      {target:'[data-guide-target="research-program-2"]',title:['Präzisions-Test','Precision test'],body:['Hier zählen Ideallinie und saubere Durchfahrten. Das Programm bringt ausschließlich FP. Klicke bei deinem Wunschprogramm auf „Start“ – pro Forschungstag ist genau ein Programm möglich.','This programme focuses on the racing line and clean passes. It awards FP only. Press “Start” on your preferred programme – you can complete exactly one programme per research day.']}
+      {target:'[data-guide-target="research-program-1"]',title:['Tempo & Ideallinie','Speed & racing line'],body:['Das Kombiprogramm wechselt zwischen Speed-Gates auf den Geraden und Ideallinien-Toren in den Kurven. Es gibt sowohl TP als auch Forschungspunkte (FP), dafür jeweils mit 30 % weniger Grundbelohnung.','The combined programme alternates speed gates on the straights with racing-line gates in the corners. It grants both TP and research points (FP), each with 30% less base reward.']},
+      {target:'[data-guide-target="research-program-2"]',title:['Präzisions-Test','Precision test'],body:['Hier zählen Ideallinie und saubere Durchfahrten: Fahre mittig durch das grüne Bodenband im Tor – daneben oder mit Kontakt zählt es nicht. Das Programm bringt ausschließlich FP. Klicke bei deinem Wunschprogramm auf „Start“ – pro Forschungstag ist genau ein Programm möglich.','This programme focuses on the racing line and clean passes: drive through the green ground band in the gate – off to the side or with contact does not count. It awards FP only. Press “Start” on your preferred programme – you can complete exactly one programme per research day.']}
     ]);
   }
 };
@@ -3087,16 +3087,17 @@ function resSetupEnv(){
   BI=wmActive?wmData[wmStage].biome:(mapSel<0?BIOMES[Math.floor(Math.random()*BIOMES.length)]:BIOMES[mapSel]);
   trackLenMod='short';weather=0;tod=0;
   makeGrass();genTrack();
-  const n=pts.length,N=RES_GATES,f=resDay.f,lo=24,hi=n-36,step=(hi-lo)/(N-1),w=Math.max(5,Math.floor(step*.34));
+  /* Der erste Messpunkt liegt deutlich nach dem Start (START_TRACK_INDEX), damit kein Tor direkt über dem Auto steht. */
+  const n=pts.length,N=RES_GATES,f=resDay.f,lo=START_TRACK_INDEX+30,hi=Math.max(lo+(N-1)*14,n-36),step=(hi-lo)/(N-1),w=Math.max(5,Math.floor(step*.34));
   const cv=i=>{const d=Math.abs(pts[Math.min(n-1,i+10)].h-pts[Math.max(0,i-10)].h)%(Math.PI*2);return d>Math.PI?Math.PI*2-d:d};
   const g=[];
   for(let k=0;k<N;k++){
     let i=Math.round(lo+step*k);
-    const brake=f===1&&k%3===2, curve=f===0||brake, straight=f===1&&!brake;
-    if(curve||straight){let b=i,bv=straight?Infinity:-1;for(let j=Math.max(lo,i-w);j<=Math.min(hi,i+w);j++){const c=cv(j);if(straight?c<bv:c>bv){bv=c;b=j}}i=brake?Math.max(lo,b-12):b}
+    const line=f===1&&k%2===1, curve=f===0||line, straight=f===1&&!line;
+    if(curve||straight){let b=i,bv=straight?Infinity:-1;for(let j=Math.max(lo,i-w);j<=Math.min(hi,i+w);j++){const c=cv(j);if(straight?c<bv:c>bv){bv=c;b=j}}i=b}
     // Tore nicht direkt aufeinander stapeln; bei Bedarf zum nächsten passenden Streckenpunkt schieben.
     const minGap=Math.max(12,Math.floor(step*.58));for(let tries=0;tries<8&&g.some(v=>Math.abs(v.i-i)<minGap);tries++)i=Math.min(hi,i+Math.ceil(minGap*.45));
-    g.push({i:i,x:pts[i].x,y:pts[i].y,h:pts[i].h,type:f===0?'drift':f===1?(brake?'brake':'speed'):f===2?'line':'free',ok:false,done:false});
+    g.push({i:i,x:pts[i].x,y:pts[i].y,h:pts[i].h,type:f===0?'drift':f===1?(line?'line':'speed'):f===2?'line':'free',ok:false,done:false});
   }
   resDay.gates=g;
 }
@@ -3104,7 +3105,8 @@ window.researchMainMenu=function(){if(!resDay)return;resDay=null;state='menu';la
 function resHud(){
   const el=$('researchHud');if(!el||!resDay)return;
   const n=resDay.gates.length,d=resDay.gates.filter(g=>g.done).length,f=RES_FOCUS[resDay.f];
-  const h='<div class="q-head"><b>📡 Telemetrie</b><span class="q-badge">'+resDay.hit+'/'+n+'</span></div><small>'+f.ic+' '+f.n+' · Tor '+Math.min(d+1,n)+'/'+n+'</small><div class="q-bar"><i style="width:'+Math.round(d/n*100)+'%"></i></div><button class="btn sec" style="pointer-events:auto;margin-top:6px;padding:5px 9px;font-size:10px" onclick="researchMainMenu()">🏠 Hauptmenü</button>';
+  const tip=resDay.f===2?uiT('Mittig durch das grüne Band – ohne Kontakt','Through the green band in the centre – without contact'):resDay.f===1?uiT('Speed-Gates schnell, die grünen Tore mittig','Speed gates fast, the green gates in the centre'):resDay.f===0?uiT('Am Tor kontrolliert anstellen (Drift)','Set the car into a controlled slide at the gate'):'';
+  const h='<div class="q-head"><b>📡 Telemetrie</b><span class="q-badge">'+resDay.hit+'/'+n+'</span></div><small>'+f.ic+' '+f.n+' · Tor '+Math.min(d+1,n)+'/'+n+'</small><div class="q-bar"><i style="width:'+Math.round(d/n*100)+'%"></i></div>'+(tip?'<small style="display:block;color:#9fe3b6;margin-top:3px">🎯 '+tip+'</small>':'')+'<button class="btn sec" style="pointer-events:auto;margin-top:6px;padding:5px 9px;font-size:10px" onclick="researchMainMenu()">🏠 Hauptmenü</button>';
   el.style.display='block';el.style.pointerEvents='auto';el.className=resDay.hit>=Math.ceil(n*0.85)?'q-done':'';
   if(lastQuestHudHtml!==h){lastQuestHudHtml=h;el.innerHTML=h}
 }
@@ -3172,13 +3174,12 @@ function resGateCheck(){
     let ok=false;
     if(g.type==='drift')ok=dist<HW*0.9&&r>0.3&&slip>0.12;
     else if(g.type==='speed')ok=dist<HW*0.8&&r>=0.7;
-    else if(g.type==='brake')ok=dist<HW*0.9&&r<=0.6&&r>0.15;
     else if(g.type==='line')ok=dist<HW*0.4&&clean;
     else ok=dist<HW*0.7;
     g.ok=ok;if(ok)resDay.hit++;
     if(typeof window.updateResearchGateModelStatus==='function')window.updateResearchGateModelStatus(g,ok);
-    const nm={drift:'Drift-Messung',speed:'Speed-Gate',brake:'Brems-Messung',line:'Ideallinie',free:'Testtor'}[g.type];
-    toast(ok?'✅ '+nm+' erfasst · 📡 '+resDay.hit+'/'+resDay.gates.length:'✖️ '+nm+' verfehlt'+(g.type==='speed'?' (mehr Tempo)':g.type==='brake'?' (Tempo 20–60 %)':g.type==='drift'?' (anstellen)':g.type==='line'?' (mittig, ohne Kontakt)':''));
+    const nm={drift:'Drift-Messung',speed:'Speed-Gate',line:'Ideallinie',free:'Testtor'}[g.type];
+    toast(ok?'✅ '+nm+' erfasst · 📡 '+resDay.hit+'/'+resDay.gates.length:'✖️ '+nm+' verfehlt'+(g.type==='speed'?' (mehr Tempo)':g.type==='drift'?' (anstellen)':g.type==='line'?' (mittig ins grüne Band)':''));
     sndEvent(ok?'gateOk':'gateFail');
     resHud();break;
   }
@@ -3658,7 +3659,7 @@ function recommendPartForConditions(cat,bObj=BI,wId=weather,tType=trackType){
     const score=partPace(cat,i,bObj,wId,tType);
     if(!Number.isFinite(score))return;
     let tag='';
-    if(cat==='engine')tag='✅ '+(p.sp>=1.12?'Hohe Endgeschwindigkeit':(p.acc>=1.2?'Starker Antritt':'Ausgewogen'))+' für '+(tType==='straight'?'lange Geraden':tType==='curved'?'enge Kurven':'diesen Mix');
+    if(cat==='engine')tag='✅ '+(p.sp>=1.12?'Hohe Endgeschwindigkeit':(p.acc>=1.12?'Starker Antritt':'Ausgewogen'))+' für '+(tType==='straight'?'lange Geraden':tType==='curved'?'enge Kurven':'diesen Mix');
     else if(cat==='chassis')tag='✅ '+(p.turn>=1.15?'Agiles Einlenken':(p.dmg<0.9?'Robust bei Einschlägen':'Ausgewogen'))+' auf '+(rough?'losen Untergründen':'Asphalt');
     else if(cat==='aero')tag='✅ '+(p.df>=1.25?'Viel Abtrieb':'Wenig Luftwiderstand')+' für '+(tType==='straight'?'lange Geraden':'schnelle Kurven');
     if(!best||score>best.score)best={index:i,name:p.n,tag,score};
@@ -12195,8 +12196,8 @@ Object.assign(I18N.en,{
 "Optimal bei Regen · Verdrängt Wasser & hebt den Nässe-Nachteil fast auf. Die Regenreifen-Profilforschung verbessert genau diesen Reifensatz.": "Ideal in rain · Clears water and almost removes the wet penalty. Rain tyre tread research improves exactly this tyre set.",
 "Spikereifen (Schnee & Eis)": "Studded tyres (snow & ice)",
 "Optimal auf Schnee & im Schneesturm · Krallt sich in Eis, langsamer auf Asphalt": "Ideal on snow & in blizzards · Bites into ice, slower on asphalt",
-"Brutaler Antritt & stärkste Beschleunigung aus engen Kurven, dafür etwas weniger Endgeschwindigkeit": "Fierce launch & strongest acceleration out of tight corners, but a little less top speed",
-"Solide Allrounder-Mischung aus Durchzug und Geschwindigkeit (Startausrüstung)": "Solid all-round mix of pull and speed (starting equipment)",
+"Stärkster Antritt und die beste Beschleunigung aus engen Kurven, dafür klar weniger Endgeschwindigkeit und durstiger – nur auf kurzen, kurvigen Sprints vorn": "Strongest launch and best acceleration out of tight corners, but clearly less top speed and thirstier – only ahead on short, twisty sprints",
+"Ausgewogener Allrounder: auf normalen und langen Etappen schneller als der Sprint-Turbo, nur auf kurzen Sprints knapp dahinter (Startausrüstung)": "Balanced all-rounder: faster than the sprint turbo on normal and long stages, only just behind on short sprints (starting equipment)",
 "Enorme Leistung für kurze bis mittlere Etappen: sehr hohe Endgeschwindigkeit, dafür höherer Spritverbrauch und deutlich trägerer Antritt.": "Huge power for short to medium stages: very high top speed, but higher fuel use and much slower pick-up.",
 "🔬 Effizienter Boost mit niedrigem Verbrauch und starker Beschleunigung; die Mischungsabstimmung verschiebt den Schwerpunkt zwischen Antritt und Endgeschwindigkeit.": "🔬 Efficient boost with low consumption and strong acceleration; mixture tuning shifts the focus between pick-up and top speed.",
 "Panzer-Stahlkäfig (Robust)": "Armoured steel cage (robust)",
@@ -13131,7 +13132,8 @@ Object.assign(I18N.en,{
 "⚙️ Prototyp bauen": "⚙️ Build prototype",
 "🔬 Erforschen": "🔬 Research",
 "Fahrwerks- & Drift-Parcours": "Chassis & drift course",
-"Hochgeschwindigkeits- & Brems-Messung": "High speed & braking measurement",
+"Tempo- & Ideallinien-Messung": "Speed & racing-line measurement",
+"Kombiniertes Programm: schnelle Speed-Gates auf den Geraden und Ideallinien-Tore in den Kurven bringen beide Punktarten, dafür jeweils 30 % weniger Grundbelohnung.": "Combined programme: fast speed gates on the straights and racing-line gates in the corners grant both point types, each with 30 % less base reward.",
 "📅 Woche": "📅 Week",
 "· Dienstag: Forschungstag": "· Tuesday: research day",
 "🔬 Forschungstag starten (Testfahrten)": "🔬 Start research day (test drives)",
@@ -13150,6 +13152,9 @@ Object.assign(I18N.en,{
 "✅ Serienreif:": "✅ Production-ready:",
 "📡 Telemetrie": "📡 Telemetry",
 "· Tor": "· Gate",
+"Mittig durch das grüne Band – ohne Kontakt": "Through the green band in the centre – without contact",
+"Speed-Gates schnell, die grünen Tore mittig": "Speed gates fast, the green gates in the centre",
+"Am Tor kontrolliert anstellen (Drift)": "Set the car into a controlled slide at the gate",
 "🎙️ Ingenieur: PUSH, PUSH, PUSH!": "🎙️ Engineer: PUSH, PUSH, PUSH!",
 "🎙️ Ingenieur: Auto angeschlagen – Tempo raus!": "🎙️ Engineer: car is damaged – ease off!",
 "Auto angeschlagen": "Car is damaged",
@@ -13158,12 +13163,11 @@ Object.assign(I18N.en,{
 "Push verbraucht": "Push used",
 "Push-Call bereit [Q]": "Push call ready [Q]",
 "Drift-Messung": "Drift measurement",
-"Brems-Messung": "Braking measurement",
 "Ideallinie": "Racing line",
 "Testtor": "Test gate",
 "(mehr Tempo)": "(more speed)",
-"(Tempo 20–60 %)": "(speed 20–60 %)",
-"(mittig, ohne Kontakt)": "(centred, no contact)",
+
+"(mittig ins grüne Band)": "(centred in the green band)",
 "🔬 Forschungstag abgebrochen": "🔬 Research day cancelled",
 "🔁 Erneut versuchen": "🔁 Try again",
 "🔬 Forschungstag abgeschlossen": "🔬 Research day complete",
@@ -16297,7 +16301,6 @@ function addResearchGateModels3D(){
   const themes={
     drift:{label:'DRIFT',sub:'SLIP ANGLE / TELEMETRY',color:'#b47cff'},
     speed:{label:'SPEED',sub:'VELOCITY / TELEMETRY',color:'#ff9d2f'},
-    brake:{label:'BRAKE',sub:'BRAKING / TELEMETRY',color:'#ff5364'},
     line:{label:'LINE',sub:'RACING LINE / TELEMETRY',color:'#5fd68a'},
     free:{label:'TEST',sub:'R&D CHECKPOINT',color:'#57d8ff'}
   };
@@ -16348,6 +16351,30 @@ function addResearchGateModels3D(){
     const badge=new T.Mesh(new T.BoxGeometry(2.2,8,18),accentMat);badge.position.set(0,59,0);gate.add(badge);
     for(const z of [-42,-28,-14,0,14,28,42]){
       const lamp=new T.Mesh(lampGeo,ledMat);lamp.position.set(-6.7,68.4,z);gate.add(lamp);
+    }
+    if(g.type==='line'){
+      /* Ideallinien-Tor: Das grüne Bodenband markiert genau die Fahrspur, die als
+         Treffer zählt (mittig, ±40 % der Fahrbahnbreite), damit klar ist, wo man fahren soll. */
+      const laneHalf=HW*0.4,laneLen=24;
+      /* Das Band liegt auf der Fahrbahn (rh) und folgt deren Längsneigung, damit es weder
+         unter der Straße verschwindet noch schräg in der Luft hängt. */
+      const roadY=(typeof rh!=='undefined'&&Number.isFinite(rh[g.i]))?rh[g.i]:tH(g.x,g.y);
+      const pitch=(typeof rh!=='undefined'&&Number.isFinite(rh[g.i-2])&&Number.isFinite(rh[g.i+2]))?Math.atan2(rh[g.i+2]-rh[g.i-2],4*STEP):0;
+      const lane=new T.Group();lane.position.y=roadY-baseY+.35;lane.rotation.z=pitch;gate.add(lane);
+      const bandMat=new T.MeshBasicMaterial({color:'#3ddc84',transparent:true,opacity:.34,depthWrite:false,toneMapped:false});
+      const edgeMat=new T.MeshBasicMaterial({color:'#7bffb8',transparent:true,opacity:.95,depthWrite:false,toneMapped:false});
+      const band=new T.Mesh(new T.PlaneGeometry(laneLen,laneHalf*2),bandMat);
+      band.rotation.x=-Math.PI/2;band.position.set(0,0,0);lane.add(band);
+      for(const s of [-1,1]){
+        const edge=new T.Mesh(new T.PlaneGeometry(laneLen,2.6),edgeMat);
+        edge.rotation.x=-Math.PI/2;edge.position.set(0,.12,s*laneHalf);lane.add(edge);
+        const rail=new T.Mesh(new T.BoxGeometry(laneLen,1.2,1.2),ledMat);
+        rail.position.set(0,2.1,s*laneHalf);lane.add(rail);
+      }
+      for(const dx of [-8,0,8]){
+        const arrow=new T.Mesh(new T.ConeGeometry(3,7.5,3),ledMat);
+        arrow.rotation.z=-Math.PI/2;arrow.position.set(dx,.8,0);lane.add(arrow);
+      }
     }
     gate.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true}});
     g._visualStatusMat=accentMat;g._visualLedMat=ledMat;
