@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v138 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v139 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -10568,7 +10568,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
     raceStats.hbDown=!!hb;
   }
-  /* v138: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
+  /* v139: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
      nach dem Lösen schnell wieder los – blockierte Räder rollen sofort wieder.
      Der Wagen dreht danach nicht wegen eines künstlichen Schlupfwerts weiter,
      sondern wegen seines echten Giermoments. Die alte, träge Aufbauzeit gehörte
@@ -10660,7 +10660,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(vf > maxVf*slopeCap) vf = maxVf*slopeCap;
   if(vf < -160) vf = -160;
 
-  /* ===== v138: Fahrwerk als Zweiachsmodell =====
+  /* ===== v139: Fahrwerk als Zweiachsmodell =====
      Die Längsdynamik (Motor, Bremse, Luftwiderstand) bleibt unverändert. Quer
      wirken jetzt Vorder- und Hinterachse getrennt: Jede Achse erzeugt aus ihrem
      Schlupfwinkel eine Seitenkraft (vereinfachte Pacejka-Kurve), und aus beiden
@@ -10670,7 +10670,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
      sie, Gegenlenken baut Giermoment gegen die Drehung auf. */
   const wGrip = Math.min(1.05, (WEATHERS[weather] ? WEATHERS[weather].gr : 1.0) * st.tireMatch.weatherComp);
   const surfPeakLat = on ? (BI.asphalt ? 176 : 168) : (108 * st.tireMatch.offMult);
-  const gripPeak = Math.max(58, surfPeakLat * st.grip * downforce * wGrip * BI.gr * wheelPenalty);
+  const gripPeak = Math.max(58, surfPeakLat * st.grip * downforce * wGrip * BI.gr * wheelPenalty * 1.15);
   /* Auf Asphalt liegt der Haftungspeak bei ~7°, auf losem Grund bei ~10°:
      dort muss man das Auto weiter anstellen, bevor es wirklich schiebt. */
   const baseSlipAngle = on ? (BI.asphalt ? 0.115 : 0.14) : 0.175;
@@ -10687,15 +10687,15 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   /* Lenkung: digital aufgebaut, mit weniger Radeinschlag bei Tempo. So kann
      Volleinschlag bei 300 nicht mehr schlagartig das Heck herumreißen. */
   car.st += (tgt - car.st) * Math.min(1, (7.6 - 3.0 * Math.min(1, Math.abs(vf) / 300)) * dt);
-  const maxSteer = 0.72 - 0.30 * Math.min(1, Math.abs(vf) / 320);
+  const maxSteer = 0.68 - 0.36 * Math.min(1, Math.abs(vf) / 320);
   const delta = car.st * maxSteer;
   const revSign = vf < -0.5 ? -1 : 1;
 
   /* Lastverteilung: Beschleunigen nimmt der Vorderachse Last, Bremsen und
      Gaswegnehmen verlagern sie nach vorn. Die Achslast bestimmt die Haftung. */
-  const liftOff = (gas <= 0.02 && brake <= 0.02 && Math.abs(vf) > 45) ? 55 : 0;
+  const liftOff = (gas <= 0.02 && brake <= 0.02 && Math.abs(vf) > 45) ? 18 : 0;
   const axEst = gas * driveAccel * gearPull * 0.55 - brake * 150 - liftOff - (hb ? 80 : 0);
-  const loadShift = Math.max(-0.16, Math.min(0.22, axEst * 0.0009));
+  const loadShift = Math.max(-0.12, Math.min(0.22, axEst * 0.0009));
   let frontCap = gripPeak * (0.54 - loadShift) * (0.98 + 0.10 * (agility - 1)) * (1 - 0.26 * frontMissing);
   let rearCap = gripPeak * (0.46 + loadShift) * (1.02 - 0.06 * (agility - 1)) * (1 - 0.30 * rearMissing) * stabilityAtSpeed;
 
@@ -10746,6 +10746,13 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     car.fyR *= Math.exp(-dt * 2);
     car.yr *= Math.exp(-dt * 0.25);
   }
+  if(!airborne){
+    /* Stabilitätsdämpfung: Bei schnellem Lastwechsel darf der Wagen nicht in
+       einen langen, unkontrollierten Slide fallen. Mit wachsendem Schlupf
+       nimmt die Dämpfung ab, damit ein Handbremsen-Drift erhalten bleibt. */
+    const lateralDamp = 2.2 * Math.max(0.25, 1 - Math.abs(vr) / 70);
+    vr *= Math.exp(-lateralDamp * dt);
+  }
   car.yr = Math.max(-4.2, Math.min(4.2, car.yr));
 
   /* Querschlupf kostet Tempo: Je weiter das Auto quer steht, desto stärker
@@ -10763,8 +10770,8 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   const lowSpeed = Math.max(0, 1 - Math.abs(vf) / 25);
   if(lowSpeed > 0.001 && !airborne){
     const kinYaw = vf * Math.tan(delta) / WHEELBASE;
-    car.yr += (kinYaw - car.yr) * Math.min(1, dt * 10 * lowSpeed);
-    vr *= Math.exp(-dt * 5 * lowSpeed);
+    car.yr += (kinYaw - car.yr) * Math.min(1, dt * 18 * lowSpeed);
+    vr *= Math.exp(-dt * 12 * lowSpeed);
   }
 
   if(missTotal > 0 && Math.abs(vf) > 15 && !airborne){
