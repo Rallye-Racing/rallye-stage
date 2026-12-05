@@ -10750,14 +10750,12 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(!airborne){
     /* FH6-Handling: Im Alltag hohe, lineare Seitenführung; erst bei großem
        Driftwinkel greift eine milde Stabilisierung. Der Handbremsen-Drift
-       bleibt bis ca. 35° offen. */
+       bleibt bis 36° offen. */
     const bodySlip = Math.abs(Math.atan2(vr, Math.max(20, Math.abs(vf))));
     const driftAmount = Math.min(1, bodySlip / 0.62);
     const lateralDamp = 6.0 * Math.max(0, 1 - bodySlip / 0.55) * (1 - 0.95 * sFactor);
     vr *= Math.exp(-lateralDamp * dt);
     car.yr *= Math.exp(-dt * (0.35 + 0.90 * driftAmount) * (1 - 0.45 * sFactor));
-    const maxLateral = 1.20 * Math.abs(vf);
-    if(Math.abs(vr) > maxLateral) vr = Math.sign(vr) * maxLateral;
   }
   /* Fangzone: Die Handbremse nimmt dem Heck Haftung, das Giermoment der
      Vorderachse dreht den Wagen in den Drift. Sobald das Auto quer steht,
@@ -10771,6 +10769,8 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     const catchZone = Math.max(0, driftAbs - 0.52);
     const yawHold = 5.0 * holdZone + 40.0 * catchZone;
     if(yawHold > 0) car.yr *= Math.exp(-yawHold * dt);
+    /* Nur ein Notventil gegen numerische Ausreißer; im Vorwärtsdrift liegt
+       der Winkel mit 36° klar darunter. */
     const maxLateral = 1.20 * Math.abs(vf);
     if(Math.abs(vr) > maxLateral) vr = Math.sign(vr) * maxLateral;
   }
@@ -10814,7 +10814,10 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     const vf2=car.vx*cc+car.vy*ss, vr2=-car.vx*ss+car.vy*cc;
     const beta=Math.atan2(vr2, Math.max(20,Math.abs(vf2)));
     const DRIFT_MAX=0.63;
-    if(Math.abs(beta)>DRIFT_MAX){
+    /* Nur vorwärts: Beim Rückwärtsfahren zeigt die Karosserie gegen die
+       Fahrtrichtung, dort würde dieselbe Korrektur in die Drehung schieben.
+       In der Luft gibt es keine Reifen – der Sprung darf sich weiter drehen. */
+    if(!airborne && vf2>0 && Math.abs(beta)>DRIFT_MAX){
       car.a+=beta-Math.sign(beta)*DRIFT_MAX;
       car.yr*=Math.exp(-dt*12);
     }
@@ -10825,7 +10828,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   { // Raddrehung: Phase folgt der Vorwärtsgeschwindigkeit; Handbremse blockiert die Hinterräder
     const wStep=vf*dt*0.12;
     car.wpF=((car.wpF||0)+wStep)%1000;
-    if(!(play&&hb&&Math.abs(vf)>0))car.wpR=((car.wpR||0)+wStep)%1000;
+    if(!(play&&car.hbSlip>0.02&&Math.abs(vf)>0))car.wpR=((car.wpR||0)+wStep)%1000;
   }
 
   if(car.z <= 0){
