@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v163 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v164 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -20593,12 +20593,12 @@ function carHide(h){
 const CK={root:null,wheel:null,tex:null,cv:null,cx:null,bg:null,infoTex:null,infoCv:null,infoCx:null,auxCv:null,auxCx:null,auxTex:null,hoodMat:null,bodyMat:null,rpm:950,n:0,needles:[],needleValues:[0,0,0],auxNeedles:[],auxValues:[0,0,0],cabinLights:[]};
 const CK_EYE=[-6.05,17.05,-3.35]; /* Augenpunkt 1.6 Einheiten höher als 15.45 -> mehr Sicht auf die Straße */
 const CK_DIAL_Z=[-6.09,-3.40,-0.71];
-/* v161: Hände am Lenkrad, Handbremse und Schalthebel.
+/* v164: Hände am Lenkrad, Handbremse und Schalthebel.
    Die Hände sitzen im Cockpit-Raum (nicht im Lenkrad) und werden in
-   cockpitControls() an die aktuelle Lenkraddrehung gesetzt; die Unterarme
-   spannen sich dabei von den Schultern zum Handgelenk. */
+   cockpitControls() an die aktuelle Lenkraddrehung gesetzt; die Arme laufen in
+   Ober- und Unterarm vom festen Ellbogen zum mitdrehenden Handgelenk. */
 const CK_HAND_ANG=[Math.PI/2+0.80,Math.PI/2-0.80]; /* 10 und 2 Uhr am Kranz */
-const CK_HAND_R=1.96,CK_HAND_WRIST=.95;
+const CK_HAND_R=1.96;
 const CK_WHEEL_POS=new T.Vector3(0.95,11.85,-3.40);
 const CK_WHEEL_Q=(()=>{
   const tilt=24*Math.PI/180;
@@ -20607,9 +20607,11 @@ const CK_WHEEL_Q=(()=>{
     new T.Vector3(Math.sin(tilt),Math.cos(tilt),0),
     new T.Vector3(-Math.cos(tilt),Math.sin(tilt),0)));
 })();
-const CK_ELBOW=[new T.Vector3(-3.30,10.90,-6.60),new T.Vector3(-3.30,10.90,0.40)];
+const CK_SHOULDER=[new T.Vector3(-6.05,12.55,-5.45),new T.Vector3(-6.05,12.55,-1.25)];
+const CK_ELBOW=[new T.Vector3(-2.55,10.95,-6.35),new T.Vector3(-2.55,10.95,-0.35)];
 const _ckSpin=new T.Quaternion(),_ckQ=new T.Quaternion(),_ckZAxis=new T.Vector3(0,0,1),_ckUp=new T.Vector3(0,1,0);
 const _ckV=new T.Vector3(),_ckW=new T.Vector3(),_ckD=new T.Vector3();
+const _ckT=new T.Vector3(),_ckN=new T.Vector3(),_ckM=new T.Vector3(),_ckS=new T.Vector3();
 function cpNorm(v){const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]}
 function cpCross(a,b){return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
 function cpBasis(d){const up=Math.abs(d[1])>.95?[1,0,0]:[0,1,0],z=cpNorm(cpCross(d,up));return[d,cpCross(z,d),z]}
@@ -20941,40 +20943,117 @@ function cockpitBuild(){
   mark.rotation.z=Math.PI/2-.11;wr.add(mark);
   wp.add(wr);root.add(wp);CK.wheel=wr;
 
-  /* --- v161: Hände am Lenkrad --- */
-  const glove=std('#c3c7cc',.06,.62,'#2a2c31'),gloveHi=std('#a9aeb5',.10,.55,'#24262b');
-  const suit=std('#2b2d34',.05,.78,'#14161a');
-  /* Die Hand wird im Kranzpunkt aufgebaut: innen zeigt +y nach außen (radial),
-     +x läuft am Kranz entlang, +z zum Fahrer. Die Drehung um die Basisachse
-     stellt die Hand an ihre Uhrzeit-Position. */
-  const buildHand=ang=>{
+  /* --- v164: Hände und Arme am Lenkrad, komplett neu modelliert ---
+     Maßstab am Kranz: das Rohr ist 0.35 dick (rund 7 cm), eine Hand rund
+     10 cm breit. Die Hand liegt mit dem Handrücken außen auf dem Kranz, die
+     Finger greifen um das Rohr, der Daumen liegt auf der Fahrerseite.
+     Lokales Handsystem: +y radial nach außen, +x am Kranz entlang, +z zum Fahrer. */
+  const glove=std('#bcc1c8',.04,.52,'#131519');
+  const glovePanel=std('#848a93',.05,.58,'#121417');
+  const gloveGuard=std('#5e646d',.18,.44,'#16181b');
+  const gloveTrim=std('#8a2d22',.06,.55,'#1e0503');
+  const suit=std('#39404a',.04,.8,'#101215');
+  const suitPanel=std('#4a525d',.05,.74,'#14171b');
+  const RIM_R=.35,GRIP_R=RIM_R+.122;
+  /* Rundes Knochenstück zwischen zwei Punkten: Zylinder mit Kugelenden, damit
+     Fingerglieder und Oberarm nicht wie Stäbe wirken. */
+  const bone=(p0,p1,r0,r1,mat)=>{
+    const g=new T.Group(),d=new T.Vector3().subVectors(p1,p0),len=d.length()||.001;
+    const c=new T.Mesh(new T.CylinderGeometry(r1,r0,len,12,1),mat);
+    c.position.copy(p0).addScaledVector(d,.5);
+    c.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.clone().normalize());
+    const s0=new T.Mesh(new T.SphereGeometry(r0,12,8),mat),s1=new T.Mesh(new T.SphereGeometry(r1,12,8),mat);
+    s0.position.copy(p0);s1.position.copy(p1);
+    g.add(c,s0,s1);return g;
+  };
+  const gripPt=(th,x)=>new T.Vector3(x,Math.sin(th)*GRIP_R,Math.cos(th)*GRIP_R);
+  const buildHand=(ang,side)=>{
     const g=new T.Group();
     const h=new T.Group();h.rotation.z=ang-Math.PI/2;g.add(h);
-    /* Faust/Handrücken außen auf dem Kranz. */
-    const back=new T.Mesh(new T.CapsuleGeometry(.17,.30,8,16),glove);
-    back.rotation.z=Math.PI/2;back.scale.set(1,1,1.22);back.position.set(0,.42,.06);h.add(back);
-    /* Ziernaht über den Handrücken. */
-    const seam=new T.Mesh(new T.BoxGeometry(.30,.012,.05),M.red);
-    seam.position.set(0,.585,.06);h.add(seam);
-    /* Vier Finger, die um den Kranz greifen. */
-    for(let i=0;i<4;i++){
-      const f=new T.Mesh(new T.TorusGeometry(.355,.060,7,14,2.3),glove);
-      f.rotation.y=Math.PI/2;f.position.set((i-1.5)*.148,0,0);h.add(f);
+    /* Handrücken: flache Polsterfläche, die außen auf dem Kranz aufliegt und
+       den Handrücken über dem Rohr zeigt. */
+    const back=new T.Mesh(new T.SphereGeometry(1,20,14),glove);
+    back.scale.set(.41,.19,.35);back.position.set(0,.52,.06);h.add(back);
+    /* Knöchelreihe am vorderen Rand des Handrückens – gibt der Faust Kontur. */
+    for(let f=0;f<4;f++){
+      const kb=new T.Mesh(new T.SphereGeometry(.070,12,9),glove);
+      kb.scale.set(1.10,.70,.85);kb.position.set((f-1.5)*.285,.575,-.08);h.add(kb);
     }
-    /* Daumen innen am Handballen, leicht nach vorn. */
-    const th=new T.Mesh(new T.CapsuleGeometry(.078,.20,6,10),glove);
-    th.position.set(-.24,.24,.34);
-    th.quaternion.setFromUnitVectors(_ckUp,new T.Vector3(-.30,-.40,.87).normalize());h.add(th);
-    /* Stulpe am Handgelenk. */
-    const cuff=new T.Mesh(new T.CapsuleGeometry(.185,.22,6,14),gloveHi);
-    cuff.rotation.x=Math.PI/2;cuff.position.set(0,.40,.54);h.add(cuff);
+    /* Abgesetztes Lederpanel auf dem Handrücken. */
+    const panel=new T.Mesh(new T.SphereGeometry(1,18,12),glovePanel);
+    panel.scale.set(.26,.060,.22);panel.position.set(0,.715,.10);h.add(panel);
+    /* Daumenballen. */
+    const ball=new T.Mesh(new T.SphereGeometry(1,16,12),glovePanel);
+    ball.scale.set(.18,.12,.15);ball.position.set(side*.31,.48,.28);h.add(ball);
+    /* Vier Finger greifen über die Vorderseite des Kranzes nach innen; die
+       Knöchel sitzen am vorderen Rand des Handrückens. */
+    for(let f=0;f<4;f++){
+      const x=(f-1.5)*.285,r=.098-(f===3?.012:0);
+      const kn=gripPt(2.00,x);
+      const guard=new T.Mesh(new T.SphereGeometry(.100,12,8),gloveGuard);
+      guard.scale.set(1.15,.50,.95);guard.position.copy(kn).add(new T.Vector3(0,.045,-.01));h.add(guard);
+      const mid=gripPt(2.85,x),tip=gripPt(3.62,x);
+      h.add(bone(kn,mid,r,r*.97,glove),bone(mid,tip,r*.97,r*.80,glove));
+      const pad=new T.Mesh(new T.SphereGeometry(r*.80,10,8),glovePanel);
+      pad.position.copy(tip);h.add(pad);
+    }
+    /* Daumen auf der Fahrerseite, in zwei Gliedern um den Kranz. */
+    const t0=new T.Vector3(side*.32,.46,.32),t1=new T.Vector3(side*.46,.16,.52),t2=new T.Vector3(side*.44,-.04,.34);
+    h.add(bone(t0,t1,.130,.118,glove),bone(t1,t2,.118,.102,glovePanel));
+    const tpad=new T.Mesh(new T.SphereGeometry(.10,10,8),glovePanel);tpad.position.copy(t2);h.add(tpad);
     return g;
   };
-  CK.hands=[buildHand(CK_HAND_ANG[0]),buildHand(CK_HAND_ANG[1])];CK.arms=[];
+  CK.hands=[buildHand(CK_HAND_ANG[0],1),buildHand(CK_HAND_ANG[1],-1)];
+  CK.arms=[];
   for(let i=0;i<2;i++){
-    const arm=new T.Mesh(new T.CylinderGeometry(.155,.26,1,12),suit);
-    arm.scale.set(1,1,1);CK.arms.push(arm);root.add(arm);root.add(CK.hands[i]);
+    const sh=CK_SHOULDER[i],el=CK_ELBOW[i];
+    /* Oberarm und Ellbogen stehen fest im Cockpit, nur der Unterarm folgt der Hand. */
+    root.add(bone(sh,el,.42,.33,suit));
+    const elbow=new T.Mesh(new T.SphereGeometry(.33,14,10),suit);elbow.position.copy(el);root.add(elbow);
+    const fold=new T.Mesh(new T.TorusGeometry(.34,.042,8,20),suitPanel);
+    fold.position.copy(el);fold.quaternion.setFromUnitVectors(_ckZAxis,new T.Vector3().subVectors(el,sh).normalize());root.add(fold);
+    const fore1=new T.Mesh(new T.CylinderGeometry(.305,.34,1,14,1),suit);
+    const fore2=new T.Mesh(new T.CylinderGeometry(.255,.305,1,14,1),suit);
+    const joint=new T.Mesh(new T.SphereGeometry(.305,14,10),suit);
+    /* Stulpe sitzt am Unterarm, nicht an der Hand: so folgt sie der Armrichtung
+       und bildet keinen Teller quer vor dem Handgelenk. */
+    const cuff=new T.Mesh(new T.CylinderGeometry(.262,.335,1,16,1),glove);
+    const cuffRing=new T.Mesh(new T.TorusGeometry(.292,.014,8,22),gloveTrim);
+    root.add(fore1,fore2,joint,cuff,cuffRing);root.add(CK.hands[i]);
+    CK.arms.push({a:fore1,b:fore2,joint,cuff,cuffRing});
   }
+  /* Die Hand besteht aus vielen kleinen Teilen. Für die Zeichenlast wird jedes
+     Handteil je Material zu einem Mesh zusammengefasst; die Lage bleibt in der
+     Handgruppe, die pro Frame gesetzt wird. */
+  const mergeHandParts=grp=>{
+    grp.updateWorldMatrix(true,true);
+    const inv=new T.Matrix4().copy(grp.matrixWorld).invert(),byMat=new Map(),old=[];
+    grp.traverse(o=>{
+      if(!o.isMesh)return;
+      const ge=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+      ge.applyMatrix4(new T.Matrix4().multiplyMatrices(inv,o.matrixWorld));
+      let a=byMat.get(o.material);if(!a)byMat.set(o.material,a=[]);
+      a.push(ge);old.push(o);
+    });
+    for(const o of old)o.parent.remove(o);
+    for(const [mat,geos] of byMat){
+      let n=0;for(const g of geos)n+=g.attributes.position.count;
+      const pos=new Float32Array(n*3),nor=new Float32Array(n*3),uv=new Float32Array(n*2);
+      let off=0;
+      for(const g of geos){
+        pos.set(g.attributes.position.array,off*3);
+        nor.set(g.attributes.normal.array,off*3);
+        if(g.attributes.uv)uv.set(g.attributes.uv.array,off*2);
+        off+=g.attributes.position.count;g.dispose();
+      }
+      const geo=new T.BufferGeometry();
+      geo.setAttribute('position',new T.BufferAttribute(pos,3));
+      geo.setAttribute('normal',new T.BufferAttribute(nor,3));
+      geo.setAttribute('uv',new T.BufferAttribute(uv,2));
+      grp.add(new T.Mesh(geo,mat));
+    }
+  };
+  CK.hands.forEach(mergeHandParts);
 
   /* --- v161: Mittelkonsole mit Handbremse und Schalthebel --- */
   box(M.dash,[1.95,9.50,-0.75],[1.86,.66,2.50]);
@@ -21334,26 +21413,45 @@ function cockpitUpdate(show){
   if(CK.n%6===0)cockpitInfo();
   cockpitControls(gear,Math.min(.05,Math.max(.001,typeof frameDt==='number'?frameDt:1/60)));
 }
-/* Hände am Lenkrad, Handbremse und Schalthebel positionieren (v161).
-   Die Hand folgt der Lenkraddrehung, der Unterarm verbindet Schulter und
-   Handgelenk. Handbremse und Schalthebel bilden Eingabe und Gang ab. */
+/* Hände am Lenkrad, Handbremse und Schalthebel positionieren (v164).
+   Die Hand folgt der Lenkraddrehung; der Unterarm läuft in zwei leicht
+   gewölbten Gliedern vom Ellbogen zum Handgelenk. Handbremse und Schalthebel
+   bilden Eingabe und Gang ab. */
 function cockpitControls(gear,dt){
   if(!CK.root||!CK.hands)return;
   _ckSpin.setFromAxisAngle(_ckZAxis,CK.wheel?CK.wheel.rotation.z:0);
   _ckQ.copy(CK_WHEEL_Q).multiply(_ckSpin);
+  /* Ein Knochenstück wird auf Länge und Richtung zwischen zwei Punkten gelegt. */
+  const placeBone=(mesh,p0,p1)=>{
+    _ckT.subVectors(p1,p0);
+    const l=_ckT.length()||.001;
+    mesh.position.copy(p0).addScaledVector(_ckT,.5);
+    mesh.scale.set(1,l,1);
+    mesh.quaternion.setFromUnitVectors(_ckUp,_ckT.divideScalar(l));
+  };
   for(let i=0;i<CK.hands.length;i++){
     const h=CK.hands[i],a=CK_HAND_ANG[i];
     _ckV.set(Math.cos(a)*CK_HAND_R,Math.sin(a)*CK_HAND_R,0)
       .applyQuaternion(_ckSpin).applyQuaternion(CK_WHEEL_Q).add(CK_WHEEL_POS);
     h.position.copy(_ckV);h.quaternion.copy(_ckQ);
-    _ckW.set(0,.42,CK_HAND_WRIST).applyAxisAngle(_ckZAxis,a-Math.PI/2).applyQuaternion(_ckQ).add(_ckV);
-    _ckD.subVectors(_ckW,CK_ELBOW[i]);
+    _ckW.set(0,.34,.55).applyAxisAngle(_ckZAxis,a-Math.PI/2).applyQuaternion(_ckQ).add(_ckV);
+    const el=CK_ELBOW[i],A=CK.arms[i];
+    _ckD.subVectors(_ckW,el);
     const len=_ckD.length()||1;
-    const arm=CK.arms[i];
-    arm.position.copy(CK_ELBOW[i]).addScaledVector(_ckD,.5);
     _ckD.divideScalar(len);
-    arm.quaternion.setFromUnitVectors(_ckUp,_ckD);
-    arm.scale.set(1,len,1);
+    /* Leichte Wölbung senkrecht zur Armachse: der Unterarm hängt durch und
+       bleibt kein gerader Stab. */
+    _ckN.set(_ckD.y*_ckD.x,_ckD.y*_ckD.y-1,_ckD.y*_ckD.z);
+    if(_ckN.lengthSq()<1e-6)_ckN.set(0,0,1);else _ckN.normalize();
+    _ckM.copy(el).addScaledVector(_ckD,len*.46).addScaledVector(_ckN,len*.15);
+    placeBone(A.a,el,_ckM);
+    placeBone(A.b,_ckM,_ckW);
+    A.joint.position.copy(_ckM);
+    /* Handschuhstulpe als kurzes Band am Handgelenk, ausgerichtet an der Armachse. */
+    _ckS.copy(_ckW).addScaledVector(_ckD,-.42);
+    placeBone(A.cuff,_ckS,_ckW);
+    A.cuffRing.position.copy(_ckW).addScaledVector(_ckD,-.24);
+    A.cuffRing.quaternion.setFromUnitVectors(_ckZAxis,_ckD);
   }
   /* Handbremse: gezogene Taste klappt den Griff zum Fahrer. */
   const hbOn=!!(keys.Space||touch.h||padInput.handbrake);
