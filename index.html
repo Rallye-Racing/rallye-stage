@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v159 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v160 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -979,7 +979,7 @@ function gyroCalibrate(){
 /* Umschauen: liefert die zusätzliche Kamera-Drehung (Radiant) aus der
    Gerätehaltung – null, wenn keine frischen Sensordaten oder nichts zu drehen. */
 function gyroLookRad(){
-  if(!gyroLook||!gyroSteer||!gyro.on||!gyro.valid)return null;
+  if(!gyroLook||!gyro.on||!gyro.valid)return null;
   /* Umschauen gibt es nur in der Cockpit-Perspektive (Kamera-Modus 1);
      Verfolger- und Stoßstangen-Kamera bleiben starr. */
   if(typeof window.getCamMode!=='function'||window.getCamMode()!==1)return null;
@@ -1000,30 +1000,46 @@ function gyroValue(){
   gyro.val+=(v-gyro.val)*Math.min(1,(Number(frameDt)||1/60)*12);
   return Math.max(-1,Math.min(1,gyro.val));
 }
+/* Sensor nur so lange hören, wie ihn eine der beiden Funktionen braucht. */
+function gyroReleaseIfUnused(){if(!gyroSteer&&!gyroLook)gyroDetach()}
+/* iOS 13+: Zugriff muss aus einer Nutzeraktion heraus erfragt werden.
+   Gibt true zurück, wenn die Freigabe asynchron läuft. */
+function gyroPermit(cb){
+  const D=window.DeviceOrientationEvent;
+  if(D&&typeof D.requestPermission==='function'){
+    try{D.requestPermission().then(r=>cb(r==='granted')).catch(()=>cb(false));return true}catch(e){}
+  }
+  return false;
+}
+function gyroPermitFailed(){if(typeof toast==='function')toast('Zugriff auf den Bewegungssensor wurde abgelehnt.')}
 window.setGyroSteer=function(on){
   if(on){
     if(!gyroSupported()){if(typeof toast==='function')toast('Auf diesem Gerät ist kein Neigungssensor verfügbar.');return}
-    const D=window.DeviceOrientationEvent;
-    if(D&&typeof D.requestPermission==='function'){
-      /* iOS 13+: Zugriff muss aus einer Nutzeraktion heraus erfragt werden. */
-      try{
-        D.requestPermission().then(r=>{
-          if(r!=='granted'){
-            gyroSteer=false;gyroDetach();persistAssistSettings();
-            if(typeof toast==='function')toast('Zugriff auf den Bewegungssensor wurde abgelehnt.');
-          }else{gyroSteer=true;gyro.valid=false;gyroAttach();persistAssistSettings()}
-          if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
-        }).catch(()=>{});
-        return;
-      }catch(e){}
-    }
+    if(gyroPermit(ok=>{
+      if(ok){gyroSteer=true;gyro.valid=false;gyroAttach()}
+      else{gyroSteer=false;gyroReleaseIfUnused();gyroPermitFailed()}
+      persistAssistSettings();
+      if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+    }))return;
     gyroSteer=true;gyro.valid=false;gyroAttach();
-  }else{gyroSteer=false;gyroDetach()}
+  }else{gyroSteer=false;gyroReleaseIfUnused()}
   persistAssistSettings();
   if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
 };
+/* Umschauen braucht nur den Bewegungssensor, nicht die Neigungslenkung –
+   es lässt sich deshalb auch allein einschalten. */
 window.setGyroLook=function(on){
-  gyroLook=!!on;persistAssistSettings();
+  if(on){
+    if(!gyroSupported()){if(typeof toast==='function')toast('Auf diesem Gerät ist kein Bewegungssensor verfügbar.');return}
+    if(gyroPermit(ok=>{
+      if(ok){gyroLook=true;gyro.valid=false;gyroAttach()}
+      else{gyroLook=false;gyroReleaseIfUnused();gyroPermitFailed()}
+      persistAssistSettings();
+      if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+    }))return;
+    gyroLook=true;gyro.valid=false;gyroAttach();
+  }else{gyroLook=false;gyroReleaseIfUnused()}
+  persistAssistSettings();
   if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
 };
 window.setGyroInvert=function(on){
@@ -1043,8 +1059,12 @@ window.gyroCalibrateNow=function(){
   if(typeof toast==='function')toast('Neutralstellung übernommen – Gerät gerade halten.');
   if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
 };
-/* Gespeicherte Einstellung beim Start anwenden (nur mit Sensor). */
-try{if(gyroSteer&&gyroSupported())gyroAttach();else if(gyroSteer)gyroSteer=false;}catch(e){}
+/* Gespeicherte Einstellungen beim Start anwenden (nur mit Sensor).
+   Der Sensor läuft auch, wenn nur das Umschauen eingeschaltet ist. */
+try{
+  if(gyroSupported()){if(gyroSteer||gyroLook)gyroAttach()}
+  else{gyroSteer=false;gyroLook=false}
+}catch(e){}
 
 /* ---- UI-Schriftgröße & Vollbild ---- */
 let uiFontScale=1;
@@ -6913,14 +6933,14 @@ window.openGameplaySettings=function(){
       '<button class="btn sm '+(gyroInvert?'':'sec')+'" onclick="window.setGyroInvert('+(!gyroInvert)+')">🔄 Richtung umkehren</button>'+
       '<button class="btn sm sec" onclick="window.gyroCalibrateNow()">🎯 Neutralstellung</button>'+
     '</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
+      '<button class="btn sm '+(gyroLook?'':'sec')+'" onclick="window.setGyroLook('+(!gyroLook)+')">'+(gyroLook?'👀 Umschauen (Cockpit): An':'👀 Umschauen (Cockpit): Aus')+'</button>'+
+    '</div>'+
     (gyroSteer
-      ?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
-         '<button class="btn sm '+(gyroLook?'':'sec')+'" onclick="window.setGyroLook('+(!gyroLook)+')">'+(gyroLook?'👀 Umschauen (Cockpit): An':'👀 Umschauen (Cockpit): Aus')+'</button>'+
-       '</div>'+
-       '<label style="'+lab+'">📐 Neige-Empfindlichkeit: <b id="gyroSensValue">'+Math.round(gyroSens*100)+' %</b></label>'+
-       '<input type="range" min="50" max="200" step="5" value="'+Math.round(gyroSens*100)+'" style="width:100%" oninput="window.setGyroValue(\'sens\',this.value)">'+
-       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. Mit „Umschauen“ (nur in der Cockpit-Perspektive) schaut die Kamera mit, wenn du das Gerät zur Seite drehst oder nach oben/unten neigst. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei nach vorn ausrichten.</p>'
-      :'<p style="'+hint+'">Gerät seitlich kippen statt Tasten zu drücken. Wird nur auf Geräten mit Bewegungssensor angezeigt.</p>')
+      ?'<label style="'+lab+'">📐 Neige-Empfindlichkeit: <b id="gyroSensValue">'+Math.round(gyroSens*100)+' %</b></label>'+
+       '<input type="range" min="50" max="200" step="5" value="'+Math.round(gyroSens*100)+'" style="width:100%" oninput="window.setGyroValue(\'sens\',this.value)">'
+      :'')+
+    '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. Mit „Umschauen“ schaut die Kamera mit, wenn du das Gerät drehst – das geht auch ohne Neigungslenkung und wirkt nur in der Cockpit-Perspektive. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei nach vorn ausrichten.</p>'
   ):'';
   showCard('<h1>🎮 Gameplay</h1>'+
     '<label style="'+lab+'">📷 Kamera</label>'+
