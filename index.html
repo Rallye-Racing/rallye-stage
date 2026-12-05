@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v142 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v143 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -10421,7 +10421,7 @@ let simDt=1/60;
 const WHEELBASE=44, A_WB=21.5, B_WB=22.5, YAW_INERTIA=400;
 /* 4WD: Bei blockierter Hinterachse behält die Vorderachse einen kleinen
    Kraftanteil; Wheelspin kostet zusätzlich Vortrieb. */
-const FRONT_DRIVE_SHARE=0.10, WHEELSPIN_DRIVE_LOSS=0.35;
+const FRONT_DRIVE_SHARE=0.18, WHEELSPIN_DRIVE_LOSS=0.35;
 /* Vereinfachte Pacejka-Kurve: steigt bis zum Haftungspeak, fällt danach auf
    das Rutschplateau ab. alpha in rad, peak in Spiel-Einheiten/s². */
 function tyreLateral(alpha, peak, peakSlip){
@@ -10568,13 +10568,13 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
     raceStats.hbDown=!!hb;
   }
-  /* v142: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
+  /* v143: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
      nach dem Lösen schnell wieder los – blockierte Räder rollen sofort wieder.
      Der Wagen dreht danach nicht wegen eines künstlichen Schlupfwerts weiter,
      sondern wegen seines echten Giermoments. Die alte, träge Aufbauzeit gehörte
      zum künstlichen Drift-Hack. */
-  const HB_RELEASE_HOLD = 0.06, HB_RELEASE_DECAY = 7.0;
-  const HB_BUILD_RATE = 4.2;
+  const HB_RELEASE_HOLD = 0.04, HB_RELEASE_DECAY = 12.0;
+  const HB_BUILD_RATE = 9.0;
   if(hb && !airborne){
     car.hbSlip=Math.min(1,car.hbSlip+dt*HB_BUILD_RATE);
     car.hbFree=0;
@@ -10653,14 +10653,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(!airborne) drag += missTotal * 0.35;
   /* v135: Beim Driften bremst der Reibungsverlust die Vorwärtsfahrt weniger stark ab,
      damit der Schwung durch die Rutschphase erhalten bleibt (0.38 -> 0.30). */
-  vf *= Math.exp(-(drag + (airborne ? 0 : 0.30 * sFactor)) * dt);
+  vf *= Math.exp(-(drag + (airborne ? 0 : 0.12 * sFactor)) * dt);
 
   const aeroStraightPenalty = Math.max(0,st.aero-1)*0.055*Math.min(1,Math.abs(vf)/260);
   const maxVf = 405 * SPD_K * st.topSpd * wheelPenalty / (st.aeroDrag*(1+aeroStraightPenalty));
   if(vf > maxVf*slopeCap) vf = maxVf*slopeCap;
   if(vf < -160) vf = -160;
 
-  /* ===== v142: Fahrwerk als Zweiachsmodell =====
+  /* ===== v143: Fahrwerk als Zweiachsmodell =====
      Die Längsdynamik (Motor, Bremse, Luftwiderstand) bleibt unverändert. Quer
      wirken jetzt Vorder- und Hinterachse getrennt: Jede Achse erzeugt aus ihrem
      Schlupfwinkel eine Seitenkraft (vereinfachte Pacejka-Kurve), und aus beiden
@@ -10694,7 +10694,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   /* Lastverteilung: Beschleunigen nimmt der Vorderachse Last, Bremsen und
      Gaswegnehmen verlagern sie nach vorn. Die Achslast bestimmt die Haftung. */
   const liftOff = (gas <= 0.02 && brake <= 0.02 && Math.abs(vf) > 45) ? 7 : 0;
-  const axEst = gas * driveAccel * gearPull * 0.55 - brake * 150 - liftOff - (hb ? 80 : 0);
+  const axEst = gas * driveAccel * gearPull * 0.55 - brake * 150 - liftOff - (hb ? 40 : 0);
   const loadShift = Math.max(-0.07, Math.min(0.22, axEst * 0.0009));
   let frontCap = gripPeak * (0.54 - loadShift) * (0.98 + 0.10 * (agility - 1)) * (1 - 0.26 * frontMissing);
   let rearCap = gripPeak * (0.50 + loadShift) * (1.02 - 0.06 * (agility - 1)) * (1 - 0.30 * rearMissing) * stabilityAtSpeed;
@@ -10723,7 +10723,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   /* Handbremse: blockierte Hinterräder verlieren fast alle Seitenführung.
      Das Heck kommt, weil vorn weiter Haftung da ist – nicht durch eine
      zusätzliche Drehrate. */
-  rearCap *= 1 - 0.34 * sFactor;
+  rearCap *= 1 - 0.65 * sFactor;
   // Bremsen verlagert Last nach vorn und kostet der Vorderachse Seitenhaftung.
   frontCap *= 1 - 0.16 * brake;
 
@@ -10747,17 +10747,22 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     car.yr *= Math.exp(-dt * 0.25);
   }
   if(!airborne){
-    /* Arcade-Stabilität: Der Wagen darf quer stehen, aber nicht frei weg-
-       drehen. Die Querdämpfung hält ihn auf der Linie, die Gierdämpfung
-       nimmt mit dem Driftwinkel zu, und ein Schlupfdeckel begrenzt das
-       Ausbrechen. Der Handbremsen-Drift bleibt spürbar. */
-    const lateralDamp = 3.4 * Math.max(0.3, 1 - Math.abs(vr) / 65);
-    vr *= Math.exp(-lateralDamp * dt);
+    /* FH6-Handling: Im Alltag hohe, lineare Seitenführung; erst bei großem
+       Driftwinkel greift eine milde Stabilisierung. Der Handbremsen-Drift
+       bleibt bis ca. 35° offen. */
     const bodySlip = Math.abs(Math.atan2(vr, Math.max(20, Math.abs(vf))));
-    const driftAmount = Math.min(1, bodySlip / 0.5);
-    car.yr *= Math.exp(-dt * (0.28 + 0.9 * driftAmount));
-    const maxLateral = 0.40 * Math.abs(vf);
+    const driftAmount = Math.min(1, bodySlip / 0.62);
+    const lateralDamp = 1.1 * Math.max(0, 1 - bodySlip / 0.55);
+    vr *= Math.exp(-lateralDamp * dt);
+    car.yr *= Math.exp(-dt * (0.12 + 0.55 * driftAmount));
+    const maxLateral = 0.70 * Math.abs(vf);
     if(Math.abs(vr) > maxLateral) vr = Math.sign(vr) * maxLateral;
+  }
+  /* Forza-Horizon-Drift: Die Handbremse dreht den Wagen mit dem Lenkeinschlag
+     ein; der Impuls ist begrenzt und verschwindet mit dem Lösen der Bremse. */
+  if(!airborne && sFactor > 0.001){
+    const hbSteer = Math.abs(tgt) > 0.02 ? tgt : car.st;
+    car.yr += hbSteer * 4.6 * Math.min(1, Math.abs(vf) / 90) * sFactor * dt;
   }
   car.yr = Math.max(-4.2, Math.min(4.2, car.yr));
 
@@ -10767,7 +10772,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
      weiß. Normale Kurven (unter ~10°) verlieren dadurch kaum Tempo. */
   if(!airborne && Math.abs(vf) > 20){
     const slipCG = Math.atan2(Math.abs(vr), Math.max(30, Math.abs(vf)));
-    const scrub = Math.min(1.0, 0.55 * Math.sin(slipCG) * Math.sin(slipCG)) * (on ? 1 : 1.2);
+    const scrub = Math.min(1.0, 0.30 * Math.sin(slipCG) * Math.sin(slipCG)) * (on ? 1 : 1.2);
     vf *= Math.exp(-scrub * dt);
   }
 
