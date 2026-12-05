@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v158 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v159 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -980,6 +980,9 @@ function gyroCalibrate(){
    Gerätehaltung – null, wenn keine frischen Sensordaten oder nichts zu drehen. */
 function gyroLookRad(){
   if(!gyroLook||!gyroSteer||!gyro.on||!gyro.valid)return null;
+  /* Umschauen gibt es nur in der Cockpit-Perspektive (Kamera-Modus 1);
+     Verfolger- und Stoßstangen-Kamera bleiben starr. */
+  if(typeof window.getCamMode!=='function'||window.getCamMode()!==1)return null;
   if(performance.now()-gyro.at>900)return null;
   const y=Math.max(-32,Math.min(32,gyro.lookY)),p=Math.max(-18,Math.min(18,gyro.lookX));
   if(Math.abs(y)<.2&&Math.abs(p)<.2)return null;
@@ -6912,11 +6915,11 @@ window.openGameplaySettings=function(){
     '</div>'+
     (gyroSteer
       ?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
-         '<button class="btn sm '+(gyroLook?'':'sec')+'" onclick="window.setGyroLook('+(!gyroLook)+')">'+(gyroLook?'👀 Umschauen: An':'👀 Umschauen: Aus')+'</button>'+
+         '<button class="btn sm '+(gyroLook?'':'sec')+'" onclick="window.setGyroLook('+(!gyroLook)+')">'+(gyroLook?'👀 Umschauen (Cockpit): An':'👀 Umschauen (Cockpit): Aus')+'</button>'+
        '</div>'+
        '<label style="'+lab+'">📐 Neige-Empfindlichkeit: <b id="gyroSensValue">'+Math.round(gyroSens*100)+' %</b></label>'+
        '<input type="range" min="50" max="200" step="5" value="'+Math.round(gyroSens*100)+'" style="width:100%" oninput="window.setGyroValue(\'sens\',this.value)">'+
-       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. Mit „Umschauen“ schaut die Kamera mit, wenn du das Gerät zur Seite drehst oder nach oben/unten neigst. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei nach vorn ausrichten.</p>'
+       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. Mit „Umschauen“ (nur in der Cockpit-Perspektive) schaut die Kamera mit, wenn du das Gerät zur Seite drehst oder nach oben/unten neigst. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei nach vorn ausrichten.</p>'
       :'<p style="'+hint+'">Gerät seitlich kippen statt Tasten zu drücken. Wird nur auf Geräten mit Bewegungssensor angezeigt.</p>')
   ):'';
   showCard('<h1>🎮 Gameplay</h1>'+
