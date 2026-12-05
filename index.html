@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v150 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v151 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -1308,7 +1308,7 @@ function raceLive(){
 function silenceDriveBus(){
   if(!au||!au.eng)return;
   const t=au.A.currentTime;
-  [au.eng,au.thG,au.rasp,au.mechG,au.tg,au.turG,au.roadG,au.windG,au.ambG,au.soG,au.slG].forEach(g=>{
+  [au.eng,au.thG,au.rasp,au.mechG,au.tg,au.turG,au.roadG,au.windG,au.ambG,au.soG,au.slG,au.fallG].forEach(g=>{
     try{g.gain.setTargetAtTime(0,t,.08)}catch(e){}
   });
 }
@@ -9176,13 +9176,21 @@ function audio(){
     // Wind
     const nWind=noise(),windF=filt('lowpass',400,.7),windG=gain(0);
     nWind.connect(windF);windF.connect(windG);windG.connect(g);
+    /* Wasserfall (v151): gleichmäßiges Rauschen aus zwei Bändern – tiefes Grollen
+       und helles Zischen. Pegel, Dämpfung und Seitenlage folgen in sfx() dem
+       nächsten Fall; ohne einen in Hörweite bleibt alles stumm. */
+    const nFall=noise(),fallLP=filt('lowpass',700,.8),fallHi=filt('bandpass',2200,1.1),fallG=gain(0),fallHiG=gain(.3);
+    nFall.connect(fallLP);fallLP.connect(fallG);nFall.connect(fallHi);fallHi.connect(fallHiG);fallHiG.connect(fallG);
+    let fallPan=null;
+    if(A.createStereoPanner){fallPan=A.createStereoPanner();fallPan.pan.value=0;fallG.connect(fallPan);fallPan.connect(comp)}
+    else fallG.connect(comp);
     // Reifenquietschen (Ton) + Rutschgeräusch (Rauschen)
     const so=A.createOscillator();so.type='sine';so.frequency.value=520;
     const soF=filt('bandpass',650,1.1),soG=gain(0);so.connect(soF);soF.connect(soG);soG.connect(g);
     const nSl=noise(),slF=filt('bandpass',1300,1.1),slG=gain(0);
     nSl.connect(slF);slF.connect(slG);slG.connect(g);
     [o1,o2,o3,o4,to,so,am,lope,th].forEach(o=>o.start());
-    au={A,g,m:comp,nb,o1,o2,o3,o4,am,amD,amN,lopeAmp,res1,res2,res3,mechF,mechG,turF,turG,lp,eng,rasp,raspF,tg,to,roadF,roadG,windF,windG,ambF,ambG,so,soF,soG,slF,slG,thF,thG,g4,
+    au={A,g,m:comp,nb,o1,o2,o3,o4,am,amD,amN,lopeAmp,res1,res2,res3,mechF,mechG,turF,turG,lp,eng,rasp,raspF,tg,to,roadF,roadG,windF,windG,ambF,ambG,so,soF,soG,slF,slG,thF,thG,g4,fallG,fallLP,fallHiG,fallPan,
         gear:0,lastG:0,cd:0,shiftT:0,rpm:950,surf:-1};
   }catch(e){}
 }
@@ -9398,6 +9406,18 @@ function sfx(sp,slip,gas,ex){
   au.slF.frequency.setTargetAtTime(1000+slip*3,r,.06);
   au.slG.gain.setTargetAtTime(slide*.06,r,.06);
   au.g.gain.setTargetAtTime(live?1:0,r,.1);
+  /* Wasserfall-Ambiente (v151): Pegel und Filter folgen dem Abstand, die
+     Seitenlage der Richtung des nächsten Falls relativ zum Auto. */
+  if(au.fallG&&falls.length){
+    let bd=1e9,bp=0;
+    for(const f of falls){const dx=f.x-car.x,dz=f.z-car.y,d=Math.hypot(dx,dz);
+      if(d<bd){bd=d;bp=(dx*-Math.sin(car.a)+dz*Math.cos(car.a))/Math.max(30,d)}}
+    const prox=Math.max(0,Math.min(1,1-bd/820));
+    au.fallG.gain.setTargetAtTime((live?Math.pow(prox,1.7)*.14*ambientVolume:0),r,.35);
+    au.fallHiG.gain.setTargetAtTime(.22+.78*prox,r,.35);
+    au.fallLP.frequency.setTargetAtTime(420+1600*prox,r,.4);
+    if(au.fallPan)au.fallPan.pan.setTargetAtTime(Math.max(-.8,Math.min(.8,bp*.85)),r,.3);
+  }
 }
 
 function fmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padStart(4,'0')}
@@ -19262,7 +19282,69 @@ function pm(g,m,sx,sy,sz,x,y,z,par){const o=new T.Mesh(g,m);o.scale.set(sx,sy,sz
 function spotOk(i,used){if(!pts[i]||i<25||i>pts.length-35)return false;for(let j=i-14;j<=i+14;j+=2)if(pts[j]&&pts[j].cv)return false;return used.every(u=>Math.abs(u-i)>40)}
 function pick(used){for(let t=0;t<60;t++){const i=25+(Math.random()*(pts.length-60)|0);if(spotOk(i,used)){used.push(i);return i}}return -1}
 function place(g,i,lat,off){const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h);g.position.set(p.x-fz*lat+fx*off,rh[i]||0,p.y+fx*lat+fz*off);propG.add(g)}
-function house(){const g=new T.Group();pm(bxG,PRM(['#e8dcc4','#d8b89a','#cfd6d8','#e0c9a0'][Math.random()*4|0]),26,26,22,0,5,0,g);pm(roofG,PRM('#a5482e'),21,13,21,0,24,0,g).rotation.y=Math.PI/4;g.rotation.y=Math.random()*6.28;return g}
+/* Dorfhaus (v151): Steinsockel, verputzte Wände, Fachwerk, Tür, Fenster mit
+   Läden, Satteldach mit Überstand, Firstbalken und Schornstein. Alle Bauteile
+   werden je Haus zu zwei Geometrien verschmolzen (Körper + Glas), damit acht
+   Häuser pro Karte nur zwei Zeichenaufrufe je Haus kosten. Die Farben folgen
+   dem Biom – helle Putzflächen, dunkles Holz, gedeckte Dächer statt Weiß/Rot. */
+const houseGlassMat=new T.MeshBasicMaterial({vertexColors:true});
+const HOUSE_PAL={
+  Toskana:{wall:'#e7d8b8',timber:'#7d5f3e',roof:'#a75a3e',stone:'#b6a992',shutter:'#7c8a63'},
+  'Küste':{wall:'#e4d9c0',timber:'#6f573c',roof:'#9c5a44',stone:'#b3a894',shutter:'#5f7c86'},
+  Berge:{wall:'#e9e4d6',timber:'#57422f',roof:'#6b5b4d',stone:'#9c978d',shutter:'#6a4b34'},
+  Hochgebirge:{wall:'#ece7da',timber:'#51402f',roof:'#63564a',stone:'#a09b92',shutter:'#6a4b34'},
+  Alpenpässe:{wall:'#e7e1d1',timber:'#5b452f',roof:'#6d5c4c',stone:'#a49e93',shutter:'#6a4b34'},
+  Schnee:{wall:'#eae4d6',timber:'#4e3b2b',roof:'#6a4a3c',stone:'#a8a49c',shutter:'#5a4030'},
+  Wald:{wall:'#ded2b8',timber:'#4f3a28',roof:'#6a5b48',stone:'#958f83',shutter:'#56633f'},
+  Herbstwald:{wall:'#e2d3b6',timber:'#513b28',roof:'#7a5a40',stone:'#978f80',shutter:'#6b5a36'},
+  Dschungel:{wall:'#d9cdae',timber:'#4a3626',roof:'#5d5c42',stone:'#8b8577',shutter:'#4f6338'},
+  Savanne:{wall:'#dccaa4',timber:'#6b5033',roof:'#8a6a44',stone:'#a2957c',shutter:'#7a6a3e'},
+  Sumpf:{wall:'#d3c7a8',timber:'#524132',roof:'#6b6247',stone:'#8b8374',shutter:'#5a6640'},
+  def:{wall:'#ded3bb',timber:'#5c4430',roof:'#7d5a42',stone:'#9c968a',shutter:'#5f6b47'}
+};
+function house(){
+  const g=new T.Group(),P=[],GL=[],pal=HOUSE_PAL[(BI&&BI.n)||'']||HOUSE_PAL.def;
+  const C=h=>new T.Color(h),wall=C(pal.wall),timber=C(pal.timber),roofC=C(pal.roof),stone=C(pal.stone),shutter=C(pal.shutter),dark=C('#2d241c');
+  const box=(w,h,d,x,y,z,rz)=>{const q=new T.BoxGeometry(w,h,d);if(rz)q.rotateZ(rz);q.translate(x,y,z);return q};
+  const B=(w,h,d,x,y,z,c,rz)=>P.push([box(w,h,d,x,y,z,rz),0,c]);
+  const ico=(sx,sy,sz,x,y,z,c)=>{const q=new T.IcosahedronGeometry(1,0);q.scale(sx,sy,sz);q.translate(x,y,z);P.push([q,0,c])};
+  /* Sockel und Wände */
+  B(25.6,5,19.6,0,2.5,0,stone);
+  B(24,15,18,0,12.4,0,wall);
+  /* Fachwerk: Eckständer, Rähm und zwei Kopfbänder */
+  for(const sx of[-1,1])for(const sz of[-1,1])B(1.25,15.4,1.25,sx*11.7,12.6,sz*8.7,timber);
+  B(24.6,1.35,1.1,0,19.1,8.8,timber);B(24.6,1.35,1.1,0,19.1,-8.8,timber);
+  B(1.1,1.35,18.6,11.8,19.1,0,timber);B(1.1,1.35,18.6,-11.8,19.1,0,timber);
+  B(1.0,8.6,0.9,-9.4,9.0,9.05,timber,.55);B(1.0,8.6,0.9,9.4,9.0,9.05,timber,-.55);
+  B(24.2,1.0,0.9,0,13.2,9.02,timber);
+  /* Tür mit Rahmen und Stufe */
+  B(5.6,9.2,0.5,6.2,9.4,9.12,timber);
+  B(4.4,8.2,0.3,6.2,9.0,9.32,dark);
+  B(6.4,1.0,2.2,6.2,5.6,9.9,stone);
+  /* Fenster: Rahmen im Fachwerk, Läden außen, Glas separat */
+  const win=(x,z,side)=>{
+    if(side){B(0.7,5.4,5.4,x,13.6,z,timber);GL.push([box(0.35,4.3,4.3,x+(x>0?.22:-.22),13.6,z),0,C('#ffffff')]);}
+    else{B(5.4,5.4,0.7,x,13.6,z,timber);GL.push([box(4.3,4.3,0.35,x,13.6,z+(z>0?.22:-.22)),0,C('#ffffff')]);
+      B(1.2,4.8,0.6,x-3.3,13.6,z+.1,shutter);B(1.2,4.8,0.6,x+3.3,13.6,z+.1,shutter);}
+  };
+  win(-6.4,9.02,0);win(-0.6,9.02,0);
+  win(12.02,-2.5,1);win(-12.02,2.5,1);
+  /* Giebeldreiecke vorn und hinten */
+  const gable=z=>{const sh=new T.Shape();sh.moveTo(-12.2,0);sh.lineTo(12.2,0);sh.lineTo(0,9.4);sh.closePath();
+    const q=new T.ExtrudeGeometry(sh,{depth:.9,bevelEnabled:false});q.translate(0,19.8,z);P.push([q,0,wall])};
+  gable(8.7);gable(-9.6);
+  B(1.1,8.4,0.8,0,23.6,9.25,timber);B(1.1,8.4,0.8,0,23.6,-9.25,timber);
+  /* Satteldach mit Überstand und Firstbalken */
+  const rise=9.4,half=13.2,len=Math.hypot(half,rise),ang=Math.atan2(rise,half);
+  B(len,1.5,21.5,-half/2,19.8+rise/2,0,roofC,ang);
+  B(len,1.5,21.5,half/2,19.8+rise/2,0,roofC,-ang);
+  B(2.8,1.7,21.6,0,19.8+rise,0,roofC.clone().multiplyScalar(.86));
+  /* Schornstein und zwei Findlinge am Sockel */
+  B(3.2,8.5,3.2,-6.4,26,-3.4,stone);B(3.9,1.1,3.9,-6.4,30.5,-3.4,dark);
+  ico(1.5,1.1,1.4,-11.6,3.4,9.2,stone);ico(1.2,.9,1.2,10.4,3.2,-9.0,stone);
+  g.add(new T.Mesh(mgeo(P),VM(0)),new T.Mesh(mgeo(GL),houseGlassMat));
+  g.scale.setScalar(.92+Math.random()*.22);g.rotation.y=Math.random()*6.28;return g;
+}
 function camp(){const g=new T.Group();pm(cylG,PRM('#4a3a2e'),5,2,5,0,1,0,g);fires.push(pm(coneG,new T.MeshBasicMaterial({color:'#ff9a3a',transparent:true,opacity:.85,blending:T.AdditiveBlending,depthWrite:false}),3.2,10,3.2,0,6,0,g));return g}
 function tent(){const g=new T.Group();pm(coneG,PRM(['#d9553a','#e8b23a','#3a7ad9'][Math.random()*3|0]),15,16,15,0,6,0,g);return g}
 /* v127: Die Weidetiere sind neu modelliert. Statt fünf Kisten gibt es jetzt einen
@@ -19330,7 +19412,7 @@ function animal(col,kind){
   animals.push(g);g.rotation.y=-g.userData.hd;g.scale.setScalar(sheep?1.1:1.12);return g;
 }
 /* ===== Fluesse+Bruecken, Wasserfaelle, Tunnelvarianten ===== */
-const flowT=[],rvC={},mist=[],dripPts=[],dripG=new T.BufferGeometry();
+const flowT=[],rvC={},mist=[],falls=[],dripPts=[],dripG=new T.BufferGeometry();
 const dripM=new T.Points(dripG,new T.PointsMaterial({color:'#bfe3ff',size:2.6,transparent:true,opacity:.8,depthWrite:false}));dripM.frustumCulled=false;S.add(dripM);
 function wTex(base,st){const c=document.createElement('canvas');c.width=64;c.height=128;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,64,128);x.strokeStyle=st;
   for(let i=0;i<46;i++){x.globalAlpha=.15+Math.random()*.3;x.lineWidth=1+Math.random()*2.5;const a=Math.random()*64,b=Math.random()*128;x.beginPath();x.moveTo(a,b);x.lineTo(a+Math.random()*4-2,b+14+Math.random()*30);x.stroke()}
@@ -19338,14 +19420,42 @@ function wTex(base,st){const c=document.createElement('canvas');c.width=64;c.hei
 function riverMat(){const k=BI.n==='Vulkan'?'lava':(BI.ice||BI.n==='Schnee')?'ice':'water';
   const o={map:wTex(k==='lava'?'#ff6a1a':k==='ice'?'#8fb4c6':'#2f6a8c',k==='lava'?'#ffd27a':'#bcd8e8'),transparent:true,opacity:k==='lava'?1:.88,side:T.DoubleSide};return rvC[k]||(rvC[k]=k==='lava'?new T.MeshBasicMaterial(o):new T.MeshLambertMaterial(o))}
 let fallM=null,radT=null;
+const fallFoamMat=new T.MeshBasicMaterial({color:'#e8f6ff',transparent:true,opacity:.3,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false}),fallFoam=[];
 function fallMat(){return fallM||(fallM=new T.MeshLambertMaterial({map:wTex('#a9cfe0','#e4f2f8'),transparent:true,opacity:.8,depthWrite:false,side:T.DoubleSide}))}
 function radTex(){if(radT)return radT;const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return radT=new T.CanvasTexture(c)}
-function waterfall(i,s){const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h),g=new T.Group();
-  pm(bxG,PRM('#7d7a72'),70,120,40,0,40,0,g);pm(bxG,PRM('#6f6c64'),50,40,30,-6,100,-4,g);
-  const f=new T.Mesh(new T.PlaneGeometry(14,112),fallMat());f.position.set(0,44,20.6);g.add(f);
-  const pl=new T.Mesh(new T.CircleGeometry(30,24),riverMat());pl.rotation.x=-Math.PI/2;pl.position.set(0,.8,46);g.add(pl);
-  for(let k=0;k<4;k++){const sp=new T.Sprite(new T.SpriteMaterial({map:radTex(),color:'#ffffff',transparent:true,opacity:.3,depthWrite:false}));sp.scale.set(34,34,1);sp.position.set(k%2?9:-9,5+k*4,28);g.add(sp);mist.push(sp)}
-  place(g,i,s*(HW+170),0);g.rotation.y=Math.atan2(s*fz,-s*fx)}
+/* Wasserfall (v151): gestaffeltes Felsmassiv mit Simsen und Findlingen, drei
+   Wasserstrahlen, Gischtkante und Ring im Becken. Die Felsen sind zu einer
+   Geometrie mit Vertexfarben verschmolzen, die Strahlen teilen sich das
+   animierte Wasser-Material. Jeder Fall merkt sich seine Position, damit der
+   Motorraum-Sound ihn später orten kann. */
+function waterfall(i,s){const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h),g=new T.Group(),R=[];
+  const rock=h=>new T.Color(h);
+  const bx=(w,h,d,x,y,z,rz,c)=>{const q=new T.BoxGeometry(w,h,d);if(rz)q.rotateZ(rz);q.translate(x,y,z);R.push([q,0,c])};
+  const ico=(sx,sy,sz,x,y,z,c)=>{const q=new T.IcosahedronGeometry(1,0);q.scale(sx,sy,sz);q.rotateY(Math.random()*6.283);q.translate(x,y,z);R.push([q,0,c])};
+  /* Felsmassiv: hohe Rückwand, zwei Flanken, zwei Simse und ein Sockel */
+  bx(80,116,42,0,58,-2,0,rock('#5f635a'));
+  bx(34,98,36,-36,47,2,.07,rock('#6c7066'));
+  bx(30,86,32,35,41,6,-.08,rock('#666a60'));
+  bx(60,12,20,0,98,10,0,rock('#757a6e'));
+  bx(46,9,18,-6,78,12,.03,rock('#6a6e63'));
+  bx(52,26,26,4,14,16,0,rock('#575b52'));
+  ico(15,11,13,-30,10,33,rock('#71756a'));
+  ico(12,9,11,28,8,35,rock('#686c61'));
+  ico(8,6,7,-8,6,31,rock('#7b7f73'));
+  ico(5,4,5,16,5,39,rock('#73776b'));
+  const rm=new T.Mesh(mgeo(R),VM(0));rm.castShadow=true;rm.receiveShadow=true;g.add(rm);
+  /* Wasser: breiter Hauptstrahl plus zwei schmalere Arme, davor das Becken */
+  const wm=fallMat();
+  const sheet=(w,h,x,y,z,rz)=>{const f=new T.Mesh(new T.PlaneGeometry(w,h),wm);f.position.set(x,y,z);if(rz)f.rotation.z=rz;g.add(f)};
+  sheet(18,104,0,52,20.5);sheet(8,78,-12,42,20.9,.05);sheet(6.5,60,11.5,34,21.2,-.05);
+  const pl=new T.Mesh(new T.CircleGeometry(34,28),riverMat());pl.rotation.x=-Math.PI/2;pl.position.set(0,.9,47);g.add(pl);
+  /* Gischt: Ring im Becken, Schaumkante am Fuß, aufsteigende Schwaden */
+  const ring=new T.Mesh(new T.RingGeometry(26,36,30,1),fallFoamMat);ring.rotation.x=-Math.PI/2;ring.position.set(0,1.35,47);g.add(ring);fallFoam.push(ring);
+  for(let k=0;k<3;k++){const f=new T.Mesh(new T.PlaneGeometry(20-k*4,9-k*2),fallFoamMat);f.position.set((k-1)*1.5,4.6-k*1.2,21.2+k*.9);g.add(f);fallFoam.push(f)}
+  for(let k=0;k<6;k++){const sp=new T.Sprite(new T.SpriteMaterial({map:radTex(),color:'#ffffff',transparent:true,opacity:.3,depthWrite:false}));sp.scale.set(26+k*5,26+k*5,1);sp.position.set(k%2?12:-12,4+k*5,29+(k%3)*4);sp.userData.b0=sp.position.y;g.add(sp);mist.push(sp)}
+  place(g,i,s*(HW+170),0);g.rotation.y=Math.atan2(s*fz,-s*fx);
+  falls.push({x:g.position.x,z:g.position.z});
+}
 const puddleM=new T.MeshBasicMaterial({color:'#0e2236',transparent:true,opacity:.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}),
   shaftM=new T.MeshBasicMaterial({map:grT,color:'#ffe2a8',transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false}),
   holeM=new T.MeshBasicMaterial({color:'#fff6d8',transparent:true,opacity:0,fog:false,side:T.DoubleSide}),
@@ -19384,11 +19494,13 @@ function updateSplash(dt){const on=wet>.05&&!(pts[idx]&&pts[idx].cv),fx=Math.cos
   for(let i=0;i<SPN;i++){const k=i*3;if(spT[i]>=.3){spP[k+1]=-9999;spA[i]=0;continue}spT[i]+=dt;const f=spT[i]/.3;spS[i]=.7+1.8*f;spA[i]=.3*(1-f)}
   for(const a of['position','aCol','aS','aA'])spG.attributes[a].needsUpdate=true}
 function updateFlow(t,dt){for(const x of flowT)x.offset.y-=dt*.35;
-  mist.forEach((m,k)=>{m.material.opacity=.28+.12*Math.sin(t*1.7+k*2);m.position.y=5+k*4+Math.sin(t+k)*2});
+  fallFoamMat.opacity=.26+.1*Math.sin(t*2.1)+.05*Math.sin(t*5.7);
+  mist.forEach((m,k)=>{m.material.opacity=.28+.12*Math.sin(t*1.7+k*2);m.position.y=(m.userData.b0!==undefined?m.userData.b0:5+k*4)+Math.sin(t+k)*2});
   const a=dripG.attributes.position;if(a){for(let k=0;k<dripPts.length;k++){const d=dripPts[k];a.array[k*3]=d.x;a.array[k*3+1]=d.b+104-((t*70+d.ph)%104);a.array[k*3+2]=d.z}a.needsUpdate=true}
   const ty=tod===0?1:tod===1?.5:0;shaftM.opacity=.2*ty;holeM.opacity=.9*ty;floorM.opacity=.25*ty}
 function buildProps(){
-  propG.clear();fires.length=0;animals.length=0;lhBeam=null;mist.length=0;dripPts.length=0;const used=[],n=BI.n,sd=()=>Math.random()<.5?-1:1;
+  propG.clear();fires.length=0;animals.length=0;lhBeam=null;mist.length=0;fallFoam.length=0;falls.length=0;dripPts.length=0;
+  houseGlassMat.color.set(tod===2?'#ffcf87':tod===1?'#c98f57':'#3b4c55');const used=[],n=BI.n,sd=()=>Math.random()<.5?-1:1;
   if(n!=='Vulkan')for(let v=0;v<2;v++){const i=pick(used);if(i<0)break;const s=sd();for(let k=0;k<4;k++)place(house(),i+k*3-3,s*(HW+120+(k%2)*45),0)}
   for(let c=0;c<3;c++){const i=pick(used);if(i<0)break;const s=sd();place(camp(),i,s*(HW+62),0);place(tent(),i,s*(HW+88),10)}
   const AC={Wald:'#9a6b3f',Herbstwald:'#a0703f',Savanne:'#c9a24a',Berge:'#8a7a68',Sumpf:'#7a6a4a',Schnee:'#d8d4c8',Toskana:'#cfc3aa','Küste':'#bfa887',Highlands:'#ded9cc','Alpenpässe':'#d2cec2',Dschungel:'#7d5c3c'};
