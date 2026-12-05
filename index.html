@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v144 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v145 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -10432,7 +10432,7 @@ function tyreLateral(alpha, peak, peakSlip){
    ein Drift aus der alten Etappe nicht in die nächste übernommen wird. */
 function resetLateralState(c){
   if(!c) return;
-  c.yr=0; c.fyF=0; c.fyR=0; c.spin=0; c.hbFree=0; c.hbSlip=0;
+  c.yr=0; c.fyF=0; c.fyR=0; c.spin=0; c.hbFree=0; c.hbSlip=0; c.hbDir=0; c.hbWas=false;
 }
 function update(dt){
   simDt=dt;
@@ -10568,7 +10568,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
     raceStats.hbDown=!!hb;
   }
-  /* v144: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
+  /* v145: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
      nach dem Lösen schnell wieder los – blockierte Räder rollen sofort wieder.
      Der Wagen dreht danach nicht wegen eines künstlichen Schlupfwerts weiter,
      sondern wegen seines echten Giermoments. Die alte, träge Aufbauzeit gehörte
@@ -10662,7 +10662,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(vf > maxVf*slopeCap) vf = maxVf*slopeCap;
   if(vf < -160) vf = -160;
 
-  /* ===== v144: Fahrwerk als Zweiachsmodell =====
+  /* ===== v145: Fahrwerk als Zweiachsmodell =====
      Die Längsdynamik (Motor, Bremse, Luftwiderstand) bleibt unverändert. Quer
      wirken jetzt Vorder- und Hinterachse getrennt: Jede Achse erzeugt aus ihrem
      Schlupfwinkel eine Seitenkraft (vereinfachte Pacejka-Kurve), und aus beiden
@@ -10695,11 +10695,10 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
 
   /* Lastverteilung: Beschleunigen nimmt der Vorderachse Last, Bremsen und
      Gaswegnehmen verlagern sie nach vorn. Die Achslast bestimmt die Haftung. */
-  const liftOff = 0;
-  const axEst = gas * driveAccel * gearPull * 0.55 - brake * 150 - liftOff - 40 * sFactor;
+  const axEst = gas * driveAccel * gearPull * 0.55 - brake * 150 - 40 * sFactor;
   const loadShift = Math.max(-0.07, Math.min(0.22, axEst * 0.0009));
   let frontCap = gripPeak * (0.54 - loadShift) * (0.98 + 0.10 * (agility - 1)) * (1 - 0.26 * frontMissing);
-  let rearCap = gripPeak * (0.50 + loadShift) * (1.02 - 0.06 * (agility - 1)) * (1 - 0.30 * rearMissing) * stabilityAtSpeed;
+  let rearCap = gripPeak * (0.56 + loadShift) * (1.02 - 0.06 * (agility - 1)) * (1 - 0.30 * rearMissing) * stabilityAtSpeed;
 
   /* Schlupfwinkel der Achsen. vorn addiert sich die Gierbewegung zur
      Quergeschwindigkeit, hinten zieht sie ab. */
@@ -10766,7 +10765,16 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(!airborne && sFactor > 0.001){
     const slipNow = Math.atan2(vr, Math.max(20, Math.abs(vf)));
     const hbDir = car.hbDir || 1;
-    car.yr += (0.60 * hbDir - slipNow) * 30.0 * sFactor * Math.min(1, Math.abs(vf) / 80) * dt;
+    const counter = Math.max(0, -hbDir * tgt);
+    const hbTarget = hbDir * (0.60 - 0.35 * counter);
+    car.yr += (hbTarget - slipNow) * 30.0 * sFactor * Math.min(1, Math.abs(vf) / 80) * dt;
+    /* Kurzer, geschwindigkeitsabhängiger Impuls beim Antippen: dreht den
+       Wagen in den FH6-Winkel, statt nur den Zielwert anzunähern. */
+    car.yr += hbDir * 18.0 * sFactor * (1 - Math.min(1, Math.abs(vr) / 40)) * Math.min(1, Math.abs(vf) / 80) * dt;
+  }
+  if(!airborne){
+    const maxLateral = 0.70 * Math.abs(vf);
+    if(Math.abs(vr) > maxLateral) vr = Math.sign(vr) * maxLateral;
   }
   car.yr = Math.max(-4.2, Math.min(4.2, car.yr));
 
@@ -21410,6 +21418,7 @@ const hideBootLoader=()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{tr
 if(window.CG)cgBoot().catch(e=>{console.warn('Portal-Start fehlgeschlagen',e);loadGame()}).finally(()=>{window.CG.loaded();hideBootLoader()});
 else{if(langChosen)loadGame();else window.openLanguagePicker('first');hideBootLoader()}
 requestAnimationFrame(frame);
+
 
 };
 const bootRallyStage = async () => {
