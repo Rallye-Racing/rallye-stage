@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v146 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v147 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -10432,7 +10432,7 @@ function tyreLateral(alpha, peak, peakSlip){
    ein Drift aus der alten Etappe nicht in die nächste übernommen wird. */
 function resetLateralState(c){
   if(!c) return;
-  c.yr=0; c.fyF=0; c.fyR=0; c.spin=0; c.hbFree=0; c.hbSlip=0; c.hbDir=0; c.hbWas=false;
+  c.yr=0; c.fyF=0; c.fyR=0; c.spin=0; c.hbFree=0; c.hbSlip=0;
 }
 function update(dt){
   simDt=dt;
@@ -10568,15 +10568,13 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
     raceStats.hbDown=!!hb;
   }
-  /* v146: Die Handbremse sperrt die Hinterräder in gut einer Zehntel und lässt
-     nach dem Lösen schnell wieder los – blockierte Räder rollen sofort wieder.
-     Der Wagen dreht danach nicht wegen eines künstlichen Schlupfwerts weiter,
-     sondern wegen seines echten Giermoments. Die alte, träge Aufbauzeit gehörte
-     zum künstlichen Drift-Hack. */
-  const HB_RELEASE_HOLD = 0.04, HB_RELEASE_DECAY = 12.0;
-  const HB_BUILD_RATE = 9.0;
+  /* v147: Die Handbremse sperrt die Hinterräder sofort. Nach dem Lösen bleibt
+     der Wagen noch gut eine Zehntelsekunde lose (HB_RELEASE_HOLD) und bekommt
+     dann innerhalb von rund 0,3 s wieder Haftung (HB_RELEASE_DECAY). Dieses kurze
+     Nachlassen ist der Unterschied zwischen einem Tipp, der das Heck anstellt,
+     und einem Schalter, der es sofort wieder einfängt. */
+  const HB_RELEASE_HOLD = 0.18, HB_RELEASE_DECAY = 3.0, HB_BUILD_RATE = 10.0;
   if(hb && !airborne){
-    if(!car.hbWas)car.hbDir=Math.sign(tgt)||Math.sign(car.st)||1;
     car.hbSlip=Math.min(1,car.hbSlip+dt*HB_BUILD_RATE);
     car.hbFree=0;
   }else{
@@ -10585,7 +10583,9 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(rel>0)car.hbSlip=Math.max(0,car.hbSlip-Math.min(rel,dt)*HB_RELEASE_DECAY);
   }
   const sFactor=car.hbSlip*car.hbSlip*(3-2*car.hbSlip); /* sanfter Anstieg: kurzes Antippen wirkt schwach, langes Halten voll */
-  car.hbWas=!!hb;
+  /* Blockierte Hinterräder bremsen auch längs. Ohne diesen Term würde die
+     Handbremse nur die Motorleistung kappen und kaum Tempo kosten. */
+  if(hb && !airborne && Math.abs(vf) > 2) vf -= Math.sign(vf) * 78 * sFactor * dt;
 
   const missL = (1-car.wheels[0]) + (1-car.wheels[2]);
   const missR = (1-car.wheels[1]) + (1-car.wheels[3]);
@@ -10724,7 +10724,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   /* Handbremse: blockierte Hinterräder verlieren fast alle Seitenführung.
      Das Heck kommt, weil vorn weiter Haftung da ist – nicht durch eine
      zusätzliche Drehrate. */
-  rearCap *= 1 - 0.78 * sFactor;
+  rearCap *= 1 - 0.93 * sFactor;
   // Bremsen verlagert Last nach vorn und kostet der Vorderachse Seitenhaftung.
   frontCap *= 1 - 0.16 * brake;
 
@@ -10755,25 +10755,23 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     const driftAmount = Math.min(1, bodySlip / 0.62);
     const lateralDamp = 6.0 * Math.max(0, 1 - bodySlip / 0.55) * (1 - 0.95 * sFactor);
     vr *= Math.exp(-lateralDamp * dt);
-    car.yr *= Math.exp(-dt * (0.35 + 0.90 * driftAmount) * (1 - 0.85 * sFactor));
-    const maxLateral = 0.70 * Math.abs(vf);
+    car.yr *= Math.exp(-dt * (0.35 + 0.90 * driftAmount) * (1 - 0.45 * sFactor));
+    const maxLateral = 1.20 * Math.abs(vf);
     if(Math.abs(vr) > maxLateral) vr = Math.sign(vr) * maxLateral;
   }
-  /* FH6-Drift: Die Handbremse gibt einen kurzen Drehimpuls auf einen
-     Ziel-Schlupfwinkel (ca. 34°), nicht auf die aktuelle Lenkung. Gas hält
-     den Winkel, Gegenlenken nimmt ihn wieder heraus. */
-  if(!airborne && sFactor > 0.001){
-    const slipNow = Math.atan2(vr, Math.max(20, Math.abs(vf)));
-    const hbDir = car.hbDir || 1;
-    const counter = Math.max(0, -hbDir * tgt);
-    const hbTarget = hbDir * (0.60 - 0.35 * counter);
-    car.yr += (hbTarget - slipNow) * 30.0 * sFactor * Math.min(1, Math.abs(vf) / 80) * dt;
-    /* Kurzer, geschwindigkeitsabhängiger Impuls beim Antippen: dreht den
-       Wagen in den FH6-Winkel, statt nur den Zielwert anzunähern. */
-    car.yr += hbDir * 30.0 * sFactor * (1 - Math.min(1, Math.abs(vr) / 40)) * Math.min(1, Math.abs(vf) / 80) * dt;
-  }
+  /* Fangzone: Die Handbremse nimmt dem Heck Haftung, das Giermoment der
+     Vorderachse dreht den Wagen in den Drift. Sobald das Auto quer steht,
+     hält dieser Term den Winkel: Er dämpft die Gierrate, bevor der Wagen
+     über die Fahrtrichtung hinausschwingt. Ein Antippen kann so keine
+     180°-Drehung mehr auslösen – der Winkel bleibt stehen und läuft aus. */
   if(!airborne){
-    const maxLateral = 0.70 * Math.abs(vf);
+    const slipNow = Math.atan2(vr, Math.max(20, Math.abs(vf)));
+    const driftAbs = Math.abs(slipNow);
+    const holdZone = Math.max(0, driftAbs - 0.30);
+    const catchZone = Math.max(0, driftAbs - 0.52);
+    const yawHold = 5.0 * holdZone + 40.0 * catchZone;
+    if(yawHold > 0) car.yr *= Math.exp(-yawHold * dt);
+    const maxLateral = 1.20 * Math.abs(vf);
     if(Math.abs(vr) > maxLateral) vr = Math.sign(vr) * maxLateral;
   }
   car.yr = Math.max(-4.2, Math.min(4.2, car.yr));
@@ -10808,14 +10806,18 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   car.vx = c * vf - s * vr;
   car.vy = s * vf + c * vr;
   car.a += car.yr * dt;
-  /* Der 35-Grad-Deckel greift nach der Heading-Integration auf den echten
-     Body-Slip; vorher konnte der Winkel mit fallendem vf noch weiter wachsen. */
+  /* Harte Driftgrenze (~36°): Gedeckelt wird der Winkel der Karosserie gegen
+     die Fahrtrichtung – nicht die Fahrtrichtung gegen die Karosserie. Der
+     Wagen schiebt am Limit weiter, kann sich aber nicht mehr um 180° drehen. */
   {
     const cc=Math.cos(car.a), ss=Math.sin(car.a);
-    let vf2=car.vx*cc+car.vy*ss, vr2=-car.vx*ss+car.vy*cc;
-    const maxLat2=0.70*Math.abs(vf2);
-    if(Math.abs(vr2)>maxLat2)vr2=Math.sign(vr2)*maxLat2;
-    car.vx=cc*vf2-ss*vr2; car.vy=ss*vf2+cc*vr2;
+    const vf2=car.vx*cc+car.vy*ss, vr2=-car.vx*ss+car.vy*cc;
+    const beta=Math.atan2(vr2, Math.max(20,Math.abs(vf2)));
+    const DRIFT_MAX=0.63;
+    if(Math.abs(beta)>DRIFT_MAX){
+      car.a+=beta-Math.sign(beta)*DRIFT_MAX;
+      car.yr*=Math.exp(-dt*12);
+    }
   }
   const moveStartX=car.x,moveStartY=car.y;
   car.x += car.vx * dt; 
