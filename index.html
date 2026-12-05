@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v155 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v156 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -888,7 +888,23 @@ window.setAssistValue=function(kind,v){
    gamma, Querformat (Gerät um 90°/270° gedreht) beta. Beim Einschalten und über
    „Neutralstellung“ wird die aktuelle Haltung als Mittelstellung gespeichert;
    danach gilt eine kleine Totzone und ein weicher Nachlauf gegen Zittern. */
-const gyro={on:false,listener:null,axis:0,base:0,val:0,tilt:0,valid:false,at:0};
+const gyro={on:false,listener:null,axis:0,base:0,val:0,tilt:0,p:0,tBase:0,valid:false,at:0};
+/* Sichtbare Schrägstellung des Bildes: Winkel zwischen der „oben“-Richtung des
+   Bildinhalts und der ins Display projizierten Welt-Senkrechten. Das ist genau
+   der Winkel, um den die Welt auf dem Display schief erscheint – unabhängig von
+   Hoch-/Querformat und von der Haltung des Geräts. */
+function gyroPerceivedDeg(beta,gamma){
+  const b=beta*Math.PI/180,g=gamma*Math.PI/180;
+  const ux=-Math.cos(b)*Math.sin(g),uy=Math.sin(b); // Welt-oben in Geräteachsen
+  const a=gyroAngle();
+  let upx=0,upy=1,rx=1,ry=0;        // „oben“/„rechts“ des Bildinhalts
+  if(a===90){upx=1;upy=0;rx=0;ry=-1}
+  else if(a===180){upx=0;upy=-1;rx=-1;ry=0}
+  else if(a===270){upx=-1;upy=0;rx=0;ry=1}
+  const du=ux*upx+uy*upy,dr=ux*rx+uy*ry;
+  if(Math.hypot(du,dr)<.15)return NaN; // Gerät liegt flach: keine Aussage möglich
+  return Math.atan2(dr,du)*180/Math.PI;
+}
 function gyroSupported(){
   try{
     if(typeof window.DeviceOrientationEvent!=='function'&&!('ondeviceorientation' in window))return false;
@@ -918,10 +934,11 @@ function gyroHandler(e){
   if(!Number.isFinite(beta)&&!Number.isFinite(gamma))return;
   const ax=gyroAxisOf(Number.isFinite(beta)?beta:0,Number.isFinite(gamma)?gamma:0);
   gyro.at=performance.now();
-  if(!gyro.valid){gyro.valid=true;gyro.axis=ax;gyro.base=ax;gyro.val=0;gyro.tilt=0;return}
+  const p=gyroPerceivedDeg(Number.isFinite(beta)?beta:0,Number.isFinite(gamma)?gamma:0);
+  if(!gyro.valid){gyro.valid=true;gyro.axis=ax;gyro.base=ax;gyro.val=0;gyro.tilt=0;gyro.p=Number.isFinite(p)?p:0;gyro.tBase=gyro.p;return}
   gyro.axis=ax;
   /* Geglättete Kippung für die Bildstabilisierung (kein Zittern der Kamera). */
-  gyro.tilt+=((ax-gyro.base)-gyro.tilt)*.25;
+  if(Number.isFinite(p)){gyro.p=p;gyro.tilt+=((p-gyro.tBase)-gyro.tilt)*.25}
 }
 function gyroAttach(){
   if(gyro.on)return;
@@ -942,7 +959,7 @@ function gyroDetach(){
 }
 function gyroCalibrate(){
   if(gyro.valid)gyro.base=gyro.axis;
-  gyro.val=0;gyro.tilt=0;
+  gyro.tBase=gyro.p;gyro.val=0;gyro.tilt=0;
 }
 /* Kameraroll gegen die Gerätedrehung: Kippt das Gerät um 15° in Lenkrichtung,
    dreht die Kamera so, dass das Bild um −15° entgegenläuft – der Horizont
@@ -951,7 +968,7 @@ function gyroHorizonRad(){
   if(!gyroSteer||!gyro.on||!gyro.valid)return 0;
   if(performance.now()-gyro.at>900)return 0;
   const deg=Math.max(-28,Math.min(28,gyro.tilt));
-  return -deg*Math.PI/180;
+  return deg*Math.PI/180;
 }
 /* Lenkwert -1 … +1 aus der aktuellen Kippung (0, wenn aus oder ohne Daten). */
 function gyroValue(){
