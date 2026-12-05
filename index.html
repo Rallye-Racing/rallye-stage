@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v164 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v165 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -5361,6 +5361,7 @@ function endlessMixCol(out,a,b,t){
 }
 function endlessBegin(){
   endlessDist=0;endlessZoneIx=0;endlessMiniDist=0;endlessBestMark=0;
+  endlessSectorBusy=false;endlessHandoffSpeed=0;endlessHandoffTries=0;
   /* Startwetter muss zum Startbiom passen (kein Gewitter im Schnee). */
   if(endlessWeatherChoices(BI).indexOf(weather)<0)weather=endlessWeatherChoices(BI)[0];
   /* Erste Wetter- und Tageszeitwechsel erst nach ein paar Kilometern. */
@@ -5382,10 +5383,26 @@ function endlessBegin(){
 /* Der generierte Endlos-Track ist endlich (rund 60 km). Kurz vor seinem Ende
    wird der nächste Sektor erzeugt und aufgebaut: Weite, Tempo und Fahrzeug-
    zustand laufen weiter, statt dass der Lauf am Straßenende scheitert. */
-let endlessSectorBusy=false;
+/* Punkte (12 m) vor dem Straßenende, an denen der nächste Sektor gebaut wird:
+   rund 3 km Luft. Während des Aufbaus steht das Auto, damit es nicht über das
+   alte Straßenende hinausrollt, während die neue Welt entsteht. */
+const ENDLESS_HANDOFF_PTS=260;
+let endlessSectorBusy=false,endlessHandoffSpeed=0,endlessHandoffTries=0;
+/* Sektorwechsel anstoßen: Auto anhalten, Ladebildschirm zeigen, Aufbau starten. */
+function startEndlessSector(){
+  if(endlessSectorBusy)return;
+  endlessSectorBusy=true;
+  endlessHandoffSpeed=Math.hypot(car.vx,car.vy);
+  endlessHandoffTries=0;
+  state='loading';
+  car.vx=0;car.vy=0;
+  try{window.showRaceBuildLoader&&window.showRaceBuildLoader()}catch(e){}
+  try{window.setRaceBuildProgress(4,uiT('Nächster Sektor der Endlosstrecke …','Next sector of the endless road …'))}catch(e){}
+  setTimeout(endlessNextSector,0);
+}
 async function endlessNextSector(){
   if(!endlessRun){endlessSectorBusy=false;return}
-  const keepSpeed=Math.hypot(car.vx,car.vy);
+  const keepSpeed=endlessHandoffSpeed;
   const keepBiome=endlessZones.length?endlessZones[endlessZones.length-1].biome:BI;
   try{
     /* Anschluss an die letzte Zone: der neue Sektor beginnt im Biom, in dem der
@@ -5412,27 +5429,39 @@ async function endlessNextSector(){
     idx=0;dist=0;pL=pR=null;marks=[];debris=[];fx=[];
     if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
     await window.ensureTrackWorldBuilt(true);
+    endlessHandoffTries=0;
   }catch(err){
     console.warn('Endlos-Sektor konnte nicht gebaut werden',err);
-    try{toast('⚠️ '+uiT('Nächster Sektor konnte nicht geladen werden','Next sector could not be loaded'))}catch(e){}
-  }finally{
-    try{window.hideRaceBuildLoader&&window.hideRaceBuildLoader()}catch(e){}
-    if(state==='loading')state='play';
-    endlessSectorBusy=false;
+    endlessHandoffTries++;
+    /* Beim Aufbau ist die alte Welt schon abgeräumt: Auto bleibt stehen, der
+       Ladebildschirm bleibt sichtbar und der Aufbau wird erneut versucht,
+       statt den Spieler am Straßenende ins Leere fahren zu lassen. */
+    if(endlessHandoffTries<3){
+      try{window.setRaceBuildProgress(6,uiT('Nächster Sektor wird erneut aufgebaut …','Rebuilding next sector …'))}catch(e){}
+      setTimeout(()=>{try{endlessNextSector()}catch(e){}},1200);
+      return;
+    }
+    /* Nach drei Fehlversuchen zurück auf die alte Straße statt in die Leere. */
+    endlessHandoffTries=0;
+    try{
+      const p=pts[Math.max(0,Math.min(pts.length-6,idx))];
+      Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:Math.cos(p.h)*12,vy:Math.sin(p.h)*12,z:0,vz:0,st:0});
+      cam.x=p.x;cam.y=p.y;
+      toast('⚠️ '+uiT('Nächster Sektor konnte nicht geladen werden','Next sector could not be loaded'));
+    }catch(e){}
   }
+  try{window.hideRaceBuildLoader&&window.hideRaceBuildLoader()}catch(e){}
+  if(state==='loading')state='play';
+  endlessSectorBusy=false;
 }
 function endlessTick(dt){
   if(!endlessRun||state!=='play')return;
   const sp=Math.hypot(car.vx,car.vy);
   endlessDist+=sp*dt;
-  /* 1,5 km vor dem Straßenende den Anschluss-Sektor vorbereiten (der Aufbau
-     läuft außerhalb des laufenden Frames, damit die aktuelle Fahrt sauber endet). */
-  if(!endlessSectorBusy&&pts.length>200&&idx>=pts.length-125){
-    endlessSectorBusy=true;
-    state='loading';
-    try{window.showRaceBuildLoader&&window.showRaceBuildLoader()}catch(e){}
-    try{window.setRaceBuildProgress(4,uiT('Nächster Sektor der Endlosstrecke …','Next sector of the endless road …'))}catch(e){}
-    setTimeout(endlessNextSector,0);
+  /* Rund 3 km vor dem Straßenende den Anschluss-Sektor vorbereiten (der Aufbau
+     läuft außerhalb des laufenden Frames; das Auto steht dabei still). */
+  if(!endlessSectorBusy&&pts.length>200&&idx>=pts.length-ENDLESS_HANDOFF_PTS){
+    startEndlessSector();
     return;
   }
   const next=endlessZones[endlessZoneIx+1];
