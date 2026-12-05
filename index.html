@@ -10569,7 +10569,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     raceStats.hbDown=!!hb;
   }
   /* v147: Die Handbremse sperrt die Hinterräder sofort. Nach dem Lösen bleibt
-     der Wagen noch gut eine Zehntelsekunde lose (HB_RELEASE_HOLD) und bekommt
+     der Wagen noch knapp zwei Zehntelsekunden lose (HB_RELEASE_HOLD) und bekommt
      dann innerhalb von rund 0,3 s wieder Haftung (HB_RELEASE_DECAY). Dieses kurze
      Nachlassen ist der Unterschied zwischen einem Tipp, der das Heck anstellt,
      und einem Schalter, der es sofort wieder einfängt. */
@@ -10582,7 +10582,9 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     const rel=car.hbFree-HB_RELEASE_HOLD;
     if(rel>0)car.hbSlip=Math.max(0,car.hbSlip-Math.min(rel,dt)*HB_RELEASE_DECAY);
   }
-  const sFactor=car.hbSlip*car.hbSlip*(3-2*car.hbSlip); /* sanfter Anstieg: kurzes Antippen wirkt schwach, langes Halten voll */
+  /* Die Rampe ist bewusst steil: Ein Tipp sperrt die Räder sofort, dosiert
+     wird über die Dauer der Handbremse und ihr kurzes Nachlassen. */
+  const sFactor=car.hbSlip*car.hbSlip*(3-2*car.hbSlip);
   /* Blockierte Hinterräder bremsen auch längs. Ohne diesen Term würde die
      Handbremse nur die Motorleistung kappen und kaum Tempo kosten. */
   if(hb && !airborne && Math.abs(vf) > 2) vf -= Math.sign(vf) * 78 * sFactor * dt;
