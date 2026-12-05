@@ -10568,9 +10568,9 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
     raceStats.hbDown=!!hb;
   }
-  /* v148: Bewusster Rollback auf den Stand vor allen Handling-Anpassungen.
-     Hier gilt wieder die v138-Physik; die Runden v139–v147 sind vollständig
-     zurückgenommen. Nicht als veralteten Rest „aufräumen“. */
+  /* v148: Bewusster Rollback auf den Stand vor den Handling-Anpassungen der
+     Runden v139–v147. Hier gilt wieder die v138-Physik; der Zweiachsumbau vom
+     4.12. bleibt darin enthalten. Nicht als veralteten Rest „aufräumen“. */
   /* v138: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
      nach dem Lösen schnell wieder los – blockierte Räder rollen sofort wieder.
      Der Wagen dreht danach nicht wegen eines künstlichen Schlupfwerts weiter,
