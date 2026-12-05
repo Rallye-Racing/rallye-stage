@@ -10759,9 +10759,9 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   }
   /* Fangzone: Die Handbremse nimmt dem Heck Haftung, das Giermoment der
      Vorderachse dreht den Wagen in den Drift. Sobald das Auto quer steht,
-     hält dieser Term den Winkel: Er dämpft die Gierrate, bevor der Wagen
-     über die Fahrtrichtung hinausschwingt. Ein Antippen kann so keine
-     180°-Drehung mehr auslösen – der Winkel bleibt stehen und läuft aus. */
+     dämpft dieser Term die Gierrate, damit der Winkel stehen bleibt und
+     sauber ausläuft, statt weiter aufzuschaukeln. Die harte Grenze unten
+     verhindert zusätzlich jede Drehung über 36°. */
   if(!airborne){
     const slipNow = Math.atan2(vr, Math.max(20, Math.abs(vf)));
     const driftAbs = Math.abs(slipNow);
@@ -10808,7 +10808,8 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   car.a += car.yr * dt;
   /* Harte Driftgrenze (~36°): Gedeckelt wird der Winkel der Karosserie gegen
      die Fahrtrichtung – nicht die Fahrtrichtung gegen die Karosserie. Der
-     Wagen schiebt am Limit weiter, kann sich aber nicht mehr um 180° drehen. */
+     Wagen schiebt am Limit weiter, kann sich aber nicht mehr um 180° drehen.
+     Das ist die Sicherung, die den gemeldeten 180°-Spin unmöglich macht. */
   {
     const cc=Math.cos(car.a), ss=Math.sin(car.a);
     const vf2=car.vx*cc+car.vy*ss, vr2=-car.vx*ss+car.vy*cc;
