@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v157 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v158 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -822,7 +822,7 @@ let noteDetail=1; // Ansagen-Genauigkeit: 0 = nur Richtung, 1 = Richtung + Läng
 /* ===== v95: Schwierigkeit, Fahrhilfen, Pause, Bestzeiten, Renn-Analyse ===== */
 let gameDifficulty='adaptive', assistBrake=false, assistLine=false, steerSens=1, padDeadzone=0.14;
 /* v154: Neigungslenkung – auf Geräten mit Bewegungssensor wird das Gerät selbst zum Lenkrad. */
-let gyroSteer=false, gyroSens=1, gyroInvert=false;
+let gyroSteer=false, gyroSens=1, gyroInvert=false, gyroLook=true;
 let ghostMine=true, lastExportAt=0;
 let bestTimes={}, schoolMedals={}, setupPresets={};
 let serviceStage=-1, carCondition=100;
@@ -836,6 +836,7 @@ try{
   gyroSteer=localStorage.getItem('rallyGyroSteer')==='1';
   gyroSens=Math.max(.5,Math.min(2,Number(localStorage.getItem('rallyGyroSens')??1)||1));
   gyroInvert=localStorage.getItem('rallyGyroInvert')==='1';
+  gyroLook=localStorage.getItem('rallyGyroLook')!=='0';
   ghostMine=localStorage.getItem('rallyGhostMine')!=='0';
   const nd=Number(localStorage.getItem('rallyNoteDetail'));if(nd===0||nd===1||nd===2)noteDetail=nd;
   lastExportAt=Number(localStorage.getItem('rallyLastExport')||0)||0;
@@ -857,6 +858,7 @@ function persistAssistSettings(){
     localStorage.setItem('rallyGyroSteer',gyroSteer?'1':'0');
     localStorage.setItem('rallyGyroSens',String(gyroSens));
     localStorage.setItem('rallyGyroInvert',gyroInvert?'1':'0');
+    localStorage.setItem('rallyGyroLook',gyroLook?'1':'0');
     localStorage.setItem('rallyGhostMine',ghostMine?'1':'0');
   }catch(e){}
 }
@@ -977,7 +979,7 @@ function gyroCalibrate(){
 /* Umschauen: liefert die zusätzliche Kamera-Drehung (Radiant) aus der
    Gerätehaltung – null, wenn keine frischen Sensordaten oder nichts zu drehen. */
 function gyroLookRad(){
-  if(!gyroSteer||!gyro.on||!gyro.valid)return null;
+  if(!gyroLook||!gyroSteer||!gyro.on||!gyro.valid)return null;
   if(performance.now()-gyro.at>900)return null;
   const y=Math.max(-32,Math.min(32,gyro.lookY)),p=Math.max(-18,Math.min(18,gyro.lookX));
   if(Math.abs(y)<.2&&Math.abs(p)<.2)return null;
@@ -1015,6 +1017,10 @@ window.setGyroSteer=function(on){
     gyroSteer=true;gyro.valid=false;gyroAttach();
   }else{gyroSteer=false;gyroDetach()}
   persistAssistSettings();
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+window.setGyroLook=function(on){
+  gyroLook=!!on;persistAssistSettings();
   if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
 };
 window.setGyroInvert=function(on){
@@ -1436,7 +1442,7 @@ window.resetGfxSettings=function(){
 };
 window.resetGameplaySettings=function(){camDistScale=1;egoShake=1;ghostRivals=3;
   gameDifficulty='adaptive';assistBrake=false;assistLine=false;steerSens=1;padDeadzone=.14;ghostMine=true;noteDetail=1;
-  gyroSteer=false;gyroSens=1;gyroInvert=false;try{gyroDetach()}catch(e){}
+  gyroSteer=false;gyroSens=1;gyroInvert=false;gyroLook=true;try{gyroDetach()}catch(e){}
   try{localStorage.setItem('rallyDifficulty','adaptive')}catch(e){}persistAssistSettings();if(typeof window.setCamModeFromUI==='function')window.setCamModeFromUI(0);if(typeof window.setTerrainSetting==='function')window.setTerrainSetting('auto');persistOptionsSettings();window.openGameplaySettings();};
 window.finishGfxSettings=function(){
   const ok=persistOptionsSettings();
@@ -6883,6 +6889,10 @@ window.updateGfxAAUI=function(){
   if(btn)btn.style.display=pending?'block':'none';
 };
 window.reloadForGfxAA=function(){try{if(typeof saveGame==='function')saveGame();}catch(e){}window.location.reload();};
+/* Der Bereich „Erweitert“ wurde beim Neuaufbau der Karte jedes Mal zugeklappt –
+   die offene/geschlossene Wahl wird jetzt gemerkt. */
+let gameplayAdvOpen=false;
+window.setGameplayAdv=function(open){gameplayAdvOpen=!!open};
 window.openGameplaySettings=function(){
   const lab='display:block;text-align:left;margin:14px 4px 4px;font-weight:700',hint='font-size:12px;opacity:.7;text-align:left;margin:4px 4px 0';
   const pc=Math.round(camDistScale*100),sh=Math.round(egoShake*100);
@@ -6901,9 +6911,12 @@ window.openGameplaySettings=function(){
       '<button class="btn sm sec" onclick="window.gyroCalibrateNow()">🎯 Neutralstellung</button>'+
     '</div>'+
     (gyroSteer
-      ?'<label style="'+lab+'">📐 Neige-Empfindlichkeit: <b id="gyroSensValue">'+Math.round(gyroSens*100)+' %</b></label>'+
+      ?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
+         '<button class="btn sm '+(gyroLook?'':'sec')+'" onclick="window.setGyroLook('+(!gyroLook)+')">'+(gyroLook?'👀 Umschauen: An':'👀 Umschauen: Aus')+'</button>'+
+       '</div>'+
+       '<label style="'+lab+'">📐 Neige-Empfindlichkeit: <b id="gyroSensValue">'+Math.round(gyroSens*100)+' %</b></label>'+
        '<input type="range" min="50" max="200" step="5" value="'+Math.round(gyroSens*100)+'" style="width:100%" oninput="window.setGyroValue(\'sens\',this.value)">'+
-       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. Drehst du das Gerät zur Seite oder neigst es nach oben/unten, schaut die Kamera mit. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei nach vorn ausrichten.</p>'
+       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. Mit „Umschauen“ schaut die Kamera mit, wenn du das Gerät zur Seite drehst oder nach oben/unten neigst. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei nach vorn ausrichten.</p>'
       :'<p style="'+hint+'">Gerät seitlich kippen statt Tasten zu drücken. Wird nur auf Geräten mit Bewegungssensor angezeigt.</p>')
   ):'';
   showCard('<h1>🎮 Gameplay</h1>'+
@@ -6922,7 +6935,7 @@ window.openGameplaySettings=function(){
       '<button class="btn sm '+(assistBrake?'':'sec')+'" onclick="window.setAssist(\'brake\','+(!assistBrake)+')">🦶 Bremsassistent</button>'+
       '<button class="btn sm '+(ghostMine?'':'sec')+'" onclick="window.setAssist(\'mine\','+(!ghostMine)+')">👻 Bestzeit-Geist</button>'+
     '</div>'+
-    '<details style="text-align:left;margin-top:12px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.8;padding:6px 2px">Erweitert: Strecke, Eingabe & Ansagen</summary>'+
+    '<details'+(gameplayAdvOpen?' open':'')+' ontoggle="window.setGameplayAdv(this.open)" style="text-align:left;margin-top:12px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.8;padding:6px 2px">Erweitert: Strecke, Eingabe & Ansagen</summary>'+
       '<label style="'+lab+'">⛰ Terrainrelief</label>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+terrBtns+'</div>'+
       '<p style="'+hint+'">„Auto“ passt sich der Karte an. Eine Änderung baut die Strecke neu auf.</p>'+
