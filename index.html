@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v149 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v150 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -10572,17 +10572,22 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
       vf += driveAccel * dt * gas * (hb ? 0.85 : 1.0);
     }
   }
-  /* Motorbremse: Gas weg heißt im kleinen Gang deutlich mehr Verzögerung. */
-  if(gas<=0.02&&!brake&&!airborne&&!reverseGear&&Math.abs(vf)>6){
+  /* Motorbremse: Gas weg heißt im kleinen Gang deutlich mehr Verzögerung.
+     v150: Sie wirkt jetzt bis fast zum Stillstand (vorher erst unter 2 km/h
+     abgeschaltet), damit das Auto mit dem kleineren Rollwiderstand sauber
+     ausrollt statt im Stand zu kriechen. */
+  if(gas<=0.02&&!brake&&!airborne&&!reverseGear&&Math.abs(vf)>0.4){
     const eb=(4+2.6*DRIVE.gear)*(0.5+0.5*Math.min(1,DRIVE.rpm/6800));
-    vf-=Math.sign(vf)*eb*dt;
+    vf-=Math.sign(vf)*Math.min(Math.abs(vf)/Math.max(dt,1e-6), eb*dt);
   }
   /* Bremse: erst bis zum Stillstand verzögern. Wer die Bremse im Stand kurz
      hält, rollt danach langsam rückwärts – ohne Rückwärtsgang. Wird sie gelöst,
      bremst sie eine laufende Rückwärtsfahrt wieder ab. */
   if(brake<=0){ brakeRev=false; brakeStillT=0; }
   if(brake > 0 && !airborne){
-    const bd = 120 + 60 * Math.min(1, Math.abs(vf) / 380);
+    /* v150: Bremsweg an die Geschwindigkeit angepasst – vorher stand das Auto
+       aus 100 km/h nach knapp 2 s, jetzt braucht es spürbar länger (rund 1 g). */
+    const bd = 62 + 40 * Math.min(1, Math.abs(vf) / 380);
     if(vf > 0.5){ brakeRev=false; brakeStillT=0; vf = Math.max(0, vf - bd * dt * brake); }
     else if(brakeRev) vf = Math.max(-REV_MAX, vf - 62 * dt * brake);
     else if(vf < -0.5) vf = Math.min(0, vf + bd * 0.75 * dt * brake);
@@ -10600,7 +10605,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   
   /* Schwache Beschleunigung darf das Höchsttempo nicht per Luftwiderstand deckeln: Drag wird so begrenzt, dass der Deckel erreichbar bleibt (dauert dann nur länger). */
   const capRef = 348.3 * st.topSpd * wheelPenalty / st.aeroDrag;
-  const dragOn = Math.min(0.62 * st.aeroDrag / st.topSpd, accel / (1.02 * capRef));
+  const powerDrag = Math.min(0.62 * st.aeroDrag / st.topSpd, accel / (1.02 * capRef));
+  /* v150: Rollwiderstand und Luftwiderstand beim Ausrollen. Der große Drag-Anteil
+     oben ersetzt nur die Leistungsbegrenzung des Motors; ohne Gas darf er nicht
+     mitbremsen, sonst verliert das Auto sein Momentum (vorher ~50 km/h in der
+     ersten Sekunde). Deshalb wirkt er gedrosselt durch das Gas, der echte
+     Rollwiderstand bleibt immer aktiv. */
+  const coastDrag = Math.min(powerDrag, 0.09 * st.aeroDrag / st.topSpd);
+  const dragOn = coastDrag + (powerDrag - coastDrag) * Math.min(1, gas);
   let drag = airborne ? 0.25 : (on ? dragOn : 2.0);
   if(!airborne && !on && dist > HW + 75) drag = 3.2;
   if(!airborne) drag += missTotal * 0.35;
