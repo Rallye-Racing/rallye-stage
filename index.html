@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v145 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v146 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -10568,7 +10568,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(hb&&!raceStats.hbDown&&Math.hypot(car.vx,car.vy)*.32>8)raceStats.hb=(raceStats.hb||0)+1;
     raceStats.hbDown=!!hb;
   }
-  /* v145: Die Handbremse sperrt die Hinterräder in gut zwei Zehnteln und lässt
+  /* v146: Die Handbremse sperrt die Hinterräder in gut einer Zehntel und lässt
      nach dem Lösen schnell wieder los – blockierte Räder rollen sofort wieder.
      Der Wagen dreht danach nicht wegen eines künstlichen Schlupfwerts weiter,
      sondern wegen seines echten Giermoments. Die alte, träge Aufbauzeit gehörte
@@ -10662,7 +10662,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(vf > maxVf*slopeCap) vf = maxVf*slopeCap;
   if(vf < -160) vf = -160;
 
-  /* ===== v145: Fahrwerk als Zweiachsmodell =====
+  /* ===== v146: Fahrwerk als Zweiachsmodell =====
      Die Längsdynamik (Motor, Bremse, Luftwiderstand) bleibt unverändert. Quer
      wirken jetzt Vorder- und Hinterachse getrennt: Jede Achse erzeugt aus ihrem
      Schlupfwinkel eine Seitenkraft (vereinfachte Pacejka-Kurve), und aus beiden
@@ -10698,7 +10698,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   const axEst = gas * driveAccel * gearPull * 0.55 - brake * 150 - 40 * sFactor;
   const loadShift = Math.max(-0.07, Math.min(0.22, axEst * 0.0009));
   let frontCap = gripPeak * (0.54 - loadShift) * (0.98 + 0.10 * (agility - 1)) * (1 - 0.26 * frontMissing);
-  let rearCap = gripPeak * (0.56 + loadShift) * (1.02 - 0.06 * (agility - 1)) * (1 - 0.30 * rearMissing) * stabilityAtSpeed;
+  let rearCap = gripPeak * (0.62 + loadShift) * (1.02 - 0.06 * (agility - 1)) * (1 - 0.30 * rearMissing) * stabilityAtSpeed;
 
   /* Schlupfwinkel der Achsen. vorn addiert sich die Gierbewegung zur
      Quergeschwindigkeit, hinten zieht sie ab. */
@@ -10760,7 +10760,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(Math.abs(vr) > maxLateral) vr = Math.sign(vr) * maxLateral;
   }
   /* FH6-Drift: Die Handbremse gibt einen kurzen Drehimpuls auf einen
-     Ziel-Schlupfwinkel (ca. 29°), nicht auf die aktuelle Lenkung. Gas hält
+     Ziel-Schlupfwinkel (ca. 34°), nicht auf die aktuelle Lenkung. Gas hält
      den Winkel, Gegenlenken nimmt ihn wieder heraus. */
   if(!airborne && sFactor > 0.001){
     const slipNow = Math.atan2(vr, Math.max(20, Math.abs(vf)));
@@ -10770,7 +10770,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     car.yr += (hbTarget - slipNow) * 30.0 * sFactor * Math.min(1, Math.abs(vf) / 80) * dt;
     /* Kurzer, geschwindigkeitsabhängiger Impuls beim Antippen: dreht den
        Wagen in den FH6-Winkel, statt nur den Zielwert anzunähern. */
-    car.yr += hbDir * 18.0 * sFactor * (1 - Math.min(1, Math.abs(vr) / 40)) * Math.min(1, Math.abs(vf) / 80) * dt;
+    car.yr += hbDir * 30.0 * sFactor * (1 - Math.min(1, Math.abs(vr) / 40)) * Math.min(1, Math.abs(vf) / 80) * dt;
   }
   if(!airborne){
     const maxLateral = 0.70 * Math.abs(vf);
@@ -10808,6 +10808,15 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   car.vx = c * vf - s * vr;
   car.vy = s * vf + c * vr;
   car.a += car.yr * dt;
+  /* Der 35-Grad-Deckel greift nach der Heading-Integration auf den echten
+     Body-Slip; vorher konnte der Winkel mit fallendem vf noch weiter wachsen. */
+  {
+    const cc=Math.cos(car.a), ss=Math.sin(car.a);
+    let vf2=car.vx*cc+car.vy*ss, vr2=-car.vx*ss+car.vy*cc;
+    const maxLat2=0.70*Math.abs(vf2);
+    if(Math.abs(vr2)>maxLat2)vr2=Math.sign(vr2)*maxLat2;
+    car.vx=cc*vf2-ss*vr2; car.vy=ss*vf2+cc*vr2;
+  }
   const moveStartX=car.x,moveStartY=car.y;
   car.x += car.vx * dt; 
   car.y += car.vy * dt;
