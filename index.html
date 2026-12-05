@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v160 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v161 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -5410,7 +5410,6 @@ function endlessTick(dt){
       /* Nur der 2D-Fallback braucht die gemalten Bodenmuster. */
       if(!endlessTint){try{makeGrass()}catch(e){}}
       noteKey.i=-1; /* HUD sofort auf das neue Biom umstellen */
-      toast('♾️ '+uiT('Biomwechsel: ','Biome change: ')+BI.ic+' '+BI.n);
       endlessMiniMap(true);
     }else endlessNextChange=1e9;
   }
@@ -5419,18 +5418,19 @@ function endlessTick(dt){
      sich über ENDLESS_ENV_BLEND Meter statt an der Zonengrenze umzukippen. */
   if(envMix>=1&&(endlessDist>=envWxAt||endlessDist>=envTodAt)){
     envWxA=weather;envTodA=tod;
-    let envMsg;
+    /* Biom- und Wetterwechsel laufen ohne Meldung durch; nur die Tageszeit
+       wird weiterhin angesagt. */
+    let envMsg=null;
     if(endlessDist>=envWxAt){
       weather=endlessNextWeather(BI);
       envWxAt=endlessDist+6000+Math.random()*5000;
-      envMsg='🌦️ '+uiT('Wetter: ','Weather: ')+WEATHERS[weather].ic+' '+WEATHERS[weather].n;
     }else{
       tod=(tod+1)%TIMES.length;
       envTodAt=endlessDist+9000+Math.random()*6000;
       envMsg='🕒 '+uiT('Tageszeit: ','Time of day: ')+TIMES[tod].ic+' '+TIMES[tod].n;
     }
     envWxB=weather;envTodB=tod;
-    if(envWxA!==envWxB||envTodA!==envTodB){envMixStart=endlessDist;envMix=0;noteKey.i=-1;toast(envMsg)}
+    if(envWxA!==envWxB||envTodA!==envTodB){envMixStart=endlessDist;envMix=0;noteKey.i=-1;if(envMsg)toast(envMsg)}
   }
   if(envMix<1)envMix=Math.min(1,(endlessDist-envMixStart)/ENDLESS_ENV_BLEND);
   if(endlessDist-endlessMiniDist>260){endlessMiniDist=endlessDist;endlessMiniMap()}
