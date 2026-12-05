@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v153 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v154 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -821,6 +821,8 @@ let noteDetail=1; // Ansagen-Genauigkeit: 0 = nur Richtung, 1 = Richtung + Läng
 
 /* ===== v95: Schwierigkeit, Fahrhilfen, Pause, Bestzeiten, Renn-Analyse ===== */
 let gameDifficulty='adaptive', assistBrake=false, assistLine=false, steerSens=1, padDeadzone=0.14;
+/* v154: Neigungslenkung – auf Geräten mit Bewegungssensor wird das Gerät selbst zum Lenkrad. */
+let gyroSteer=false, gyroSens=1, gyroInvert=false;
 let ghostMine=true, lastExportAt=0;
 let bestTimes={}, schoolMedals={}, setupPresets={};
 let serviceStage=-1, carCondition=100;
@@ -831,6 +833,9 @@ try{
   assistLine=localStorage.getItem('rallyAssistLine')==='1';
   steerSens=Math.max(.5,Math.min(1.5,Number(localStorage.getItem('rallySteerSens')??1)||1));
   padDeadzone=Math.max(0,Math.min(.35,Number(localStorage.getItem('rallyPadDz')??.14)));
+  gyroSteer=localStorage.getItem('rallyGyroSteer')==='1';
+  gyroSens=Math.max(.5,Math.min(2,Number(localStorage.getItem('rallyGyroSens')??1)||1));
+  gyroInvert=localStorage.getItem('rallyGyroInvert')==='1';
   ghostMine=localStorage.getItem('rallyGhostMine')!=='0';
   const nd=Number(localStorage.getItem('rallyNoteDetail'));if(nd===0||nd===1||nd===2)noteDetail=nd;
   lastExportAt=Number(localStorage.getItem('rallyLastExport')||0)||0;
@@ -849,6 +854,9 @@ function persistAssistSettings(){
     localStorage.setItem('rallyAssistLine',assistLine?'1':'0');
     localStorage.setItem('rallySteerSens',String(steerSens));
     localStorage.setItem('rallyPadDz',String(padDeadzone));
+    localStorage.setItem('rallyGyroSteer',gyroSteer?'1':'0');
+    localStorage.setItem('rallyGyroSens',String(gyroSens));
+    localStorage.setItem('rallyGyroInvert',gyroInvert?'1':'0');
     localStorage.setItem('rallyGhostMine',ghostMine?'1':'0');
   }catch(e){}
 }
@@ -874,6 +882,118 @@ window.setAssistValue=function(kind,v){
   const el=document.getElementById(kind==='steer'?'steerSensValue':'padDzValue');
   if(el)el.textContent=Math.round((kind==='steer'?steerSens:padDeadzone)*100)+' %';
 };
+
+/* ===== v154: Neigungslenkung (Gyroskop) =====
+   Auf Geräten mit Bewegungssensor lenkt das Kippen des Geräts: Hochformat nutzt
+   gamma, Querformat (Gerät um 90°/270° gedreht) beta. Beim Einschalten und über
+   „Neutralstellung“ wird die aktuelle Haltung als Mittelstellung gespeichert;
+   danach gilt eine kleine Totzone und ein weicher Nachlauf gegen Zittern. */
+const gyro={on:false,listener:null,axis:0,base:0,val:0,valid:false,at:0};
+function gyroSupported(){
+  try{
+    if(typeof window.DeviceOrientationEvent!=='function'&&!('ondeviceorientation' in window))return false;
+    /* Desktop-Browser kennen das Event ebenfalls, liefern aber keine Daten. */
+    const touch=('ontouchstart' in window)||(navigator.maxTouchPoints||0)>0;
+    const coarse=!!(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches);
+    return touch||coarse;
+  }catch(e){return false}
+}
+function gyroAngle(){
+  try{
+    if(window.screen&&screen.orientation&&typeof screen.orientation.angle==='number')return ((screen.orientation.angle%360)+360)%360;
+    if(typeof window.orientation==='number')return ((window.orientation%360)+360)%360;
+  }catch(e){}
+  return 0;
+}
+function gyroAxisOf(beta,gamma){
+  const a=gyroAngle();
+  /* Querformat: um 90°/270° gedreht, dann kippt die Lenkbewegung über beta. */
+  if(a===90)return -beta;
+  if(a===270)return beta;
+  return gamma;
+}
+function gyroHandler(e){
+  const beta=Number(e.beta),gamma=Number(e.gamma);
+  if(!Number.isFinite(beta)&&!Number.isFinite(gamma))return;
+  const ax=gyroAxisOf(Number.isFinite(beta)?beta:0,Number.isFinite(gamma)?gamma:0);
+  gyro.at=performance.now();
+  if(!gyro.valid){gyro.valid=true;gyro.axis=ax;gyro.base=ax;gyro.val=0;return}
+  gyro.axis=ax;
+}
+function gyroAttach(){
+  if(gyro.on)return;
+  gyro.on=true;
+  if(!gyro.listener){
+    gyro.listener=gyroHandler;
+    addEventListener('deviceorientation',gyro.listener,{passive:true});
+    /* Beim Drehen des Geräts wechselt die Lenk-Achse (gamma ↔ beta): die
+       Mittelstellung wird dann neu übernommen, sonst springt die Lenkung. */
+    const recenter=()=>{gyro.valid=false;gyro.val=0};
+    addEventListener('orientationchange',recenter);
+    try{if(window.screen&&screen.orientation&&screen.orientation.addEventListener)screen.orientation.addEventListener('change',recenter)}catch(e){}
+  }
+}
+function gyroDetach(){
+  gyro.on=false;gyro.val=0;gyro.valid=false;
+  if(gyro.listener){try{removeEventListener('deviceorientation',gyro.listener)}catch(e){}}
+}
+function gyroCalibrate(){
+  if(gyro.valid)gyro.base=gyro.axis;
+  gyro.val=0;
+}
+/* Lenkwert -1 … +1 aus der aktuellen Kippung (0, wenn aus oder ohne Daten). */
+function gyroValue(){
+  if(!gyroSteer||!gyro.on||!gyro.valid)return 0;
+  if(performance.now()-gyro.at>900){gyro.val*=.92;return gyro.val} // Sensor liefert nichts mehr
+  const d=gyro.axis-gyro.base;
+  const dead=2.5, span=Math.max(9,30/Math.max(.5,gyroSens));
+  let v=Math.abs(d)<=dead?0:(d-Math.sign(d)*dead)/span;
+  v=Math.max(-1,Math.min(1,v));
+  if(gyroInvert)v=-v;
+  gyro.val+=(v-gyro.val)*Math.min(1,(Number(frameDt)||1/60)*12);
+  return Math.max(-1,Math.min(1,gyro.val));
+}
+window.setGyroSteer=function(on){
+  if(on){
+    if(!gyroSupported()){if(typeof toast==='function')toast('Auf diesem Gerät ist kein Neigungssensor verfügbar.');return}
+    const D=window.DeviceOrientationEvent;
+    if(D&&typeof D.requestPermission==='function'){
+      /* iOS 13+: Zugriff muss aus einer Nutzeraktion heraus erfragt werden. */
+      try{
+        D.requestPermission().then(r=>{
+          if(r!=='granted'){
+            gyroSteer=false;gyroDetach();persistAssistSettings();
+            if(typeof toast==='function')toast('Zugriff auf den Bewegungssensor wurde abgelehnt.');
+          }else{gyroSteer=true;gyro.valid=false;gyroAttach();persistAssistSettings()}
+          if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+        }).catch(()=>{});
+        return;
+      }catch(e){}
+    }
+    gyroSteer=true;gyro.valid=false;gyroAttach();
+  }else{gyroSteer=false;gyroDetach()}
+  persistAssistSettings();
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+window.setGyroInvert=function(on){
+  gyroInvert=!!on;gyro.val=0;persistAssistSettings();
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+window.setGyroValue=function(kind,v){
+  v=Number(v)||0;
+  if(kind==='sens')gyroSens=Math.max(.5,Math.min(2,v/100));
+  else return;
+  persistAssistSettings();
+  const el=document.getElementById('gyroSensValue');
+  if(el)el.textContent=Math.round(gyroSens*100)+' %';
+};
+window.gyroCalibrateNow=function(){
+  gyroCalibrate();
+  if(typeof toast==='function')toast('Neutralstellung übernommen – Gerät gerade halten.');
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+/* Gespeicherte Einstellung beim Start anwenden (nur mit Sensor). */
+try{if(gyroSteer&&gyroSupported())gyroAttach();else if(gyroSteer)gyroSteer=false;}catch(e){}
 
 /* ---- UI-Schriftgröße & Vollbild ---- */
 let uiFontScale=1;
@@ -1274,6 +1394,7 @@ window.resetGfxSettings=function(){
 };
 window.resetGameplaySettings=function(){camDistScale=1;egoShake=1;ghostRivals=3;
   gameDifficulty='adaptive';assistBrake=false;assistLine=false;steerSens=1;padDeadzone=.14;ghostMine=true;noteDetail=1;
+  gyroSteer=false;gyroSens=1;gyroInvert=false;try{gyroDetach()}catch(e){}
   try{localStorage.setItem('rallyDifficulty','adaptive')}catch(e){}persistAssistSettings();if(typeof window.setCamModeFromUI==='function')window.setCamModeFromUI(0);if(typeof window.setTerrainSetting==='function')window.setTerrainSetting('auto');persistOptionsSettings();window.openGameplaySettings();};
 window.finishGfxSettings=function(){
   const ok=persistOptionsSettings();
@@ -6729,6 +6850,20 @@ window.openGameplaySettings=function(){
   const terrList=(typeof window.getTerrainOptions==='function')?window.getTerrainOptions():[['auto','Auto']];
   const terrCur=(typeof window.getTerrainSetting==='function')?window.getTerrainSetting():'auto';
   const terrBtns=terrList.map(m=>'<button class="btn sm '+(m[0]===terrCur?'':'sec')+'" onclick="window.pickTerrain(\''+m[0]+'\')">'+m[1]+'</button>').join('');
+  /* Nur auf Geräten mit Bewegungssensor anbieten – am Desktop verschwindet der Block. */
+  const gyroBlock=gyroSupported()?(
+    '<label style="'+lab+'">📱 Neigungslenkung (Gerät als Lenkrad)</label>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+      '<button class="btn sm '+(gyroSteer?'':'sec')+'" onclick="window.setGyroSteer('+(!gyroSteer)+')">'+(gyroSteer?'📱 An':'📱 Aus')+'</button>'+
+      '<button class="btn sm '+(gyroInvert?'':'sec')+'" onclick="window.setGyroInvert('+(!gyroInvert)+')">🔄 Richtung umkehren</button>'+
+      '<button class="btn sm sec" onclick="window.gyroCalibrateNow()">🎯 Neutralstellung</button>'+
+    '</div>'+
+    (gyroSteer
+      ?'<label style="'+lab+'">📐 Neige-Empfindlichkeit: <b id="gyroSensValue">'+Math.round(gyroSens*100)+' %</b></label>'+
+       '<input type="range" min="50" max="200" step="5" value="'+Math.round(gyroSens*100)+'" style="width:100%" oninput="window.setGyroValue(\'sens\',this.value)">'+
+       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei gerade halten.</p>'
+      :'<p style="'+hint+'">Gerät seitlich kippen statt Tasten zu drücken. Wird nur auf Geräten mit Bewegungssensor angezeigt.</p>')
+  ):'';
   showCard('<h1>🎮 Gameplay</h1>'+
     '<label style="'+lab+'">📷 Kamera</label>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap">'+camBtns+'</div>'+
@@ -6749,6 +6884,7 @@ window.openGameplaySettings=function(){
       '<label style="'+lab+'">⛰ Terrainrelief</label>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+terrBtns+'</div>'+
       '<p style="'+hint+'">„Auto“ passt sich der Karte an. Eine Änderung baut die Strecke neu auf.</p>'+
+      gyroBlock+
       '<label style="'+lab+'">🎚️ Lenk-Empfindlichkeit: <b id="steerSensValue">'+Math.round(steerSens*100)+' %</b></label>'+
       '<input type="range" min="50" max="150" step="5" value="'+Math.round(steerSens*100)+'" style="width:100%" oninput="window.setAssistValue(\'steer\',this.value)">'+
       '<label style="'+lab+'">🎮 Gamepad-Totzone: <b id="padDzValue">'+Math.round(padDeadzone*100)+' %</b></label>'+
@@ -9605,6 +9741,7 @@ window.start=async function(){
   questOffers=[];selectedQuestId=null;
   saveGame();
   audio();inGarage=false;nextSplit=endlessRun?99:1;
+  try{gyro.val=0}catch(e){}
   state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,uiT("Streckenlayout wird vorbereitet …","Preparing track layout …"));await window.nextRaceBuildFrame();
   if(resDay){
     resSetupEnv();
@@ -10639,7 +10776,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     if(brake>0.02)gas=0; // Die Bremse hat Vorrang vor dem Gas.
     hb=!!(keys.Space||touch.h||padInput.handbrake);
     const digitalSteer=((keys.ArrowRight||keys.KeyD||touch.r)?1:0)-((keys.ArrowLeft||keys.KeyA||touch.l)?1:0);
-    tgt=Math.max(-1,Math.min(1,(digitalSteer+padInput.steer)*steerSens));
+    tgt=Math.max(-1,Math.min(1,(digitalSteer+padInput.steer+gyroValue())*steerSens));
     if(resOverWant())gas=1;
   }
   // Wird in jedem Simulationsschritt aktualisiert, auch in Menü/Countdown:
