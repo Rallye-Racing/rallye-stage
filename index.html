@@ -10641,9 +10641,9 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     vr += pullDir * 105 * dt * Math.min(1, Math.abs(vf) / 110);
   }
 
-  car.vx = c * vf - s * vr; 
+  car.vx = c * vf - s * vr;
   car.vy = s * vf + c * vr;
-  car.a += turn * dt; 
+  car.a += turn * dt;
   const moveStartX=car.x,moveStartY=car.y;
   car.x += car.vx * dt; 
   car.y += car.vy * dt;
