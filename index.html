@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v152 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v153 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -5591,6 +5591,8 @@ try{sndEvent('gunshot');say('Los!')}catch(e){console.warn('Startsignal konnte ni
 const car={x:0,y:0,a:0,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,hp:100,wheels:[1,1,1,1],fuel:50,lowFuelWarn:false};
 const cam={x:0,y:0};
 let marks=[],debris=[],fx=[],wxP=[],pL=null,pR=null,lastNoteHtml='',nextSplit=1,au=null,inGarage=false,inWM=false,mapSel=-1,lightningNextAt=0,lightningStartedAt=-1000;
+/* Positionen der Wasserfaelle fuers Ambient-Audio (sfx) – die 3D-Ebene fuellt sie. */
+let falls=[];
 
 /* Einzelrennen, Training und Endlos fahren mit einer festen Basis: Startteile
    auf Stufe 5. Garage- und Teile-Upgrades veraendern diese Laeufe nicht. */
@@ -19580,7 +19582,7 @@ function animal(col,kind){
   animals.push(g);g.rotation.y=-g.userData.hd;g.scale.setScalar(sheep?1.1:1.12);return g;
 }
 /* ===== Fluesse+Bruecken, Wasserfaelle, Tunnelvarianten ===== */
-const flowT=[],rvC={},mist=[],falls=[],dripPts=[],dripG=new T.BufferGeometry();
+const flowT=[],rvC={},mist=[],dripPts=[],dripG=new T.BufferGeometry();
 const dripM=new T.Points(dripG,new T.PointsMaterial({color:'#bfe3ff',size:2.6,transparent:true,opacity:.8,depthWrite:false}));dripM.frustumCulled=false;S.add(dripM);
 function wTex(base,st){const c=document.createElement('canvas');c.width=64;c.height=128;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,64,128);x.strokeStyle=st;
   for(let i=0;i<46;i++){x.globalAlpha=.15+Math.random()*.3;x.lineWidth=1+Math.random()*2.5;const a=Math.random()*64,b=Math.random()*128;x.beginPath();x.moveTo(a,b);x.lineTo(a+Math.random()*4-2,b+14+Math.random()*30);x.stroke()}
