@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v154 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v155 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -888,7 +888,7 @@ window.setAssistValue=function(kind,v){
    gamma, Querformat (Gerät um 90°/270° gedreht) beta. Beim Einschalten und über
    „Neutralstellung“ wird die aktuelle Haltung als Mittelstellung gespeichert;
    danach gilt eine kleine Totzone und ein weicher Nachlauf gegen Zittern. */
-const gyro={on:false,listener:null,axis:0,base:0,val:0,valid:false,at:0};
+const gyro={on:false,listener:null,axis:0,base:0,val:0,tilt:0,valid:false,at:0};
 function gyroSupported(){
   try{
     if(typeof window.DeviceOrientationEvent!=='function'&&!('ondeviceorientation' in window))return false;
@@ -907,18 +907,21 @@ function gyroAngle(){
 }
 function gyroAxisOf(beta,gamma){
   const a=gyroAngle();
-  /* Querformat: um 90°/270° gedreht, dann kippt die Lenkbewegung über beta. */
-  if(a===90)return -beta;
-  if(a===270)return beta;
-  return gamma;
+  /* Querformat: um 90°/270° gedreht, dann kippt die Lenkbewegung über beta.
+     Das Vorzeichen ist so gewählt, dass Kippen nach rechts auch rechts lenkt. */
+  if(a===90)return beta;
+  if(a===270)return -beta;
+  return -gamma;
 }
 function gyroHandler(e){
   const beta=Number(e.beta),gamma=Number(e.gamma);
   if(!Number.isFinite(beta)&&!Number.isFinite(gamma))return;
   const ax=gyroAxisOf(Number.isFinite(beta)?beta:0,Number.isFinite(gamma)?gamma:0);
   gyro.at=performance.now();
-  if(!gyro.valid){gyro.valid=true;gyro.axis=ax;gyro.base=ax;gyro.val=0;return}
+  if(!gyro.valid){gyro.valid=true;gyro.axis=ax;gyro.base=ax;gyro.val=0;gyro.tilt=0;return}
   gyro.axis=ax;
+  /* Geglättete Kippung für die Bildstabilisierung (kein Zittern der Kamera). */
+  gyro.tilt+=((ax-gyro.base)-gyro.tilt)*.25;
 }
 function gyroAttach(){
   if(gyro.on)return;
@@ -939,7 +942,16 @@ function gyroDetach(){
 }
 function gyroCalibrate(){
   if(gyro.valid)gyro.base=gyro.axis;
-  gyro.val=0;
+  gyro.val=0;gyro.tilt=0;
+}
+/* Kameraroll gegen die Gerätedrehung: Kippt das Gerät um 15° in Lenkrichtung,
+   dreht die Kamera so, dass das Bild um −15° entgegenläuft – der Horizont
+   bleibt waagerecht, statt mit dem Gerät mitzukippen. */
+function gyroHorizonRad(){
+  if(!gyroSteer||!gyro.on||!gyro.valid)return 0;
+  if(performance.now()-gyro.at>900)return 0;
+  const deg=Math.max(-28,Math.min(28,gyro.tilt));
+  return -deg*Math.PI/180;
 }
 /* Lenkwert -1 … +1 aus der aktuellen Kippung (0, wenn aus oder ohne Daten). */
 function gyroValue(){
@@ -6861,7 +6873,7 @@ window.openGameplaySettings=function(){
     (gyroSteer
       ?'<label style="'+lab+'">📐 Neige-Empfindlichkeit: <b id="gyroSensValue">'+Math.round(gyroSens*100)+' %</b></label>'+
        '<input type="range" min="50" max="200" step="5" value="'+Math.round(gyroSens*100)+'" style="width:100%" oninput="window.setGyroValue(\'sens\',this.value)">'+
-       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei gerade halten.</p>'
+       '<p style="'+hint+'">Gerät wie ein Lenkrad nach links/rechts kippen. Die Kamera dreht gegen die Gerätehaltung, damit der Horizont waagerecht bleibt. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei gerade halten.</p>'
       :'<p style="'+hint+'">Gerät seitlich kippen statt Tasten zu drücken. Wird nur auf Geräten mit Bewegungssensor angezeigt.</p>')
   ):'';
   showCard('<h1>🎮 Gameplay</h1>'+
@@ -20229,6 +20241,7 @@ function updateWeatherFx(){
   if(isSnow){const cnt=Math.max(2,Math.round(wxSnowCount*Math.min(1,snowK)));for(let i=0;i<cnt;i++){const x=car.x+Math.sin(i*14.17+now*.22)*295+Math.sin(now*.45+i)*10,z=car.y+Math.cos(i*8.37+now*.18)*295,y=base+((i*53-now*34)%240+240)%240,k=i*3;snowPos[k]=x;snowPos[k+1]=y;snowPos[k+2]=z;}snowGeo.setDrawRange(0,cnt);snowGeo.attributes.position.needsUpdate=true;}
 }
 let ca=0,ini=0,cameraReady=false,cb=0;
+const _gyroRollQ=new T.Quaternion();
 
 
 /* v51: Strassen-/Gelaendehoehe an beliebiger Weltposition (fuer Achsen und Reifenspuren) */
@@ -20426,7 +20439,13 @@ function render3d(){
   const _ovEl=document.getElementById('ov');
   const _hideScene=!!(_ovEl&&_ovEl.classList.contains('mnu-solid')&&!_ovEl.classList.contains('off'));
   const _draw=!_hideScene||performance.now()<sceneWarmUntil;
-  const _rt=performance.now();if(_draw)R.render(S,cam3);const _rms=performance.now()-_rt;
+  const _rt=performance.now();
+  if(_draw){
+    const _hr=gyroHorizonRad();
+    if(_hr){_gyroRollQ.copy(cam3.quaternion);cam3.rotateZ(_hr);R.render(S,cam3);cam3.quaternion.copy(_gyroRollQ)}
+    else R.render(S,cam3);
+  }
+  const _rms=performance.now()-_rt;
   /* Ohne Zeichenaufruf sagt die Messzeit nichts über die GPU aus – die adaptiven
      Grafikregler dürfen davon nicht verstellt werden. */
   if(_draw&&_rms>0&&_rms<200)gfxRenderMs+=(_rms-gfxRenderMs)*.08;
