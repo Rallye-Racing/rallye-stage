@@ -4667,18 +4667,22 @@ function rallySidePoint(p,side,off,halfAlong=0,minGap=HW+54){
 }
 
 const solidKey=(x,y)=>Math.floor(x/SOLID_CELL)+','+Math.floor(y/SOLID_CELL);
+/* Gesteinsfarbe je Biom: nie die Laubfarbe (deco[1] ist in Wald, Dschungel, Schnee … gruen). */
+const ROCK_HEX={'Wald':'#77796e','Herbstwald':'#81786d','Küste':'#c0b394','Berge':'#777e81','Hochgebirge':'#8b969b','Schnee':'#aebbc0','Eissee':'#9bbbc4','Wüste':'#aa865a','Savanne':'#9a8a6a','Dschungel':'#625f4e','Sumpf':'#686c5b','Vulkan':'#4a4340','Roter Canyon':'#a8664a','Toskana':'#a49c86','Alpenpässe':'#8b979e'};
+function rockHexOf(b){return (b&&(b.rockColor||ROCK_HEX[b.n]))||'#7d7f76';}
+function kdOf(b){return b&&b.ice?'ice':b&&b.n==='Schnee'?'snow':(b&&['Küste','Wüste','Vulkan','Savanne','Roter Canyon'].includes(b.n)?'sand':'grass');}
 function resetSolidColliders(){solidColliders=[];solidGrid.clear();solidGridReady=false;}
 function addSolidCollider(x,y,r,kind='Hindernis',opts){
   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(r)||r<3)return;
   solidColliders.push({x,y,r:Math.max(4,r),kind,soft:!!(opts&&opts.soft)});
 }
-function addSolidList(list,scale=.7,minR=7,kind='Fels'){
-  for(const o of list||[]){const r=(o.r||0)*scale;if(r>=minR)addSolidCollider(o.x,o.y,r,kind);}
+function addSolidList(list,scale=.7,minR=3.5,kind='Fels'){
+  for(const o of list||[]){const r=(o.r||0)*scale;if(r>=Math.min(minR,3.5))addSolidCollider(o.x,o.y,r,kind,r<6?{soft:true}:undefined);}
 }
 /* Buschwerk und junge Bäume sind weiche Hindernisse: man pflügt hindurch,
    verliert Tempo und ein paar Prozent Zustand – sie blockieren aber nicht wie eine Wand. */
-function addSoftList(list,scale=.72,minR=5,kind='Buschwerk'){
-  for(const o of list||[]){const r=(o.r||0)*scale;if(r>=minR)addSolidCollider(o.x,o.y,r,kind,{soft:true});}
+function addSoftList(list,scale=.72,minR=3.2,kind='Buschwerk'){
+  for(const o of list||[]){const r=(o.r||0)*scale;if(r>=Math.min(minR,3.2))addSolidCollider(o.x,o.y,r,kind,{soft:true});}
 }
 /* Bäume: dicke Stämme bleiben feste Wände, dünne/junge Exemplare geben nach. */
 function addTreeColliders(list,scale=.72,minR=8,softBelow=20){
@@ -5434,7 +5438,7 @@ function startEndlessSector(){
   endlessHandoffSpeed=Math.hypot(car.vx,car.vy);
   endlessHandoffTries=0;
   state='loading';
-  car.vx=0;car.vy=0;
+  car.vx=0;car.vy=0;car.crashSpin=0;
   try{window.showRaceBuildLoader&&window.showRaceBuildLoader()}catch(e){}
   try{window.setRaceBuildProgress(4,uiT('Nächster Sektor der Endlosstrecke …','Next sector of the endless road …'))}catch(e){}
   setTimeout(endlessNextSector,0);
@@ -5448,7 +5452,7 @@ async function endlessNextSector(){
        alte geendet hat – kein harter Klimasprung an der Naht. */
     BI=keepBiome||BI;
     if(endlessWeatherChoices(BI).indexOf(weather)<0)weather=endlessWeatherChoices(BI)[0];
-    makeGrass();
+    if(!endlessTint)makeGrass();
     genEndlessTrack();
     for(const z of endlessZones){z.startDist+=endlessDist;z.endDist+=endlessDist}
     endlessZoneIx=0;
@@ -10029,7 +10033,7 @@ window.start=async function(){
   const startIdx=endlessRun?0:START_TRACK_INDEX;
   const p=pts[startIdx];
   Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,
-  hp:100,wheels:[1,1,1,1],fuel:(arcadeRun()?getTankCapacity():fuelLoad),lowFuelWarn:false,limpWarn:false});
+  hp:100,crashSpin:0,wheels:[1,1,1,1],fuel:(arcadeRun()?getTankCapacity():fuelLoad),lowFuelWarn:false,limpWarn:false});
   cam.x=p.x;cam.y=p.y;setReverseGear(false);driveReset();
   runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();questMilestoneToast=false;
   raceStats={crashes:0,scrapes:0,offroad:0,top:0,fuelStart:fuelLoad};
@@ -11217,6 +11221,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
 
   car.vx = c * vf - s * vr;
   car.vy = s * vf + c * vr;
+  if(car.crashSpin){car.a+=car.crashSpin*dt;car.crashSpin*=Math.exp(-2.3*dt);if(Math.abs(car.crashSpin)<.03)car.crashSpin=0}
   car.a += turn * dt;
   const moveStartX=car.x,moveStartY=car.y;
   car.x += car.vx * dt; 
@@ -11404,6 +11409,25 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     }
   }
 
+  /* Crash-Drehimpuls: Ein Treffer ausserhalb der Fahrzeugachse (Ecke/Kotfluegel) dreht das
+     Auto weg vom Hindernis. Frontal oder rein seitlich entsteht kaum Drall; bei ~45 Grad am meisten. */
+  function crashSpinKick(nx,ny,impactSpd){
+    if(impactSpd<55||airborne)return;
+    const hc=Math.cos(car.a),hs=Math.sin(car.a);
+    const df=nx*hc+ny*hs,dl=-nx*hs+ny*hc; /* Normale im Fahrzeugsystem (vorn/links) */
+    let kick=-df*dl*4.4*Math.min(1,impactSpd/300);
+    kick+=(Math.random()-.5)*.5*Math.min(1,impactSpd/250); /* Frontaltreffer drehen nie ganz gleich */
+    car.crashSpin=Math.max(-3.6,Math.min(3.6,(car.crashSpin||0)+kick));
+  }
+  function crashDebris(px,py,nx,ny,impactSpd,wall){
+    if(impactSpd<90)return;
+    const n=Math.min(22,Math.round(impactSpd/16));
+    for(let k=0;k<n;k++){
+      const sp=40+Math.random()*(60+impactSpd*.35),a=Math.atan2(ny,nx)+(Math.random()-.5)*1.9;
+      fx.push({x:px,y:py,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,col:k%3===0?'#ffd45a':(wall?'#b9b2a4':'#a89478'),sz:1.8+Math.random()*3,life:.3+Math.random()*.4});
+    }
+  }
+
   function pushFromWall(sourceName, maxLat, nx, ny, lat){
     const sd = lat > 0 ? 1 : -1;
     const over = Math.abs(lat) - maxLat;
@@ -11417,6 +11441,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     }
     const damp = vn > 90 ? 0.84 : Math.pow(0.96, simDt*60);
     car.vx *= damp; car.vy *= damp;
+    if(vn>0){crashSpinKick(nx*sd,ny*sd,impactSpd);crashDebris(car.x+nx*sd*14,car.y+ny*sd*14,-nx*sd,-ny*sd,impactSpd,true)}
     if(Math.hypot(car.vx, car.vy) > 60 && Math.random() < 0.5){
       fx.push({x:car.x+nx*sd*14,y:car.y+ny*sd*14,vx:(Math.random()-.5)*80,vy:(Math.random()-.5)*80,col:'#ffae00',sz:2.5,life:0.22});
     }
@@ -11502,9 +11527,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
         else{nx=Math.cos(car.a);ny=Math.sin(car.a);}
         car.x=hit.px+nx*(hit.r+1.5);car.y=hit.py+ny*(hit.r+1.5);
         const vn=car.vx*nx+car.vy*ny,impactSpd=Math.max(0,-vn)*1.18;
-        if(vn<0){const impulse=1.18*vn;car.vx-=impulse*nx;car.vy-=impulse*ny;}
+        /* Haerter Aufprall = weniger Rueckfederung (Energie geht in die Knautschzone). */
+        const rest=Math.max(.05,.2-impactSpd/1800);
+        if(vn<0){const impulse=(1+rest)*vn;car.vx-=impulse*nx;car.vy-=impulse*ny;}
         const vN=car.vx*nx+car.vy*ny,txv=car.vx-vN*nx,tyv=car.vy-vN*ny;
-        car.vx=vN*nx+txv*.78;car.vy=vN*ny+tyv*.78;car.vx*=.96;car.vy*=.96;
+        /* Frontal (hf~1) bremst stark, streifend (hf~0) behaelt das Auto Tempo und rutscht entlang. */
+        const hf=Math.abs(nx*c+ny*s),tf=.95-.36*hf*(impactSpd/(impactSpd+140)),crumple=1-.16*hf*Math.min(1,impactSpd/320);
+        car.vx=(vN*nx+txv*tf)*crumple;car.vy=(vN*ny+tyv*tf)*crumple;
+        crashSpinKick(nx,ny,impactSpd);crashDebris(hit.px+(hit.wall?0:-nx*hit.r*.5),hit.py+(hit.wall?0:-ny*hit.r*.5),nx,ny,impactSpd,hit.wall);
         const carSide=((-s)*(-nx)+c*(-ny))>=0?1:-1;
         applyImpactDamage(hit.kind,impactSpd,carSide,hit.wall);
         if(hit.wall&&Math.random()<.55)fx.push({x:hit.px,y:hit.py,vx:nx*18+(Math.random()-.5)*35,vy:ny*18+(Math.random()-.5)*35,col:'#ffd45a',sz:2.8,life:.24});
@@ -12195,7 +12225,7 @@ function draw(){
 
   if(visCave){
     ctx.save();
-    const rock=BI.rockColor||(BI.n==='Schnee'?'#84949a':BI.n==='Küste'?'#8b806b':'#68736d');
+    const rock=rockHexOf(BI);
     for(const rk of caveRocks){
       if(rk.x<cam.x-hvx-rk.r-30||rk.x>cam.x+hvx+rk.r+30||rk.y<cam.y-hvy-rk.r-30||rk.y>cam.y+hvy+rk.r+30)continue;
       const r=rk.r,sd=rk.seed;
@@ -14654,7 +14684,10 @@ async function prewarmShaders(){
      Geister, Effekte …) und Objekte außerhalb des Sichtkegels mitkompiliert, inklusive der
      Schatten-Tiefenshader. Bereits kompilierte Programme kommen aus dem Cache – ein erneuter
      Durchlauf kostet daher kaum Zeit, deshalb läuft er vor jeder Etappe. */
-  const warmKey=(BI&&BI.n?BI.n:'default')+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open');
+  const warmKey=(endlessRun?'endless':(BI&&BI.n?BI.n:'default'))+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open');
+  /* Endlos: Der erste Sektor enthaelt schon alle Materialien aller Biome. Beim Sektorwechsel
+     (bei ca. 57 km) wuerde der komplette Vorwaermlauf sonst erneut Sekunden blockieren. */
+  if(endlessRun&&shadersWarmBiomes.has(warmKey)){setRaceBuildProgress(96,uiT("Strecke bereit …","Stage ready …"));await nextBuildFrame();return}
   let target=null;
   try{
     // Hauptfahrzeug abwarten (lädt asynchron), damit seine Materialien nicht erst im Rennen kompilieren.
@@ -15625,10 +15658,10 @@ function stdTrees(list,b,fc){
 /* Dekoration des Standardwaldes (Büsche, Felsbrocken, Blumen, Leitpfosten). */
 function stdDeco(fc,kd){
   const C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
-  const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col((BI.deco&&BI.deco[1])||'#888');
-  const decoBushes=scat(4200,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,5,'Buschwerk');
+  const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col(rockHexOf(BI));
+  const decoBushes=scat(4200,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
   putI(mgeo([[new T.IcosahedronGeometry(1,1),.6,bc,1.2,1],[new T.IcosahedronGeometry(.7,1),1,bc.clone().offsetHSL(0,0,.05),1,1]]),decoBushes,.7,1,0,.5,TP,1);
-  const looseRocks=scat(2600,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,8,'Fels');
+  const looseRocks=scat(2600,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
   putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
   if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(6000,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
   if(kd!=='snow'&&kd!=='ice')putI(mgeo([[new T.CylinderGeometry(1,1,1.7,8).rotateZ(Math.PI/2),.95,C('#f2c75c'),1.9,1]]),scat(180,HW+24,HW+170,[5,8]),1,1,1,.3);
@@ -16083,8 +16116,8 @@ function biomeDeco(st,fc,kd){
   const C=x=>col(x),P=T;
   const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
-  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,5,'Buschwerk');put([[Ic(1,1).scale(1,.75,1),.6,colr,1.2,1],[Ic(.7,1).translate(.6,0,.2),.5,colr.clone().offsetHSL(0,0,.05),1,1]],list,.7,1,cast?1:0,.5,null)};
-  const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,7,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
+  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,3.2,'Buschwerk');put([[Ic(1,1).scale(1,.75,1),.6,colr,1.2,1],[Ic(.7,1).translate(.6,0,.2),.5,colr.clone().offsetHSL(0,0,.05),1,1]],list,.7,1,cast?1:0,.5,null)};
+  const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,3.5,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
 
   if(st==='volcano'){
     rocks(3400,HW+16,HW+420,[3,17],C('#2c2725'));rocks(900,HW+40,HW+500,[6,20],C('#4a3a33'));
@@ -16092,7 +16125,7 @@ function biomeDeco(st,fc,kd){
   }else if(st==='swamp'){
     const reedParts=[0,1,2,3,4].map(k=>[Co(.045,1.5,4).translate(Math.cos(k*1.3)*.25,0,Math.sin(k*1.3)*.25),.75,C(k%2?'#8a8d4a':'#a09a58'),1.5,0]);reedParts.push([Cy(.06,.06,.32,5).translate(.05,0,.02),1.45,C('#5a3b22'),.3,0]);
     put(reedParts,[...scat(2600,HW+20,HW+280,[7,14]),...(PL.reeds||[])],1,.7,0,.2,null);
-    bushes(700,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(400,HW+30,HW+300,[3,9],C('#5b6150'));
+    bushes(700,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(400,HW+30,HW+300,[3,9],C('#6a6d60'));
   }else if(st==='jungle'){
     put([0,1,2,3,4,5].map(i=>{const g=Co(.13,1.1,4);g.translate(0,.55,0);g.rotateZ(-1.2);g.rotateY(i*1.047);return [g,.25,C('#3fa04a'),1.1,0]}),scat(3600,HW+16,HW+260,[6,13]),.8,1.2,0,.35,null);
     bushes(1800,HW+18,HW+300,[5,11],C('#2f8a3c'),0);
@@ -16103,6 +16136,7 @@ function biomeDeco(st,fc,kd){
     rocks(950,HW+20,HW+300,[3,12],C('#d2c5a8'));
   }else if(st==='desert'){
     const cactusList=scat(1100,HW+30,HW+520,[8,15]);
+    addSolidList(cactusList,.4,3,'Kaktus');
     putI(treeGeo(C(BI.n==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),cactusList,.82,.76,1,.25,null,1);
     put([[Ic(.55,1).scale(1,1.1,1),.6,C(BI.n==='Wüste'?'#89925a':'#5c9a4a'),1.2,1],[Ic(.18,0),1.25,C('#e86a9a'),.3,0]],scat(700,HW+28,HW+500,[4,8]),1,1,0,.25,null);
     put([0,1,2].map(i=>[Ic(.5,1).scale(1,1.2,.25).rotateY(i*1.1).translate(i*.25-.25,0,0),.6+i*.55,C(BI.n==='Wüste'?'#94915e':'#6aa05a'),1,0]),scat(500,HW+28,HW+500,[5,10]),1,1,0,.25,null);
@@ -16437,6 +16471,7 @@ function addMicroLandscapeProps(){
   // Kleine facettierte Steine und Geröll als Grunddetail in jedem Biom.
   const stoneN=name==='Wald'||name==='Herbstwald'?72:96;
   const stones=spots(stoneN,HW+16,HW+112,13);
+  for(const q of stones)addSolidCollider(q.x,q.z,Math.max(3.4,2.6*q.scale),'Stein',{soft:true});
   mesh(new T.IcosahedronGeometry(1,0),mat,stones,{sx:3.2,sy:2.0,sz:2.6,jx:true,jz:true,lift:1,palette:'stone'});
   // Grasbüschel bzw. trockene Pflanzen – in Schnee/Eis stark reduziert.
   const cold=name==='Schnee'||name==='Eissee';
@@ -16463,21 +16498,25 @@ function addMicroLandscapeProps(){
   if(['Wald','Herbstwald','Küste','Dschungel','Sumpf','Vulkan'].includes(name)){
      const logs=spots(name==='Küste'?16:18,HW+20,HW+122,22);
     const logGeo=new T.CylinderGeometry(.65,.82,10,5);logGeo.rotateZ(Math.PI/2);
+    for(const q of logs)addSolidCollider(q.x,q.z,5.5,'Baumstamm',{soft:true});
     mesh(logGeo,mat,logs,{sx:1.35,sy:1,sz:1,lift:.8,palette:'wood'});
   }
   // Kleine Eisbrocken und Schneekrusten statt grüner Vegetation in kalten Biomen.
   if(cold){
     const ice=spots(52,HW+14,HW+108,12);
+    for(const q of ice)addSolidCollider(q.x,q.z,Math.max(3.4,2.4*q.scale),'Eisbrocken',{soft:true});
     mesh(new T.IcosahedronGeometry(1,0),mat,ice,{sx:3.0,sy:2.1,sz:2.6,jx:true,jz:true,lift:1.1,colors:['#c7e0e8','#e8f3f4','#9fc7d5','#dbe7e8']});
   }
   // Vulkanische Schlacke: kleine dunkle, rötlich gebrochene Steinfragmente.
   if(name==='Vulkan'){
     const slag=spots(76,HW+14,HW+112,12);
+    for(const q of slag)addSolidCollider(q.x,q.z,Math.max(3.4,2.5*q.scale),'Schlacke',{soft:true});
     mesh(new T.DodecahedronGeometry(1,0),mat,slag,{sx:3.1,sy:2.3,sz:2.8,jx:true,jz:true,lift:1,colors:['#393433','#514039','#74503e','#8a5b42']});
   }
   // Kleine, seltene Streckenrand-Serviceobjekte: Kisten und Fässer, nicht in der Fahrspur.
   const service=spots(12,HW+24,HW+76,28);
   const crateGeo=new T.BoxGeometry(4.2,4.2,4.2);
+  for(const q of service)addSolidCollider(q.x,q.z,3.6*q.scale+.6,q.side?'Kiste':'Fass');
   mesh(crateGeo,mat,service.slice(0,7),{sx:1,sy:1,sz:1,lift:2.1,colors:['#805b39','#a4794d','#6d553c']});
   mesh(new T.CylinderGeometry(1.65,1.8,4.8,7),mat,service.slice(7),{sx:1,sy:1,sz:1,lift:2.4,colors:['#4c6570','#7b4b3d','#8b8b7a']});
   /* Große Felsblöcke und Felsschuppen begleiten die neuen Klippen und Plateaus.
@@ -17078,7 +17117,7 @@ window.updateResearchGateModelStatus=function(g,ok){
 
 async function build(){
   // Shaderprogramme werden pro Biom einmal vorgewärmt und danach vom Renderer wiederverwendet.
-  shadersWarm=shadersWarmBiomes.has((BI&&BI.n?BI.n:'default')+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open'));
+  shadersWarm=shadersWarmBiomes.has((endlessRun?'endless':(BI&&BI.n?BI.n:'default'))+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open'));
   endlessTint=null;
   researchGateVisualGroup=null;
   cameraBlockers=[];
@@ -17156,8 +17195,11 @@ async function build(){
          const b3=z.biome||BI,span=[Math.max(3,z.s),Math.min(pts.length-6,z.e)];
          if(span[1]<=span[0])continue;
          scatSpan=span;scatScale=Math.max(.06,Math.min(1,(span[1]-span[0])/ztot));
-         const fcol=col((b3.fDeco&&b3.fDeco[0])||'#2f6e4a'),s3=styleOf3(b3);
-         if(BIOME3[s3])biomeDeco(s3,fcol,kd);else stdDeco(fcol,kd);
+         const fcol=col((b3.fDeco&&b3.fDeco[0])||'#2f6e4a'),s3=styleOf3(b3),prevB=BI;
+         /* BI und Bodenart muessen die der Zone sein, sonst bekommen alle Zonen
+            Farben, Blumen und Felsen des Startbioms. */
+         BI=b3;
+         try{if(BIOME3[s3])biomeDeco(s3,fcol,kdOf(b3));else stdDeco(fcol,kdOf(b3))}finally{BI=prevB}
        }
      }catch(e){console.warn('Biom-Props',e)}finally{scatSpan=null;scatScale=1}
    }else if(BIOME3[st3]){try{biomeProps(st3,fo,fc,kd);okB=true}catch(e){console.warn('Biom-Props',e)}}
@@ -17201,13 +17243,15 @@ async function build(){
     for(const t of rockList){
       const b3=endlessBiomeAt(t.x,t.y),key=(b3&&b3.n)||'';
       let g=rockGroups.get(key);
-      if(!g)rockGroups.set(key,g={c:col((b3&&b3.deco&&b3.deco[1])||(BI.deco&&BI.deco[1])||'#888'),list:[]});
+      if(!g)rockGroups.set(key,g={c:col(rockHexOf(b3||BI)),list:[]});
       g.list.push(t);
     }
     for(const g of rockGroups.values())world.add(await instAsync(rock,g.c,g.list,.5,.7));
   }else{
-    world.add(await instAsync(rock,col((BI.deco&&BI.deco[1])||'#888'),rockList,.5,.7));
+    world.add(await instAsync(rock,col(rockHexOf(BI)),rockList,.5,.7));
   }
+  /* Diese Felsbrocken hatten im 3D-Modus keinen Collider (build() leert die Liste). */
+  addSolidList(rockList,.62,3.5,'Fels');
   buildSolidGrid();buildFenceGrid();
   setRaceBuildProgress(90,uiT("Kollisionen und Streckenobjekte vorbereiten …","Preparing collisions and track objects …"));await nextBuildFrame();
   try{setupFloodPool()}catch(e){console.warn('Lichtpool',e)}
@@ -20884,6 +20928,8 @@ function cockpitBuild(){
   M.alu=mk('#9a978e','#33312c');M.chrome=std('#d8d4c8',1,.28,'#3a362e');M.rubber=tx('#111214','rubber',4,4);
   M.red=mk('#8e2e27','#2b0908');M.amber=mk('#e9a63c','#5a370a');M.ivory=mk('#d9cfb6','#4a4234');M.stitch=mk('#3f1a15','#120302');
   M.hood=std('#9c3437',.30,.30,'#141010');CK.hoodMat=M.hood;
+  /* Rallye-Ausstattung: blankes Stahlrohr, orange Polsterung, nacktes Blech statt Wohnkomfort. */
+  M.steel=std('#aeb3b8',.85,.38,'#15171a');M.padOr=mk('#d9621c','#3a1604');M.roof=mk('#8c9094','#232426');
   const basic=(color,op)=>new T.MeshBasicMaterial({color,toneMapped:false,transparent:op!==undefined,opacity:op===undefined?1:op});
 
   const box=(mat,pos,size,rot)=>{
@@ -20916,8 +20962,8 @@ function cockpitBuild(){
     root.add(o);return o;
   };
   const SF={
-    dash:std('#4b4e47',.12,.55,'#171914'),top:std('#3d3f39',.15,.5,'#131511'),lower:std('#3a3c36',.1,.6,'#12140f'),
-    roof:std('#3b3d36',.05,.8,'#12130f'),door:std('#42443c',.1,.6,'#14160f')
+    dash:std('#2e3033',.12,.6,'#141517'),top:std('#25272a',.15,.6,'#0f1012'),lower:std('#2a2c2f',.1,.65,'#101113'),
+    roof:std('#8f9396',.05,.8,'#242527'),door:std('#585b5e',.2,.6,'#1a1b1c')
   };
   const cylX=(mat,x,y,z,r,depth,seg)=>{
     const o=new T.Mesh(new T.CylinderGeometry(r,r,depth,seg||20),mat);
@@ -20925,13 +20971,13 @@ function cockpitBuild(){
   };
 
   // --- Armaturenbrett ---
-  rbox(SF.dash,[4.75,12.02,0],[3.30,3.52,17.20],.60);
+  rbox(SF.dash,[4.75,12.31,0],[3.30,2.94,17.20],.46);
   rbox(SF.top,[5.10,13.78,0],[3.00,.30,17.20],.14);
-  rbox(SF.lower,[3.28,10.42,0],[.56,2.02,17.10],.24);
+  rbox(SF.lower,[3.22,10.55,0],[.40,1.70,17.10],.18);
   // Chrom-Zierleiste unterhalb des Kombiinstruments.
   frontBox(M.alu,3.055,11.58,0,.035,.05,16.80);
   // Rote Ziernaht an der Vorderkante der gepolsterten Oberseite.
-  for(let i=0;i<30;i++)box(M.red,[3.66,13.945,-8.20+i*.565],[.06,.02,.32]);
+  
   // Windlauf mit Defrosteröffnungen.
   box(M.top,[6.72,13.86,0],[.55,.18,16.90]);
   for(let i=0;i<13;i++)box(M.black,[6.45,13.96,-5.60+i*.93],[.34,.035,.16]);
@@ -20941,10 +20987,10 @@ function cockpitBuild(){
   /* Instrumentenhaube als geschwungener Bogen (in der Mitte höher) statt flacher Platte. */
   {
     const bw=4.50,sh=new T.Shape();
-    sh.moveTo(-bw,-.12);sh.lineTo(bw,-.12);sh.lineTo(bw,.08);sh.quadraticCurveTo(0,.55,-bw,.08);sh.closePath();
-    const g=new T.ExtrudeGeometry(sh,{depth:.95,bevelEnabled:true,bevelSegments:4,steps:1,bevelSize:.08,bevelThickness:.08,curveSegments:14});
-    g.translate(0,0,-.475);g.rotateY(Math.PI/2);
-    const cowl=new T.Mesh(g,SF.top);cowl.position.set(3.38,14.18,-3.40);cowl.rotation.z=.10;root.add(cowl);
+    sh.moveTo(-bw,-.10);sh.lineTo(bw,-.10);sh.lineTo(bw,.04);sh.quadraticCurveTo(0,.30,-bw,.04);sh.closePath();
+    const g=new T.ExtrudeGeometry(sh,{depth:.55,bevelEnabled:true,bevelSegments:4,steps:1,bevelSize:.08,bevelThickness:.08,curveSegments:14});
+    g.translate(0,0,-.275);g.rotateY(Math.PI/2);
+    const cowl=new T.Mesh(g,SF.top);cowl.position.set(3.30,14.12,-3.40);cowl.rotation.z=.10;root.add(cowl);
   }
   // Rahmen um die Anzeigenfläche, damit deren Kante nicht freisteht.
   frontBox(M.black,2.965,14.04,-3.40,.05,.10,8.45);
@@ -21215,9 +21261,25 @@ function cockpitBuild(){
   const gsBand=new T.Mesh(new T.TorusGeometry(.155,.024,7,18),M.red);gsBand.rotation.x=Math.PI/2;gsBand.position.y=2.50;gsP.add(gsBand);
   CK.gsPivot=gsP;CK.gsK=-0.20;CK.gsX=0;
   cockpitControls(1,1);
+  // --- Rallye-Ausstattung: Seitennetz, Schaltleuchten, Schalterleisten, Not-Aus ---
+  {
+    const lc=['#35d06a','#35d06a','#35d06a','#e5392f','#e5392f','#e5392f','#e5392f','#4aa3ff','#4aa3ff'];
+    box(M.black,[3.32,14.40,-3.40],[.40,.16,3.70]);
+    lc.forEach((c,i)=>cylX(basic(c,.45),3.10,14.50,-3.40+(i-4)*.38,.085,.05,10));
+  }
+  for(const [z0,n] of[[-0.55,4],[-7.15,3]]){
+    frontBox(M.black,2.965,10.55,z0+(n-1)*.2,.06,.66,n*.40+.40);
+    for(let i=0;i<n;i++){
+      const z=z0+i*.40;
+      cyl(M.chrome,[2.93,10.52,z],[2.66,10.66,z],.05,8);
+      if(i===0)box(M.red,[2.84,10.66,z],[.14,.22,.30]);
+    }
+  }
+  cylX(M.amber,2.935,10.55,-7.95,.30,.05,20);cylX(M.red,2.90,10.55,-7.95,.22,.16,20); /* Not-Aus */
+
   // Lenksäule und -schalter.
-  cyl(M.black,[3.10,11.92,-3.40],[1.30,11.90,-3.40],.26,18);
-  rbox(M.black,[2.55,11.95,-3.38],[1.30,.52,.92],.22,[0,0,.10]);
+  cyl(M.black,[3.10,11.92,-3.40],[1.30,11.90,-3.40],.17,18);
+  rbox(M.black,[2.55,11.95,-3.38],[1.00,.34,.60],.15,[0,0,.10]);
   cyl(M.black,[2.55,12.02,-4.55],[1.35,12.02,-5.55],.055,10);
   cyl(M.black,[2.55,12.02,-2.25],[1.35,12.02,-1.30],.055,10);
 
@@ -21227,17 +21289,19 @@ function cockpitBuild(){
   for(const s of[-1,1]){
     cyl(M.pillar,[2.15,19.09,s*7.15],[-9.30,18.97,s*8.20],.30,12);
     // A-Säule, Käfigrohr und gepolsterte Kopfstütze.
-    cyl(M.pillar,[6.15,13.86,s*8.15],[2.18,19.05,s*7.15],.27,12);
-    cyl(M.pad,[5.35,13.95,s*7.92],[2.45,18.74,s*7.22],.13,10);
+    cyl(M.steel,[6.15,13.86,s*8.15],[2.18,19.05,s*7.15],.20,12);
+    cyl(M.steel,[5.35,13.95,s*7.92],[2.45,18.74,s*7.22],.13,10);
+    cyl(M.padOr,[5.16,15.16,s*7.90],[3.77,16.97,s*7.55],.30,12); /* Polster am A-Saeulen-Rohr */
     // Türkreuz des Käfigs.
-    cyl(M.pad,[3.55,13.05,s*8.45],[-6.55,13.45,s*8.35],.16,10);
-    cyl(M.pad,[-6.55,13.45,s*8.35],[-6.85,18.35,s*8.25],.16,10);
+    cyl(M.steel,[3.55,13.05,s*8.45],[-6.55,13.45,s*8.35],.16,10);
+    cyl(M.steel,[-6.55,13.45,s*8.35],[-6.85,18.35,s*8.25],.16,10);
   }
-  cyl(M.pad,[2.20,18.72,-7.10],[2.20,18.72,7.10],.28,16);
+  cyl(M.steel,[2.20,18.72,-7.10],[2.20,18.72,7.10],.17,16);
+  for(const rx of[.9,-.8])cyl(M.steel,[rx,18.80,-7.10],[rx,18.80,7.10],.10,12); /* Dachverstrebungen */
   // Innenraumspiegel, flach und dunkel unter dem Kopfholm.
   cyl(M.black,[2.35,18.72,-0.55],[3.00,18.42,-0.55],.05,8);
-  box(M.black,[3.18,18.34,-0.55],[.12,.42,1.62]);
-  const mirror=new T.Mesh(new T.PlaneGeometry(1.44,.30),basic('#1c2126'));
+  box(M.black,[3.18,18.34,-0.55],[.12,.46,3.30]);
+  const mirror=new T.Mesh(new T.PlaneGeometry(3.12,.34),basic('#1c2126'));
   mirror.position.set(3.112,18.34,-0.55);mirror.rotation.y=-Math.PI/2;root.add(mirror);
 
   // --- Türen und Seitenverkleidungen ---
@@ -21248,7 +21312,6 @@ function cockpitBuild(){
     box(M.black,[1.15,11.56,s*8.74],[1.24,.16,.10]);
     box(M.chrome,[1.20,11.55,s*8.70],[.62,.07,.07]);
     box(M.black,[-6.45,10.95,s*8.82],[1.55,1.25,.10]);
-    for(let i=0;i<20;i++)box(M.stitch,[-7.10+i*.62,12.55,s*8.84],[.28,.026,.026]);
   }
   // Fußraum und Brandschott: schließen die Sicht unter dem Armaturenbrett zur Straße.
   box(M.pad,[4.85,8.55,0],[.28,5.60,16.80]);
@@ -21261,7 +21324,7 @@ function cockpitBuild(){
   box(M.door,[0.60,8.10,0.90],[6.80,1.40,2.60]);
   // Warme Ambientelinie unter der Armaturenbrettkante, passend zum HUD-Akzent.
   const edgeLight=new T.Mesh(new T.BoxGeometry(.05,.02,16.4),basic('#ffb82e',.30));
-  edgeLight.position.set(3.10,13.55,0);root.add(edgeLight);
+  edgeLight.position.set(3.10,13.55,0);edgeLight.visible=false;root.add(edgeLight);
   // Innenraumleuchte am Dachhimmel: Gehäuse, Streuscheibe und warmes Licht.
   box(M.black,[0.20,18.93,-0.35],[.66,.07,.44]);
   const domeMat=basic('#ffd9a0',.45);
@@ -21363,6 +21426,11 @@ function cockpitBuild(){
   })();
   M.hood.side=T.DoubleSide;
   root.add(new T.Mesh(hoodGeo,M.hood));
+  for(const hx of[9.0,16.5])for(const hs of[-1,1]){ /* Rallye-Haubenhalter mit Zugschlaufe */
+    const hy=hoodY(hx)+.10,hz=hs*5.2;
+    cyl(M.chrome,[hx,hy,hz],[hx,hy+.28,hz],.09,8);
+    box(M.red,[hx,hy+.30,hz],[.55,.07,.16]);
+  }
   // Carbonlippe an der Vorderkante.
   box(M.black,[24.86,11.56,0],[.52,.46,13.75]);
   // Haubenschlitze wie am Außenmodell: Carbonrahmen mit Akzent-Lamellen.
