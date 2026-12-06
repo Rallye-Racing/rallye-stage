@@ -4684,11 +4684,13 @@ function addSolidList(list,scale=.7,minR=3.5,kind='Fels'){
 function addSoftList(list,scale=.72,minR=3.2,kind='Buschwerk'){
   for(const o of list||[]){const r=(o.r||0)*scale;if(r>=Math.min(minR,3.2))addSolidCollider(o.x,o.y,r,kind,{soft:true});}
 }
-/* Bäume: dicke Stämme bleiben feste Wände, dünne/junge Exemplare geben nach. */
-function addTreeColliders(list,scale=.72,minR=8,softBelow=20){
+/* Bäume sind feste Wände. Früher galten alle Radien unter 20 als weicher
+   „Jungbaum“ – das traf fast jeden Baum, man fuhr einfach hindurch.
+   Weich bleiben nur ausdrücklich als Setzling deklarierte Listen (softBelow>0). */
+function addTreeColliders(list,scale=.72,minR=8,softBelow=0){
   for(const o of list||[]){
     const r=(o.r||0)*scale;if(r<minR)continue;
-    if(r<softBelow)addSolidCollider(o.x,o.y,r,'Jungbaum',{soft:true});
+    if(softBelow>0&&r<softBelow)addSolidCollider(o.x,o.y,r,'Jungbaum',{soft:true});
     else addSolidCollider(o.x,o.y,r,'Baum');
   }
 }
@@ -15646,7 +15648,7 @@ function scat(n,a,b,mm){
 }
 /* Wald-Standardbäume (drei Laub-/Nadelformen) auf eine Positionsliste setzen. */
 function stdTrees(list,b,fc){
-  addTreeColliders(list.filter(t=>!inPool(t.x,t.y)),.62,2,20);
+  addTreeColliders(list.filter(t=>!inPool(t.x,t.y)),.62,2);
   const T3=[[],[],[]];list.forEach(t=>{const r=Math.random();T3[r<.5?0:r<.8?1:2].push(t)});
   const groundTone=new T.Color((b&&b.g)||(BI&&BI.g)||'#5f9048'),groveBase=fc.clone().lerp(groundTone,.18);
   const fcs=[groveBase,groveBase.clone().offsetHSL(.018,.015,.045),groveBase.clone().offsetHSL(-.02,-.025,-.045)],TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
@@ -16081,7 +16083,7 @@ function biomeTrees(st,b,fo,fc){
   const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
   const frac={volcano:.12,swamp:.85,jungle:1,coast:.17,desert:1,savanna:.4}[st];
   const trees=fo.filter(()=>rnd()<frac);
-  addTreeColliders(trees.filter(t=>!inPool(t.x,t.y)),.62,2,20);
+  addTreeColliders(trees.filter(t=>!inPool(t.x,t.y)),.62,2);
   const split=(arr,w)=>{const o=w.map(()=>[]);for(const t of arr){let r=rnd(),k=0;while(k<w.length-1&&r>w[k]){r-=w[k];k++}o[k].push(t)}return o};
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
   const frond=(n,len,droop,x0)=>{const o=[];for(let k=0;k<n;k++){const g=Co(.16,len,4);g.translate(0,len/2,0);g.rotateZ(-droop);g.rotateY(k/n*6.283+rnd()*.3);g.translate(x0,0,0);o.push(g)}return o};
