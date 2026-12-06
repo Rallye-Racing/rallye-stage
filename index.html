@@ -5779,8 +5779,12 @@ function genEndlessTrack(){
         if(Math.random()>dens*1.8)continue;
         const off=HW+100+Math.random()*330,along=(Math.random()-.5)*80;
         const tx=p.x-Math.sin(p.h)*sd*off+Math.cos(p.h)*along,ty=p.y+Math.cos(p.h)*sd*off+Math.sin(p.h)*along;
-        if(nearTrack(tx,ty,i,HW+12))continue;
-        trees.push({x:tx,y:ty,r:(15+Math.random()*13)*rm,f:Math.random()<.38?1:0});
+        const tr=(15+Math.random()*13)*rm;
+        /* Felsen (f:0) werden als Brocken bis rund 23 Einheiten breit gezeichnet.
+           Der Abstand zu Nachbarabschnitten muss diesen Radius einschliessen,
+           sonst steht in Kurven und Serpentinen ein Fels auf der Fahrbahn. */
+        if(nearTrack(tx,ty,i,HW+Math.ceil(tr*.75)+10))continue;
+        trees.push({x:tx,y:ty,r:tr,f:Math.random()<.38?1:0});
       }
     }
   }
@@ -5912,10 +5916,19 @@ let marks=[],debris=[],fx=[],wxP=[],pL=null,pR=null,lastNoteHtml='',nextSplit=1,
 /* Positionen der Wasserfaelle fuers Ambient-Audio (sfx) – die 3D-Ebene fuellt sie. */
 let falls=[];
 
-/* Einzelrennen, Training und Endlos fahren mit einer festen Basis: Startteile
-   auf Stufe 5. Garage- und Teile-Upgrades veraendern diese Laeufe nicht. */
+/* Einzelrennen, Tutorial und Fahrschule fahren immer denselben Werkswagen:
+   Allwetter-Reifen (0), 2.0L Rallye-Sauger (1), Rallye-Alu-Chassis (1) und
+   Heckfluegel-Kit (1), jeweils auf Stufe 5. Garage und Teile-Upgrades aendern
+   daran nichts; Meisterschaft und Forschungs-Testfahrten bleiben unberuehrt.
+   arcadeForced deckt das Tutorial in der Karriere ab, das sonst als
+   Meisterschaftsetappe mit der eigenen Ausruestung laufen wuerde. */
 const ARCADE_FIXED_EQ={tires:0,engine:1,chassis:1,aero:1},ARCADE_FIXED_LV=5;
-function arcadeFixedStatsOn(){return !wmActive&&!resDay&&(state==='play'||state==='count'||state==='loading');}
+let arcadeForced=false;
+function arcadeFixedStatsOn(){
+  if(resDay)return false;
+  if(arcadeForced)return true;
+  return !wmActive&&(state==='play'||state==='count'||state==='loading');
+}
 function getCarStats(fVal=fuelLoad, envMode=false){
   if(!arcadeFixedStatsOn())return getCarStatsBase(fVal,envMode);
   const prevEq=equipped,prevLv={},cats=['tires','engine','chassis','aero'];
@@ -6623,6 +6636,7 @@ function tutNextCurve(maxSv,maxM){
 }
 function tutStart(){
   if(!tutWanted)return;
+  arcadeForced=true; /* Tutorial: immer der Werkswagen auf Stufe 5 */
   tutCss();
   if(typeof howtoStop==='function')howtoStop(false);
   const keep=tutOn?tutStep:(tutRetry?tutResume:0); // Neustart (R / nach Ausfall): Fortschritt behalten
@@ -6638,6 +6652,7 @@ function tutStart(){
   tutEl=el;tutRender();
 }
 function tutStop(){
+  arcadeForced=false;
   const el=tutEl;tutEl=null;tutOn=false;
   document.body.classList.remove('tut-on');
   document.querySelectorAll('.tut-hl').forEach(x=>x.classList.remove('tut-hl'));
@@ -15636,7 +15651,9 @@ function scat(n,a,b,mm){
     const x=p.x-Math.sin(p.h)*off*s+(Math.random()-.5)*20,y=p.y+Math.cos(p.h)*off*s+(Math.random()-.5)*20;
     /* Auch der Abstand zu anderen Streckenabschnitten muss passen: sonst
        landen Büsche, Felsen und Blumen in Kurven auf der Fahrbahn. */
-    if(roadClearance(x,y,ii)<=HW+6)continue;
+    /* Randabstand inklusive Objektgroesse: breite Felsbrocken sollen auch am
+       Nachbarabschnitt nicht ueber den Fahrbahnrand ragen. */
+    if(roadClearance(x,y,ii)<=HW+8+Math.min(12,(mm[1]||0)*.55))continue;
     if(!M1.has(mk(x,y))&&!(seaG&&seaAt(x,y)>.08)&&!inRallyClearZone(x,y,8)&&!inRiver(x,y,6))out.push({x,y,r:mm[0]+Math.random()*(mm[1]-mm[0])})}
   return out;
 }
@@ -17247,7 +17264,9 @@ async function build(){
   }
   buildBg();
   setRaceBuildProgress(80,uiT("Felsen und Bäume einfügen …","Adding rocks and trees …"));await nextBuildFrame();
-  const rockList=ot.filter(t=>!inPool(t.x,t.y));
+  /* Sicherheitsnetz: kein Felsbrocken darf mit seinem Koerper auf der Fahrbahn
+     stehen – auch nicht auf einem Nachbarabschnitt der gewundenen Endlosstrecke. */
+  const rockList=ot.filter(t=>!inPool(t.x,t.y)&&trackDist(t.x,t.y)>HW+(t.r||0)*.7+2);
   if(endlessRun){
     /* Felsbrocken färben sich nach dem Biom ihrer Lage. Vorher trugen alle
        Steine die Farbe des Startbioms – im Endlos-Lauf standen dadurch grüne
