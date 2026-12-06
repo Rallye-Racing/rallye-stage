@@ -509,12 +509,6 @@ html,body{background:#2b2142!important}
 .gws-card{border:1px solid rgba(244,239,225,.13);border-radius:6px;background:linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.014));padding:10px 12px}
 .gws-card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font:700 8.5px/1 "Chakra Petch",sans-serif;letter-spacing:.24em;text-transform:uppercase;color:#bda97a}
 .gws-card-f{margin-top:8px;padding-top:7px;border-top:1px solid rgba(244,239,225,.1);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#9d9788}
-.gws-spec{display:grid;grid-template-columns:1fr auto;gap:0 8px;align-items:center;padding:4px 0}
-.gws-spec b{font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#e7e0cd}
-.gws-val{font-size:10px;letter-spacing:.06em;color:#b9a97a}
-.gws-meter{grid-column:1/-1;display:flex;gap:2px;margin-top:4px}
-.gws-meter i{flex:1;height:8px;background:rgba(255,255,255,.07);border-radius:1px;transform:skewX(-16deg)}
-.gws-meter i.on{background:linear-gradient(180deg,#ffe0a0,#dfa33c);box-shadow:0 0 6px rgba(223,163,60,.35)}
 .gws-fuel{display:grid;grid-template-columns:auto 1fr auto;gap:7px;align-items:center}
 .gws-fuel input{width:100%;accent-color:#e8c96f;cursor:pointer}
 .gws-mini{margin-top:6px;font-size:10px;line-height:1.45;color:#a8a294}
@@ -531,10 +525,6 @@ html,body{background:#2b2142!important}
 .gws-reco b{display:block;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#cfeaf6}
 .gws-reco small{display:block;margin-top:2px;font-size:9.5px;color:#9fb6bf}
 .gws-reco .btn{width:auto;margin:0;min-height:34px;padding:7px 12px;font-size:10.5px;white-space:nowrap}
-/* Erstansicht: ein Hinweisstreifen statt Streckeninfo, Tank und Detailtexten. */
-.gws-first{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid rgba(232,201,111,.34);border-left:3px solid #e8c96f;border-radius:0 5px 5px 0;background:rgba(232,201,111,.08);padding:8px 11px;font-size:10.5px;line-height:1.45;color:#e2dac6}
-.gws-first b{color:#f6efdc;text-transform:uppercase;letter-spacing:.08em;font-size:10px}
-.gws-first .btn{width:auto;margin:0;min-height:32px;padding:6px 11px;font-size:10px;white-space:nowrap}
 .gws-parts{display:flex;flex-direction:column;gap:6px;padding-right:3px}
 .gws-parts>*{flex:0 0 auto}
 .gws-part{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,172px);gap:10px;padding:10px 12px 10px 14px;border:1px solid rgba(244,239,225,.1);border-radius:5px;background:linear-gradient(100deg,rgba(255,255,255,.045),rgba(255,255,255,.012));overflow:hidden}
@@ -2173,7 +2163,7 @@ function tirePartFactor(idx,key){
   return part[key]/base[key];
 }
 
-let coins=150000, garCat='tires', garageDetails, fuelLoad=50, wmShowTrackInfo=false, devMode=false;
+let coins=150000, garCat='tires', fuelLoad=50, wmShowTrackInfo=false, devMode=false;
 /* Garage-Progression: Jedes abgeschlossene Rennwochenende schaltet die nächste
    Teile-Kategorie frei (Reifen → Motor → Chassis → Aero). */
 let weekendsDone=0;
@@ -2285,7 +2275,6 @@ function buildSavePayload(){
     pendingSeasonTransition,
     fuelLoad,
     garCat,
-    garageDetails,
     equipped,
     owned,
     partLvls,
@@ -2388,9 +2377,6 @@ function applySavePayload(d){
   pendingSeasonTransition = !!d.pendingSeasonTransition;
   if(typeof d.fuelLoad === 'number') fuelLoad = d.fuelLoad;
   if(typeof d.garCat === 'string' && PARTS[d.garCat]) garCat = d.garCat;
-  /* Ohne gespeicherte Entscheidung startet die Garage aufgeraeumt. Erst der
-     Knopf "Alle Details" schaltet dauerhaft auf die volle Ansicht um. */
-  garageDetails = d.garageDetails === true;
 
   if(d.equipped && typeof d.equipped === 'object'){
     for(const k of ['tires','engine','chassis','aero']){
@@ -2811,7 +2797,6 @@ window.createNewCareer=async function(slot){
     coins=150000;devMode=false;garCat='tires';fuelLoad=50;wmShowTrackInfo=false;researched={};applyProTireResearch();researchPoints=0;telemetryPoints=0;resSel=null;resTestDone={};aiScale=1;activeSponsor=0;activeSponsors=[0];sponsorContracts={};sponsorOffers=[];sponsorCooldown={};careerMail=[];sponsorMailSent=[];sponsorRenew={};teamMailSeason=0;mailSeq=1;teamContractSeasons=1;lastWMPos=0;rep=0;teamId=0;customTeamName='';liveryTemplateIndex=-1;liveryMainColor='';careerSeason=1;careerHome=-1;careerTier=0;weekendsDone=0;pendingSeasonTransition=false;
     wmActive=false;inWM=false;wmData=[];wmStandings=[];wmTrophies=[];wmStage=0;wmDay=0;wmIsFreeWeekend=false;altEventActive=null;altStageIdx=0;altStageStartTime=0;altStats={};activeQuest=null;questOffers=[];selectedQuestId=null;resDay=null;
     guidedTours={weekend:false,research:false,endurance:false,enduranceQuest:false,garage:false,mail:false};
-    garageDetails=false;
 
     const fresh=buildSavePayload();
     fresh.activeSaveSlot=slot;
@@ -3064,7 +3049,6 @@ window.resetSaveData = function(){
   aiScale=2; activeSponsor=0; activeSponsors=[0]; sponsorContracts={}; sponsorOffers=[]; sponsorCooldown={}; careerMail=[]; sponsorMailSent=[];sponsorRenew={}; teamMailSeason=0; mailSeq=1; teamContractSeasons=1; lastWMPos=0; rep=0; teamId=0; careerSeason=1; careerHome=-1; careerTier=0; weekendsDone=0; pendingSeasonTransition=false; aiScale=1;
   wmActive=false; inWM=false; wmData=[]; wmStandings=[]; wmTrophies=[]; wmStage=0; wmDay=0; wmIsFreeWeekend=false; altEventActive=null; altStageIdx=0;
   guidedTours={weekend:false,research:false,endurance:false,enduranceQuest:false,garage:false};
-  garageDetails=false;
   guideDone=false; guideTipIdx=0; menuMore=false; try{localStorage.setItem('rallyMenuMore','0')}catch(e){}; tutorialWM=false;
   try{localStorage.removeItem('rallyGuideDone')}catch(e){}
   saveGame();
@@ -7803,28 +7787,21 @@ window.openGarage=function(cat){
     '</div>';
   }
   const catMeta={tires:['🛞','Reifen'],engine:['⚙️','Motor'],chassis:['🏎️','Chassis'],aero:['🪽','Aero']};
-  /* Segmentierte Wertebalken wie im klassischen Autospiel-Datenblatt. */
-  const meter=pct=>{const n=18,f=Math.round(Math.max(0,Math.min(1,(Number(pct)||0)/100))*n);let s='';for(let i=0;i<n;i++)s+='<i class="'+(i<f?'on':'')+'"></i>';return '<span class="gws-meter">'+s+'</span>'};
   const previewEngine=PARTS.engine[equipped.engine]?.n||'Motor';
   const previewChassis=PARTS.chassis[equipped.chassis]?.n||'Chassis';
   const previewAero=PARTS.aero[equipped.aero]?.n||'Aero';
   const previewTire=PARTS.tires[equipped.tires]?.n||'Reifen';
   const unlockName=nextGarageUnlock();
   const backAction = (wmActive && wmIsFreeWeekend && altEventActive) ? 'loadAltStage()' : (wmActive ? 'loadWMStage()' : 'menuCard()');
-  /* Erstansicht der Garage: nur Buehne, Werte, Kategorien und die Teile selbst.
-     Streckeninfo, Tank und alle Teil-Details gibt es ueber "Alle Details". */
-  const compactGarage = garageDetails!==true;
   let h='<div class="gws">';
   h+='<div class="gws-head"><div><span class="gws-kicker">'+uiT('Werkstatt','Workshop')+' · '+team.n+'</span><div class="gws-title">Garage</div></div>'+
      '<div class="gws-head-r"><span class="gws-cash">'+coins.toLocaleString(LANGSP())+' €</span><span class="gws-team">'+team.ic+' '+team.n+'</span></div></div>';
-  if(compactGarage){
-    h+='<div class="gws-wide gws-first"><span>🧰 <b>'+uiT('Erste Schritte','First steps')+'</b> '+uiT('Kategorie wählen, Teil kaufen oder ausrüsten – mehr braucht es hier nicht. Streckeninfo, Tank und alle Teil-Details holst du dir mit einem Klick.','Pick a category, buy or equip a part – that is all you need here. Track info, fuel and every part detail are one click away.')+'</span><button class="btn sm sec" onclick="window.showGarageDetails()">'+uiT('Alle Details','All details')+'</button></div>';
-  }else if(trackBanner||unlockName){
+  if(trackBanner||unlockName){
     h+='<div class="gws-wide">'+trackBanner;
     if(unlockName)h+='<div class="gws-unlock">🔓 '+uiT('Nächste Kategorie','Next category')+': <b>'+unlockName+'</b> – '+uiT('wird mit dem nächsten abgeschlossenen Rennwochenende freigeschaltet.','unlocks after the next completed race weekend.')+'</div>';
     h+='</div>';
   }
-  /* Linke Spalte: Bühne, Datenblatt, Tank. Rechte Spalte: Kategorien, Empfehlung, Teile. */
+  /* Linke Spalte: Bühne, Tank. Rechte Spalte: Kategorien, Empfehlung, Teile. */
   h+='<div class="gws-col">';
   h+='<div class="gws-stage" data-guide-target="garage-showroom">'+
       '<div id="garageCarPreviewHost" class="garage3d-canvas-host"></div>'+
@@ -7832,15 +7809,7 @@ window.openGarage=function(cat){
       '<button class="gws-under" onclick="window.garageUnderbodyView()" title="'+uiT('Unterboden ansehen','Look underneath')+'">⇕ '+uiT('Unterseite','Underbody')+'</button>'+
       '<div class="gws-stage-foot"><span>'+team.ic+' '+team.n+'</span><span>'+previewEngine+'</span><span>'+previewChassis+'</span><span>'+previewAero+'</span><span>'+previewTire+'</span></div>'+
       '</div>';
-  h+='<div class="gws-card" data-guide-target="garage-stats"><div class="gws-card-h"><span>'+uiT('Fahrzeugwerte','Car stats')+'</span><span>'+uiT('Stufe','Level')+' '+maxLv+'/20</span></div>';
-  [['Top-Speed',Math.min(100,Math.round(st.topSpd*65))],
-   [uiT('Beschleunigung','Acceleration'),Math.min(100,Math.round(st.acc*65))],
-   [uiT('Kurven-Grip','Corner grip'),Math.min(100,Math.round(st.grip*62))],
-   [uiT('Handling & Aero','Handling & aero'),Math.min(100,Math.round((st.turn+st.aero)*33))]].forEach(r=>{
-    h+='<div class="gws-spec"><b>'+r[0]+'</b><span class="gws-val">'+r[1]+'</span>'+meter(r[1])+'</div>';
-  });
-  h+='<div class="gws-card-f">'+team.ic+' '+team.n+' · '+Math.round(team.upgradeDiscount*100)+' % '+uiT('Upgrade-Rabatt','upgrade discount')+'</div></div>';
-  if(!compactGarage)h+='<div class="gws-card" data-guide-target="garage-fuel"><div class="gws-card-h"><span>⛽ '+uiT('Tankfüllung','Fuel load')+'</span><span>'+fuelLoad+' / '+tankCap+' L</span></div>'+
+  h+='<div class="gws-card" data-guide-target="garage-fuel"><div class="gws-card-h"><span>⛽ '+uiT('Tankfüllung','Fuel load')+'</span><span>'+fuelLoad+' / '+tankCap+' L</span></div>'+
      '<div class="gws-fuel">'+
        '<button class="btn sm sec" onclick="changeFuel(-10)"'+(fuelLoad<=15?' disabled':'')+'>−10 L</button>'+
        '<input type="range" min="15" max="'+tankCap+'" step="5" value="'+fuelLoad+'" oninput="setFuel(this.value)">'+
@@ -7915,7 +7884,7 @@ window.openGarage=function(cat){
       '<div class="gws-part-name">'+p.n+badge+'</div>'+
       '<div class="gws-part-meta">'+uiT('Stufe','Level')+' '+lv+'/'+maxLv+'</div>'+
       '<div class="gws-lvl"><i style="width:'+Math.min(100,lv/maxLv*100)+'%"></i></div>'+
-      (compactGarage?'':'<div class="gws-part-desc">'+p.desc+'</div>'+impactPanel+tunePanel)+'</div>'+
+      '<div class="gws-part-desc">'+p.desc+'</div>'+impactPanel+tunePanel+'</div>'+
       '<div class="gws-part-actions">'+acts+'</div></div>';
   });
   h+='</div>';
@@ -7929,7 +7898,6 @@ window.openGarage=function(cat){
   showCard(h, true);
   if(!guidedTours.garage&&!guidedTourActive){
     startGuidedTour('garage',['🔧 Deine Garage','Your garage'],[
-      {target:'[data-guide-target="garage-stats"]',title:['Fahrzeugwerte','Car statistics'],body:['Top-Speed, Beschleunigung, Kurven-Grip sowie Handling und Aero zeigen, wie sich dein Auto gerade fährt. Jede Änderung an einem Teil ist direkt darunter als Balken mit Vorher/Nachher-Wert sichtbar.','Top speed, acceleration, corner grip, handling and aero show how your car performs right now. Every part change is shown directly below as a bar with before/after values.']},
       {target:'[data-guide-target="garage-categories"]',title:['Schrittweise Freischaltung','Unlock step by step'],body:['Reifen sind von Anfang an verfügbar. Mit jedem abgeschlossenen Rennwochenende kommt eine Kategorie dazu: zuerst Motor, dann Chassis, dann Aero.','Tyres are available from the start. Every completed race weekend adds one category: first engine, then chassis, then aero.']},
       {target:'[data-guide-target="garage-parts"]',title:['Teile, Preise & Wirkung','Parts, prices and effect'],body:['Jede Karte zeigt Besitzstatus, Stufe, Preis und die konkrete Wirkung auf dein Auto. Grüne Werte bedeuten schneller, rote langsamer – so siehst du vor dem Kauf, was das Teil bringt.','Every card shows ownership, level, price and the exact effect on your car. Green values mean faster, red slower – so you see the benefit before buying.']},
       {target:'[data-guide-target="garage-setup"]',title:['Setup-Empfehlung','Setup recommendation'],body:['Ein Klick wählt die beste Ausrüstung aus deinem Besitz für Wetter, Untergrund und Streckentyp.','One click selects the best equipment you own for the weather, surface and track type.']}
@@ -7937,7 +7905,6 @@ window.openGarage=function(cat){
   }
 };
 
-window.showGarageDetails=function(){garageDetails=true;saveGame();window.openGarage(garCat);};
 window.setFuel=function(v){
   fuelLoad=Math.max(15,Math.min(getTankCapacity(),parseInt(v,10)||50));
   saveGame();
@@ -8377,7 +8344,7 @@ function startWeekendTour(){
   startGuidedTour('weekend',['🏁 Erstes Rallye-Wochenende','First rally weekend'],[
       {target:'[data-guide-target="weekend-schedule"]',title:['Der Wochenend-Ablauf','Weekend structure'],body:['Freitag und Samstag sind Testläufe zum Kennenlernen und Abstimmen. Am Sonntag folgt das Hauptrennen – nur dort gibt es Meisterschaftspunkte, Preisgeld und Trophäen.','Friday and Saturday are shakedown and setup runs. Sunday is the main event – only that race awards championship points, prize money and trophies.']},
       {target:'[data-guide-target="weekend-forecast"]',title:['Wetter & Reifenplan','Weather & tyre plan'],body:['Die Prognose zeigt das Wetter für alle drei Tage und empfiehlt passende Reifen. Mit „Reifen für heute montieren“ rüstest du die Empfehlung für den aktuellen Tag aus.','The forecast shows conditions for all three days and recommends suitable tyres. Use “Fit tyres for today” to equip the recommendation for the current day.']},
-      {target:'[data-guide-target="weekend-garage"]',title:['Garage & Fahrzeug-Setup','Garage and car setup'],body:['Öffne vor dem ersten Start die Garage. Dort lernst du im nächsten interaktiven Tutorial Showroom, Fahrzeugwerte, Tankfüllung, Teile und Setup-Empfehlungen kennen.','Open car configuration before your first start. The next interactive tutorial will explain the showroom, car stats, fuel load, parts and setup recommendations.']},
+      {target:'[data-guide-target="weekend-garage"]',title:['Garage & Fahrzeug-Setup','Garage and car setup'],body:['Öffne vor dem ersten Start die Garage. Dort lernst du im nächsten interaktiven Tutorial Showroom, Tankfüllung, Teile und Setup-Empfehlungen kennen.','Open car configuration before your first start. The next interactive tutorial will explain the showroom, fuel load, parts and setup recommendations.']},
       {target:'[data-guide-target="weekend-start"]',title:['Ersten Lauf starten','Start the first run'],body:['Starte den Testlauf oder später das Sonntagsrennen. Vor jeder Fahrt wählst du eine Quest; die Testtage kannst du bei Bedarf überspringen.','Start the shakedown or, later, the Sunday race. Before each drive you choose a quest; you can skip the test days when needed.']}
     ]);
 }
