@@ -20626,7 +20626,7 @@ const CK_DIAL_Z=[-6.09,-3.40,-0.71];
    Die Hände sitzen im Cockpit-Raum (nicht im Lenkrad) und werden in
    cockpitControls() an die aktuelle Lenkraddrehung gesetzt; die Arme laufen in
    Ober- und Unterarm vom festen Ellbogen zum mitdrehenden Handgelenk. */
-const CK_HAND_ANG=[Math.PI/2+0.80,Math.PI/2-0.80]; /* 10 und 2 Uhr am Kranz */
+const CK_HAND_ANG=[Math.PI/2+1.31,Math.PI/2-1.31]; /* v166: 9:30 und 2:30 Uhr am Kranz */
 const CK_HAND_R=1.96;
 const CK_WHEEL_POS=new T.Vector3(0.95,11.85,-3.40);
 const CK_WHEEL_Q=(()=>{
@@ -20641,6 +20641,10 @@ const CK_ELBOW=[new T.Vector3(-2.55,10.95,-6.35),new T.Vector3(-2.55,10.95,-0.35
 const _ckSpin=new T.Quaternion(),_ckQ=new T.Quaternion(),_ckZAxis=new T.Vector3(0,0,1),_ckUp=new T.Vector3(0,1,0);
 const _ckV=new T.Vector3(),_ckW=new T.Vector3(),_ckD=new T.Vector3();
 const _ckT=new T.Vector3(),_ckN=new T.Vector3(),_ckM=new T.Vector3(),_ckS=new T.Vector3();
+/* v166: Hilfsobjekte für die Handanimation (Schalten, Handbremse, Drift). */
+const _ckRz=new T.Quaternion(),_ckQg=new T.Quaternion(),_ckQf=new T.Quaternion(),_ckQr=new T.Quaternion(),_ckQs=new T.Quaternion(),_ckQh=new T.Quaternion();
+const _ckP1=new T.Vector3(),_ckP2=new T.Vector3(),_ckBX=new T.Vector3(),_ckBY=new T.Vector3(),_ckBZ=new T.Vector3(),_ckBM=new T.Matrix4();
+const ckSmooth=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
 function cpNorm(v){const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]}
 function cpCross(a,b){return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
 function cpBasis(d){const up=Math.abs(d[1])>.95?[1,0,0]:[0,1,0],z=cpNorm(cpCross(d,up));return[d,cpCross(z,d),z]}
@@ -20802,15 +20806,34 @@ function cockpitBuild(){
     o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());
     root.add(o);return o;
   };
+  /* v169: Abgerundete Box. Statt scharfkantiger Klötze bekommen große Flächen
+     (Armaturenbrett, Konsole, Türen, Dach) einen weichen Kantenradius r. */
+  const rbox=(mat,pos,size,r,rot)=>{
+    const sx=size[0],sy=size[1],sz=size[2];
+    r=Math.max(.01,Math.min(r,sx/2-.005,sy/2-.005,sz/2-.005));
+    const w=sz-2*r,h=sy-2*r,d=sx-2*r;
+    const sh=new T.Shape();
+    sh.moveTo(-w/2,-h/2);sh.lineTo(w/2,-h/2);sh.lineTo(w/2,h/2);sh.lineTo(-w/2,h/2);sh.closePath();
+    const g=new T.ExtrudeGeometry(sh,{depth:d,bevelEnabled:true,bevelSegments:4,steps:1,bevelSize:r,bevelThickness:r,curveSegments:4});
+    g.translate(0,0,-d/2);g.rotateY(Math.PI/2);
+    const o=new T.Mesh(g,mat);
+    o.position.set(pos[0],pos[1],pos[2]);
+    if(rot)o.rotation.set(rot[0]||0,rot[1]||0,rot[2]||0);
+    root.add(o);return o;
+  };
+  const SF={
+    dash:std('#4b4e47',.12,.55,'#171914'),top:std('#3d3f39',.15,.5,'#131511'),lower:std('#3a3c36',.1,.6,'#12140f'),
+    roof:std('#3b3d36',.05,.8,'#12130f'),door:std('#42443c',.1,.6,'#14160f')
+  };
   const cylX=(mat,x,y,z,r,depth,seg)=>{
     const o=new T.Mesh(new T.CylinderGeometry(r,r,depth,seg||20),mat);
     o.rotation.z=Math.PI/2;o.position.set(x,y,z);root.add(o);return o;
   };
 
   // --- Armaturenbrett ---
-  box(M.dash,[4.75,12.02,0],[3.30,3.52,17.20]);
-  box(M.top,[5.10,13.78,0],[3.00,.26,17.20]);
-  frontBox(M.lower,3.00,10.42,0,.56,2.02,17.10);
+  rbox(SF.dash,[4.75,12.02,0],[3.30,3.52,17.20],.60);
+  rbox(SF.top,[5.10,13.78,0],[3.00,.30,17.20],.14);
+  rbox(SF.lower,[3.28,10.42,0],[.56,2.02,17.10],.24);
   // Chrom-Zierleiste unterhalb des Kombiinstruments.
   frontBox(M.alu,3.055,11.58,0,.035,.05,16.80);
   // Rote Ziernaht an der Vorderkante der gepolsterten Oberseite.
@@ -20821,24 +20844,25 @@ function cockpitBuild(){
 
   // --- Kombiinstrument mit versenktem Gehäuse ---
   box(M.black,[3.10,13.00,-3.40],[.12,2.56,9.20]);
-  box(M.dash,[2.90,13.00,-7.90],[.75,2.72,.18]);
-  box(M.dash,[2.90,13.00,1.10],[.75,2.72,.18]);
-  box(M.top,[2.98,14.42,-3.40],[2.35,.30,9.40],[0,0,.14]);
-  box(M.dash,[3.02,11.62,-3.40],[.90,.44,9.10]);
+  /* Instrumentenhaube als geschwungener Bogen (in der Mitte höher) statt flacher Platte. */
+  {
+    const bw=4.50,sh=new T.Shape();
+    sh.moveTo(-bw,-.12);sh.lineTo(bw,-.12);sh.lineTo(bw,.08);sh.quadraticCurveTo(0,.55,-bw,.08);sh.closePath();
+    const g=new T.ExtrudeGeometry(sh,{depth:.95,bevelEnabled:true,bevelSegments:4,steps:1,bevelSize:.08,bevelThickness:.08,curveSegments:14});
+    g.translate(0,0,-.475);g.rotateY(Math.PI/2);
+    const cowl=new T.Mesh(g,SF.top);cowl.position.set(3.38,14.18,-3.40);cowl.rotation.z=.10;root.add(cowl);
+  }
   // Rahmen um die Anzeigenfläche, damit deren Kante nicht freisteht.
-  frontBox(M.black,2.945,14.06,-3.40,.10,.17,8.45);
-  frontBox(M.black,2.945,11.94,-3.40,.10,.17,8.45);
-  frontBox(M.black,2.945,13.00,-7.53,.10,2.24,.17);
-  frontBox(M.black,2.945,13.00,.73,.10,2.24,.17);
-  frontBox(M.alu,2.925,14.16,-3.40,.03,.03,8.30);
+  frontBox(M.black,2.965,14.04,-3.40,.05,.10,8.45);
+  frontBox(M.black,2.965,11.96,-3.40,.05,.10,8.45);
   // Kontrollleuchten als echte Leuchten auf dem oberen Gehäuserahmen.
   const warnLamps=[['#e0503c',.9],['#e8a83c',.45],['#e0503c',.4],['#6fbf7a',.85],['#d8c778',.35],['#e0503c',.55]];
   warnLamps.forEach((v,i)=>{
     const z=-6.90+i*.58;
     const bezel=new T.Mesh(new T.CylinderGeometry(.062,.062,.035,14),M.black);
-    bezel.rotation.z=Math.PI/2;bezel.position.set(1.795,14.27,z);root.add(bezel);
+    bezel.rotation.z=Math.PI/2;bezel.position.set(2.93,14.06,z);root.add(bezel);
     const led=new T.Mesh(new T.CylinderGeometry(.040,.040,.022,14),new T.MeshBasicMaterial({color:v[0],transparent:true,opacity:v[1],toneMapped:false}));
-    led.rotation.z=Math.PI/2;led.position.set(1.775,14.27,z);root.add(led);
+    led.rotation.z=Math.PI/2;led.position.set(2.915,14.06,z);root.add(led);
   });
 
   // Anzeigenfläche
@@ -20874,7 +20898,7 @@ function cockpitBuild(){
   }
 
   // --- Mittelkonsole: Rallye-Computer, Zusatzinstrumente, Schalter ---
-  box(M.dash,[3.78,10.85,2.30],[1.50,2.55,3.30]);
+  rbox(SF.dash,[3.78,10.85,2.30],[1.50,2.55,3.30],.32);
   frontBox(M.black,3.005,10.85,2.30,.07,2.42,3.20);
   box(M.black,[2.95,11.65,2.30],[.22,1.02,2.55]);
   CK.infoCv=document.createElement('canvas');CK.infoCv.width=512;CK.infoCv.height=160;CK.infoCx=CK.infoCv.getContext('2d');
@@ -20928,48 +20952,23 @@ function cockpitBuild(){
   const wp=new T.Group();wp.matrixAutoUpdate=false;
   wp.matrix.makeBasis(new T.Vector3(0,0,1),upw,nrm).setPosition(CK_WHEEL_POS.x,CK_WHEEL_POS.y,CK_WHEEL_POS.z);
   const wr=new T.Group();
-  // Kranz: mattes Alcantara mit Alu-Innenlippe.
-  wr.add(new T.Mesh(new T.TorusGeometry(1.96,.35,20,72),std('#4a4b53',.04,.8,'#1b1c21')));
-  // Feine Chromkante auf der Fahrerseite – so bleibt der Kranz auch nachts lesbar.
-  const rimHi=new T.Mesh(new T.TorusGeometry(1.96,.02,6,72),std('#c3bdae',.95,.28,'#4a463c'));
-  rimHi.position.z=.345;wr.add(rimHi);
-  const rimLip=new T.Mesh(new T.TorusGeometry(1.60,.045,8,64),std('#8f8b80',.9,.34,'#26231f'));
-  rimLip.position.z=-.08;wr.add(rimLip);
-  // Rote Ziernaht über den oberen Kranz (12 Uhr).
-  for(let i=-6;i<=6;i++){
-    const a=Math.PI/2+i*.085,st=new T.Mesh(new T.BoxGeometry(.18,.055,.07),mk('#8e2e27','#2b0908'));
-    st.position.set(Math.cos(a)*1.96,Math.sin(a)*1.96,.30);st.rotation.z=a+Math.PI/2;wr.add(st);
-  }
-  // Drei gefräste Speichen mit Fase.
+  /* v168: Minimalistisches Lenkrad: matter schwarzer Kranz, ein schmaler roter
+     12-Uhr-Streifen, drei schlanke dunkle Speichen und eine kleine runde Nabe. */
+  const RIMT=.235;
+  wr.add(new T.Mesh(new T.TorusGeometry(1.96,RIMT,20,96),std('#1c1d21',.05,.78,'#08090a')));
+  const mark=new T.Mesh(new T.TorusGeometry(1.96,RIMT+.012,12,10,.10),mk('#d8392e','#4a0d08'));
+  mark.rotation.z=Math.PI/2-.05;wr.add(mark);
   const spShape=new T.Shape();
-  spShape.moveTo(-.34,-.18);spShape.lineTo(1.50,-.27);spShape.lineTo(1.66,0);spShape.lineTo(1.50,.27);spShape.lineTo(-.34,.18);spShape.closePath();
-  const spGeo=new T.ExtrudeGeometry(spShape,{depth:.15,bevelEnabled:true,bevelSegments:1,steps:1,bevelSize:.03,bevelThickness:.03});
-  const spokeMat=std('#7a7c84',.75,.32,'#1b1c21');
+  spShape.moveTo(0,-.12);spShape.lineTo(1.78,-.12);spShape.lineTo(1.78,.12);spShape.lineTo(0,.12);spShape.closePath();
+  const spGeo=new T.ExtrudeGeometry(spShape,{depth:.08,bevelEnabled:true,bevelSegments:2,steps:1,bevelSize:.03,bevelThickness:.03});
+  const spokeMat=std('#2f3238',.55,.42,'#0b0c0e');
   for(const a of[0,Math.PI,-Math.PI/2]){
-    const sp=new T.Mesh(spGeo,spokeMat);sp.rotation.z=a;sp.position.z=-.12;wr.add(sp);
+    const sp=new T.Mesh(spGeo,spokeMat);sp.rotation.z=a;sp.position.z=-.04;wr.add(sp);
   }
-  // Nabe: Carbon-Topf, Chromring, rote Mittelkappe, sechs Inbus-Schrauben.
-  const hub=new T.Mesh(new T.CylinderGeometry(.84,.92,.44,32),std('#24272a',.55,.4,'#0a0b0c'));
-  hub.rotation.x=Math.PI/2;hub.position.z=-.22;
-  const hubFace=new T.Mesh(new T.CylinderGeometry(.72,.72,.10,32),std('#17191c',.35,.5,'#07080a'));
-  hubFace.rotation.x=Math.PI/2;hubFace.position.z=-.45;
-  const hubRing=new T.Mesh(new T.TorusGeometry(.74,.035,8,48),std('#cfc9ba',.95,.28,'#3a352c'));
-  hubRing.position.z=-.49;
-  const cap=new T.Mesh(new T.CylinderGeometry(.33,.33,.09,28),std('#8e2e27',.25,.45,'#2a0806'));
-  cap.rotation.x=Math.PI/2;cap.position.z=-.51;
-  wr.add(hub,hubFace,hubRing,cap);
-  for(let i=0;i<6;i++){
-    const a=i*Math.PI/3+.26,b=new T.Mesh(new T.CylinderGeometry(.055,.055,.05,10),M.alu);
-    b.rotation.x=Math.PI/2;b.position.set(Math.cos(a)*.55,Math.sin(a)*.55,-.50);wr.add(b);
-  }
-  // Zwei Daumentasten auf der Nabenfläche.
-  for(const [sx,col] of[[-1,'#b7352c'],[1,'#d8b93a']]){
-    const bt=new T.Mesh(new T.CylinderGeometry(.085,.085,.06,12),mk(col,'#1a0605'));
-    bt.rotation.x=Math.PI/2;bt.position.set(sx*.30,.28,-.50);wr.add(bt);
-  }
-  // Gelbe 12-Uhr-Markierung als Band, das exakt um den Kranz liegt.
-  const mark=new T.Mesh(new T.TorusGeometry(1.96,.372,10,12,.22),mk('#d8b93a','#4a3a06'));
-  mark.rotation.z=Math.PI/2-.11;wr.add(mark);
+  const hub=new T.Mesh(new T.CylinderGeometry(.50,.54,.16,40),std('#25272c',.5,.4,'#08090a'));
+  hub.rotation.x=Math.PI/2;hub.position.z=.04;
+  const hubRing=new T.Mesh(new T.TorusGeometry(.30,.018,8,40),std('#b9bec6',.9,.3,'#25272a'));hubRing.position.z=.125;
+  wr.add(hub,hubRing);
   wp.add(wr);root.add(wp);CK.wheel=wr;
 
   /* --- v164: Hände und Arme am Lenkrad, komplett neu modelliert ---
@@ -20977,13 +20976,17 @@ function cockpitBuild(){
      10 cm breit. Die Hand liegt mit dem Handrücken außen auf dem Kranz, die
      Finger greifen um das Rohr, der Daumen liegt auf der Fahrerseite.
      Lokales Handsystem: +y radial nach außen, +x am Kranz entlang, +z zum Fahrer. */
-  const glove=std('#bcc1c8',.04,.52,'#131519');
-  const glovePanel=std('#848a93',.05,.58,'#121417');
-  const gloveGuard=std('#5e646d',.18,.44,'#16181b');
-  const gloveTrim=std('#8a2d22',.06,.55,'#1e0503');
-  const suit=std('#39404a',.04,.8,'#101215');
-  const suitPanel=std('#4a525d',.05,.74,'#14171b');
-  const RIM_R=.35,GRIP_R=RIM_R+.122;
+  /* v165: Redesign. Schwarze Leder-Rennhandschuhe mit roten Knöchelschützern und
+     hellen Nähten, rote Rennanzug-Ärmel mit weißen Paspeln und Stulpen. Die
+     Farben heben sich vom dunklen Armaturenbrett ab, damit die Arme lesbar sind. */
+  const glove=std('#1b1d21',.10,.50,'#08090a');
+  const glovePanel=std('#343840',.12,.46,'#0c0d0f');
+  const gloveGuard=std('#d02f27',.10,.42,'#3a0705');
+  const gloveTrim=std('#f1f3f5',.05,.55,'#2a2c2e');
+  const suit=std('#c8352a',.04,.72,'#2c0a07');
+  const suitPanel=std('#f1f3f5',.05,.60,'#2a2c2e');
+  const suitDark=std('#7d1d17',.04,.78,'#1a0504');
+  const RIM_R=.245,GRIP_R=RIM_R+.125;
   /* Rundes Knochenstück zwischen zwei Punkten: Zylinder mit Kugelenden, damit
      Fingerglieder und Oberarm nicht wie Stäbe wirken. */
   const bone=(p0,p1,r0,r1,mat)=>{
@@ -21002,32 +21005,33 @@ function cockpitBuild(){
     /* Handrücken: flache Polsterfläche, die außen auf dem Kranz aufliegt und
        den Handrücken über dem Rohr zeigt. */
     const back=new T.Mesh(new T.SphereGeometry(1,20,14),glove);
-    back.scale.set(.41,.19,.35);back.position.set(0,.52,.06);h.add(back);
+    back.scale.set(.41,.17,.33);back.position.set(0,.42,.05);h.add(back);
     /* Knöchelreihe am vorderen Rand des Handrückens – gibt der Faust Kontur. */
     for(let f=0;f<4;f++){
       const kb=new T.Mesh(new T.SphereGeometry(.070,12,9),glove);
-      kb.scale.set(1.10,.70,.85);kb.position.set((f-1.5)*.285,.575,-.08);h.add(kb);
+      kb.scale.set(1.10,.70,.85);kb.position.set((f-1.5)*.285,.475,-.06);h.add(kb);
     }
     /* Abgesetztes Lederpanel auf dem Handrücken. */
     const panel=new T.Mesh(new T.SphereGeometry(1,18,12),glovePanel);
-    panel.scale.set(.26,.060,.22);panel.position.set(0,.715,.10);h.add(panel);
+    panel.scale.set(.26,.055,.22);panel.position.set(0,.60,.09);h.add(panel);
     /* Daumenballen. */
     const ball=new T.Mesh(new T.SphereGeometry(1,16,12),glovePanel);
-    ball.scale.set(.18,.12,.15);ball.position.set(side*.31,.48,.28);h.add(ball);
+    ball.scale.set(.18,.12,.15);ball.position.set(side*.31,.38,.24);h.add(ball);
     /* Vier Finger greifen über die Vorderseite des Kranzes nach innen; die
        Knöchel sitzen am vorderen Rand des Handrückens. */
     for(let f=0;f<4;f++){
-      const x=(f-1.5)*.285,r=.098-(f===3?.012:0);
+      const x=(f-1.5)*.285,r=.112-(f===3?.014:0);
       const kn=gripPt(2.00,x);
       const guard=new T.Mesh(new T.SphereGeometry(.100,12,8),gloveGuard);
-      guard.scale.set(1.15,.50,.95);guard.position.copy(kn).add(new T.Vector3(0,.045,-.01));h.add(guard);
-      const mid=gripPt(2.85,x),tip=gripPt(3.62,x);
-      h.add(bone(kn,mid,r,r*.97,glove),bone(mid,tip,r*.97,r*.80,glove));
+      guard.scale.set(1.2,.62,1.0);guard.position.copy(kn).add(new T.Vector3(0,.045,-.01));h.add(guard);
+      /* Drei Glieder, unterschiedlich lang (Mittelfinger am längsten, kleiner Finger kurz). */
+      const m1=gripPt(2.55,x),m2=gripPt(3.10,x),tip=gripPt([3.56,3.68,3.62,3.40][f],x);
+      h.add(bone(kn,m1,r,r*.97,glove),bone(m1,m2,r*.97,r*.90,glove),bone(m2,tip,r*.90,r*.78,glove));
       const pad=new T.Mesh(new T.SphereGeometry(r*.80,10,8),glovePanel);
       pad.position.copy(tip);h.add(pad);
     }
     /* Daumen auf der Fahrerseite, in zwei Gliedern um den Kranz. */
-    const t0=new T.Vector3(side*.32,.46,.32),t1=new T.Vector3(side*.46,.16,.52),t2=new T.Vector3(side*.44,-.04,.34);
+    const t0=new T.Vector3(side*.32,.36,.28),t1=new T.Vector3(side*.46,.08,.40),t2=new T.Vector3(side*.44,-.10,.32);
     h.add(bone(t0,t1,.130,.118,glove),bone(t1,t2,.118,.102,glovePanel));
     const tpad=new T.Mesh(new T.SphereGeometry(.10,10,8),glovePanel);tpad.position.copy(t2);h.add(tpad);
     return g;
@@ -21037,19 +21041,26 @@ function cockpitBuild(){
   for(let i=0;i<2;i++){
     const sh=CK_SHOULDER[i],el=CK_ELBOW[i];
     /* Oberarm und Ellbogen stehen fest im Cockpit, nur der Unterarm folgt der Hand. */
-    root.add(bone(sh,el,.42,.33,suit));
-    const elbow=new T.Mesh(new T.SphereGeometry(.33,14,10),suit);elbow.position.copy(el);root.add(elbow);
-    const fold=new T.Mesh(new T.TorusGeometry(.34,.042,8,20),suitPanel);
-    fold.position.copy(el);fold.quaternion.setFromUnitVectors(_ckZAxis,new T.Vector3().subVectors(el,sh).normalize());root.add(fold);
-    const fore1=new T.Mesh(new T.CylinderGeometry(.305,.34,1,14,1),suit);
-    const fore2=new T.Mesh(new T.CylinderGeometry(.255,.305,1,14,1),suit);
-    const joint=new T.Mesh(new T.SphereGeometry(.305,14,10),suit);
+    root.add(bone(sh,el,.50,.38,suit));
+    const elbow=new T.Mesh(new T.SphereGeometry(.38,16,12),suit);elbow.position.copy(el);root.add(elbow);
+    const upDir=new T.Vector3().subVectors(el,sh).normalize();
+    /* Ellbogenpolster (dunkler) und weiße Paspel am Oberarm. */
+    const pad=new T.Mesh(new T.SphereGeometry(.30,12,8),suitDark);pad.scale.set(1,1,.55);
+    pad.position.copy(el).add(new T.Vector3(0,-.20,0));root.add(pad);
+    const upStripe=new T.Mesh(new T.TorusGeometry(.43,.035,8,22),suitPanel);
+    upStripe.position.copy(sh).addScaledVector(upDir,sh.distanceTo(el)*.55);upStripe.quaternion.setFromUnitVectors(_ckZAxis,upDir);root.add(upStripe);
+    const fore1=new T.Mesh(new T.CylinderGeometry(.350,.385,1,16,1),suit);
+    const fore2=new T.Mesh(new T.CylinderGeometry(.285,.350,1,16,1),suit);
+    const joint=new T.Mesh(new T.SphereGeometry(.350,16,12),suit);
+    const stripeA=new T.Mesh(new T.TorusGeometry(.365,.032,8,22),suitPanel);
+    const stripeB=new T.Mesh(new T.TorusGeometry(.322,.032,8,22),suitPanel);
+    root.add(stripeA,stripeB);
     /* Stulpe sitzt am Unterarm, nicht an der Hand: so folgt sie der Armrichtung
        und bildet keinen Teller quer vor dem Handgelenk. */
-    const cuff=new T.Mesh(new T.CylinderGeometry(.262,.335,1,16,1),glove);
-    const cuffRing=new T.Mesh(new T.TorusGeometry(.292,.014,8,22),gloveTrim);
+    const cuff=new T.Mesh(new T.CylinderGeometry(.285,.318,1,20,1),glove);
+    const cuffRing=new T.Mesh(new T.TorusGeometry(.318,.022,8,24),gloveGuard);
     root.add(fore1,fore2,joint,cuff,cuffRing);root.add(CK.hands[i]);
-    CK.arms.push({a:fore1,b:fore2,joint,cuff,cuffRing});
+    CK.arms.push({a:fore1,b:fore2,joint,cuff,cuffRing,stripeA,stripeB});
   }
   /* Die Hand besteht aus vielen kleinen Teilen. Für die Zeichenlast wird jedes
      Handteil je Material zu einem Mesh zusammengefasst; die Lage bleibt in der
@@ -21085,7 +21096,7 @@ function cockpitBuild(){
   CK.hands.forEach(mergeHandParts);
 
   /* --- v161: Mittelkonsole mit Handbremse und Schalthebel --- */
-  box(M.dash,[1.95,9.50,-0.75],[1.86,.66,2.50]);
+  rbox(SF.dash,[1.95,9.50,-0.75],[1.86,.66,2.50],.28);
   frontBox(M.alu,1.02,9.50,-0.75,.04,.54,2.42);
   box(M.black,[1.95,9.86,-0.75],[1.66,.10,2.30]);
   /* Handbremse: steht neben dem Fahrer, gezogen kippt der Griff zum Fahrer. */
@@ -21105,12 +21116,12 @@ function cockpitBuild(){
   cockpitControls(1,1);
   // Lenksäule und -schalter.
   cyl(M.black,[3.10,11.92,-3.40],[1.30,11.90,-3.40],.26,18);
-  box(M.black,[2.55,11.95,-3.38],[1.30,.52,.92],[0,0,.10]);
+  rbox(M.black,[2.55,11.95,-3.38],[1.30,.52,.92],.22,[0,0,.10]);
   cyl(M.black,[2.55,12.02,-4.55],[1.35,12.02,-5.55],.055,10);
   cyl(M.black,[2.55,12.02,-2.25],[1.35,12.02,-1.30],.055,10);
 
   // --- Dach, Säulen, Spiegel ---
-  box(M.roof,[-4.30,19.12,0],[10.10,.32,15.40]);
+  rbox(SF.roof,[-4.30,19.12,0],[10.10,.34,15.40],.16);
   box(M.roof,[2.15,18.86,0],[1.75,.58,14.80]);
   for(const s of[-1,1]){
     cyl(M.pillar,[2.15,19.09,s*7.15],[-9.30,18.97,s*8.20],.30,12);
@@ -21130,9 +21141,9 @@ function cockpitBuild(){
 
   // --- Türen und Seitenverkleidungen ---
   for(const s of[-1,1]){
-    box(M.door,[-2.80,11.95,s*8.98],[14.60,2.60,.22]);
-    box(M.dash,[-2.80,13.34,s*8.86],[14.20,.42,.42]);
-    box(M.pad,[-0.40,10.55,s*8.82],[5.20,.34,.50]);
+    rbox(SF.door,[-2.80,11.95,s*8.98],[14.60,2.60,.22],.10);
+    rbox(SF.dash,[-2.80,13.34,s*8.86],[14.20,.42,.42],.20);
+    rbox(M.pad,[-0.40,10.55,s*8.82],[5.20,.34,.50],.16);
     box(M.black,[1.15,11.56,s*8.74],[1.24,.16,.10]);
     box(M.chrome,[1.20,11.55,s*8.70],[.62,.07,.07]);
     box(M.black,[-6.45,10.95,s*8.82],[1.55,1.25,.10]);
@@ -21143,8 +21154,8 @@ function cockpitBuild(){
   box(M.black,[-1.20,7.25,0],[11.20,.20,16.60]);
   box(M.black,[3.90,7.55,0],[2.60,5.30,17.00]);
   for(const s of[-1,1]){
-    box(M.door,[-1.10,9.00,s*8.62],[11.60,3.90,.16]);
-    box(M.door,[4.55,9.35,s*8.55],[1.60,3.90,.22]);
+    rbox(SF.door,[-1.10,9.00,s*8.62],[11.60,3.90,.16],.07);
+    rbox(SF.door,[4.55,9.35,s*8.55],[1.60,3.90,.22],.10);
   }
   box(M.door,[0.60,8.10,0.90],[6.80,1.40,2.60]);
   // Warme Ambientelinie unter der Armaturenbrettkante, passend zum HUD-Akzent.
@@ -21420,7 +21431,7 @@ function cockpitUpdate(show){
   if(liveDrive){gear=DRIVE.gear;ckRpm=DRIVE.rpm;}
   else{const gp=Math.min(5.99,ratio*5.4);gear=Math.floor(gp)+1;ckRpm=ratio<.012?950:1350+(gp-Math.floor(gp))*(gear===1?4700:4300);}
   if(gear!==CK.gear){
-    CK.gear=gear;CK.rpm=ckRpm;
+    CK.gear=gear;CK.rpm=ckRpm;CK.shT=0; // Gangwechsel: rechte Hand geht zum Schalthebel
     CK.needleValues[1]=rzClamp(ckRpm/8000,0,1);  // Zeiger springt direkt mit
     CK.needleValues[2]=0;                       // Ladedruck bricht beim Schalten ein
   }
@@ -21458,12 +21469,52 @@ function cockpitControls(gear,dt){
     mesh.scale.set(1,l,1);
     mesh.quaternion.setFromUnitVectors(_ckUp,_ckT.divideScalar(l));
   };
+  /* v166: Handanimation. Rechte Hand: beim Gangwechsel kurz zum Schalthebel,
+     bei gezogener Handbremse (Drift) an den Handbremshebel. Linke Hand bleibt
+     am Lenkrad und zittert im Drift leicht. */
+  if(CK.shT===undefined)CK.shT=99;
+  CK.shT+=dt;
+  if(CK.revPrev!==!!reverseGear){if(CK.revPrev!==undefined)CK.shT=0;CK.revPrev=!!reverseGear}
+  const hbWant=!!(keys.Space||touch.h||padInput.handbrake);
+  CK.hbHand=(CK.hbHand||0)+((hbWant?1:0)-(CK.hbHand||0))*Math.min(1,dt*12);
+  const wH=ckSmooth(0,1,CK.hbHand);
+  const wS=ckSmooth(0,.2,CK.shT)*(1-ckSmooth(.36,.58,CK.shT))*(1-wH);
+  const driftK=Math.min(1,Math.abs(FP.slip||0)/.30)*Math.min(1,Math.hypot(car.vx,car.vy)/500);
+  const tNow=performance.now()*.001;
   for(let i=0;i<CK.hands.length;i++){
     const h=CK.hands[i],a=CK_HAND_ANG[i];
     _ckV.set(Math.cos(a)*CK_HAND_R,Math.sin(a)*CK_HAND_R,0)
       .applyQuaternion(_ckSpin).applyQuaternion(CK_WHEEL_Q).add(CK_WHEEL_POS);
-    h.position.copy(_ckV);h.quaternion.copy(_ckQ);
-    _ckW.set(0,.34,.55).applyAxisAngle(_ckZAxis,a-Math.PI/2).applyQuaternion(_ckQ).add(_ckV);
+    /* Zittern im Drift: kleine, schnelle Bewegung der Hände am Kranz. */
+    if(driftK>.02){
+      const ph=tNow*34+i*2.1;
+      _ckV.x+=Math.sin(ph)*.035*driftK;_ckV.y+=Math.sin(ph*1.3+1)*.045*driftK;
+    }
+    _ckRz.setFromAxisAngle(_ckZAxis,a-Math.PI/2);
+    _ckQf.copy(_ckQ).multiply(_ckRz);
+    if(i===1&&(wS>.001||wH>.001)){
+      if(wS>.001&&CK.gsPivot){
+        CK.gsPivot.updateMatrix();
+        _ckP1.set(0,2.62,0).applyMatrix4(CK.gsPivot.matrix);
+        _ckBX.set(0,0,1);_ckBY.set(0,1,0);_ckBZ.set(-1,0,0);
+        _ckQs.setFromRotationMatrix(_ckBM.makeBasis(_ckBX,_ckBY,_ckBZ));
+        /* Beim Hin- und Zurückgreifen leicht anheben, damit die Hand nicht durch die Konsole fährt. */
+        _ckP1.y+=Math.sin(Math.PI*wS)*.35*(1-wS);
+        _ckV.lerp(_ckP1,wS);_ckQf.slerp(_ckQs,wS);
+      }
+      if(wH>.001&&CK.hbPivot){
+        CK.hbPivot.updateMatrix();
+        const th=CK.hbPivot.rotation.z,sn=Math.sin(th),cs=Math.cos(th);
+        _ckP2.set(0,2.62,0).applyMatrix4(CK.hbPivot.matrix);
+        _ckBX.set(sn,-cs,0);_ckBY.set(0,0,1);_ckBZ.set(-cs,-sn,0);
+        _ckQh.setFromRotationMatrix(_ckBM.makeBasis(_ckBX,_ckBY,_ckBZ));
+        _ckV.lerp(_ckP2,wH);_ckQf.slerp(_ckQh,wH);
+      }
+    }
+    /* Gruppen-Quaternion = Zielorientierung ohne die feste Drehung der inneren Handgruppe. */
+    _ckRz.invert();_ckQg.copy(_ckQf).multiply(_ckRz);
+    h.position.copy(_ckV);h.quaternion.copy(_ckQg);
+    _ckW.set(0,.28,.50).applyAxisAngle(_ckZAxis,a-Math.PI/2).applyQuaternion(_ckQg).add(_ckV);
     const el=CK_ELBOW[i],A=CK.arms[i];
     _ckD.subVectors(_ckW,el);
     const len=_ckD.length()||1;
@@ -21477,10 +21528,15 @@ function cockpitControls(gear,dt){
     placeBone(A.b,_ckM,_ckW);
     A.joint.position.copy(_ckM);
     /* Handschuhstulpe als kurzes Band am Handgelenk, ausgerichtet an der Armachse. */
-    _ckS.copy(_ckW).addScaledVector(_ckD,-.42);
+    _ckS.copy(_ckW).addScaledVector(_ckD,-.55);
     placeBone(A.cuff,_ckS,_ckW);
-    A.cuffRing.position.copy(_ckW).addScaledVector(_ckD,-.24);
+    A.cuffRing.position.copy(_ckW).addScaledVector(_ckD,-.55);
     A.cuffRing.quaternion.setFromUnitVectors(_ckZAxis,_ckD);
+    /* Weiße Paspeln liegen mittig um beide Unterarmglieder. */
+    _ckT.subVectors(_ckM,el).normalize();
+    A.stripeA.position.copy(el).lerp(_ckM,.55);A.stripeA.quaternion.setFromUnitVectors(_ckZAxis,_ckT);
+    _ckT.subVectors(_ckW,_ckM).normalize();
+    A.stripeB.position.copy(_ckM).lerp(_ckW,.48);A.stripeB.quaternion.setFromUnitVectors(_ckZAxis,_ckT);
   }
   /* Handbremse: gezogene Taste klappt den Griff zum Fahrer. */
   const hbOn=!!(keys.Space||touch.h||padInput.handbrake);
