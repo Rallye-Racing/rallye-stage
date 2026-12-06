@@ -4686,10 +4686,13 @@ function addSoftList(list,scale=.72,minR=3.2,kind='Buschwerk'){
 }
 /* Bäume sind feste Wände. Früher galten alle Radien unter 20 als weicher
    „Jungbaum“ – das traf fast jeden Baum, man fuhr einfach hindurch.
-   Weich bleiben nur ausdrücklich als Setzling deklarierte Listen (softBelow>0). */
+   Weich bleiben nur ausdrücklich als Setzling deklarierte Listen (softBelow>0).
+   Der Kollider bleibt am Stamm: der Streuradius ist ein Kronenradius (bis 28)
+   und ragte damit vom Straßenrand bis in den Fahrkorridor. */
+const TREE_COLLIDER_R=8;
 function addTreeColliders(list,scale=.72,minR=8,softBelow=0){
   for(const o of list||[]){
-    const r=(o.r||0)*scale;if(r<minR)continue;
+    const r=Math.min((o.r||0)*scale,TREE_COLLIDER_R);if(r<minR)continue;
     if(softBelow>0&&r<softBelow)addSolidCollider(o.x,o.y,r,'Jungbaum',{soft:true});
     else addSolidCollider(o.x,o.y,r,'Baum');
   }
@@ -5220,7 +5223,7 @@ function genTrack(){
         if(BI.sea && sd===seaSd)continue;
         const count = Math.random()<.22 ? 2 : 1;
         for(let c=0;c<count;c++){
-          const off = HW + 92 + c*86 + Math.random()*38;
+          const off = HW + 100 + c*86 + Math.random()*38;
           const jitter = (Math.random()-0.5)*22;
           const tx = p.x - Math.sin(p.h)*sd*off + Math.cos(p.h)*jitter;
           const ty = p.y + Math.cos(p.h)*sd*off + Math.sin(p.h)*jitter;
@@ -15663,7 +15666,7 @@ function stdDeco(fc,kd){
   const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col(rockHexOf(BI));
   const decoBushes=scat(4200,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
   putI(mgeo([[new T.IcosahedronGeometry(1,1),.6,bc,1.2,1],[new T.IcosahedronGeometry(.7,1),1,bc.clone().offsetHSL(0,0,.05),1,1]]),decoBushes,.7,1,0,.5,TP,1);
-  const looseRocks=scat(2600,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
+  const looseRocks=scat(2600,HW+40,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
   putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
   if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(6000,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
   if(kd!=='snow'&&kd!=='ice')putI(mgeo([[new T.CylinderGeometry(1,1,1.7,8).rotateZ(Math.PI/2),.95,C('#f2c75c'),1.9,1]]),scat(180,HW+24,HW+170,[5,8]),1,1,1,.3);
@@ -16119,7 +16122,7 @@ function biomeDeco(st,fc,kd){
   const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
   const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,3.2,'Buschwerk');put([[Ic(1,1).scale(1,.75,1),.6,colr,1.2,1],[Ic(.7,1).translate(.6,0,.2),.5,colr.clone().offsetHSL(0,0,.05),1,1]],list,.7,1,cast?1:0,.5,null)};
-  const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,3.5,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
+  const rocks=(n,a,b,mm,colr)=>{const list=scat(n,Math.max(a,HW+VEHICLE_COLLISION_RADIUS+22),b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,3.5,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
 
   if(st==='volcano'){
     rocks(3400,HW+16,HW+420,[3,17],C('#2c2725'));rocks(900,HW+40,HW+500,[6,20],C('#4a3a33'));
@@ -16137,7 +16140,7 @@ function biomeDeco(st,fc,kd){
     put([0,1,2,3,4].map(i=>{const g=Co(.1,1,4);g.translate(0,.5,0);g.rotateZ(-.5);g.rotateY(i*1.256);return [g,.1,C(i%2?'#a69f78':'#8f9674'),1,0]}),scat(1450,HW+16,HW+260,[5,10]),.9,1.1,0,.3,null);
     rocks(950,HW+20,HW+300,[3,12],C('#d2c5a8'));
   }else if(st==='desert'){
-    const cactusList=scat(1100,HW+30,HW+520,[8,15]);
+    const cactusList=scat(1100,HW+36,HW+520,[8,15]);
     addSolidList(cactusList,.4,3,'Kaktus');
     putI(treeGeo(C(BI.n==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),cactusList,.82,.76,1,.25,null,1);
     put([[Ic(.55,1).scale(1,1.1,1),.6,C(BI.n==='Wüste'?'#89925a':'#5c9a4a'),1.2,1],[Ic(.18,0),1.25,C('#e86a9a'),.3,0]],scat(700,HW+28,HW+500,[4,8]),1,1,0,.25,null);
@@ -16450,7 +16453,7 @@ function addMicroLandscapeProps(){
       const side=rnd()<.5?-1:1,off=minOff+rnd()*(maxOff-minOff),along=(rnd()-.5)*42;
       const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off;
       const z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-      if(!rallyRoadClearance(x,z,HW+9)||inPool(x,z)||(seaG&&seaAt(x,z)>.12)||inRallyClearZone(x,z,5))continue;
+      if(!rallyRoadClearance(x,z,HW+VEHICLE_COLLISION_RADIUS+12)||inPool(x,z)||(seaG&&seaAt(x,z)>.12)||inRallyClearZone(x,z,5))continue;
       let near=false;for(const q of used){const dx=q.x-x,dz=q.z-z;if(dx*dx+dz*dz<minSpacing*minSpacing){near=true;break}}
       if(near)continue;
       out.push({x,z,ground:tH(x,z),side,scale:.72+rnd()*.62,yaw:rnd()*Math.PI*2,color:pal});used.push({x,z});
@@ -16661,6 +16664,19 @@ function updFloods(){
 /* Abstand einer Position zur naechsten anderen Stelle der Strecke. Der eigene
    Streckenabschnitt (rund um ownIdx) wird ignoriert, damit nur echte Nachbar-
    abschnitte zaehlen (Kehren, Serpentinen, parallele Passagen). */
+/* Abstand zur naechsten Stelle der Fahrbahn – ohne Ausnahme des eigenen
+   Abschnitts und ohne O(n)-Lauf ueber alle Streckenpunkte. Grundlage fuer die
+   Freiraumpruefung von Hindernissen (Fahrzeughaelften muessen frei bleiben). */
+function trackDist(x,z){
+  let best=Infinity;
+  const gx=Math.floor(x/CS),gz=Math.floor(z/CS);
+  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
+    const arr=GR.get((gx+a+500)*1000+(gz+b+500));
+    if(!arr)continue;
+    for(const i of arr){const dx=pts[i].x-x,dz=pts[i].y-z,d=dx*dx+dz*dz;if(d<best)best=d}
+  }
+  return Math.sqrt(best);
+}
 function roadClearance(x,z,ownIdx){
   let best=Infinity;
   const gx=Math.floor(x/CS),gz=Math.floor(z/CS);
@@ -17169,7 +17185,11 @@ async function build(){
   const tl=(typeof trees!=='undefined'&&trees)||[];
   const base=tl.filter(t=>t.f).slice(0,4500),ot=tl.filter(t=>!t.f).slice(0,4000),fo=base.slice();
   // Die tatsächlich instanzierten Bäume und Felsbrocken bekommen dieselben physischen Collider wie die 2D-Bäume.
-  for(const t of base)for(let k=0;k<2;k++){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd;if(!M2.has(mk(x,y)))fo.push({x,y,r:t.r*(.75+Math.random()*.45)})}
+  for(const t of base)for(let k=0;k<2;k++){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd,cr=t.r*(.75+Math.random()*.45);
+    /* Der Klon verschiebt sich bis zum 3,4-fachen Baumradius in eine beliebige
+       Richtung – ohne diese Pruefung stand er mit seinem Collider auf der Straße. */
+    if(M2.has(mk(x,y))||trackDist(x,y)<=HW+VEHICLE_COLLISION_RADIUS+Math.min(cr*.62,TREE_COLLIDER_R)+4)continue;
+    fo.push({x,y,r:cr})}
 
   const fc=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a');
   const rock=new T.DodecahedronGeometry(1,0);rock.translate(0,.3,0);
