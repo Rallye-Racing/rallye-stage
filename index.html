@@ -2038,7 +2038,7 @@ function driveUpdate(dt,vf,gas,air){
   // Automatik: kurz vor der Nenndrehzahl hoch, weit unten wieder zurück.
   if(!air){
     if(g<6&&sp>top*GEAR_TOP[g-1]*.985&&DRIVE.cut<=0){
-      g++;DRIVE.cut=.10;
+      g++;DRIVE.cut=.10;shiftKick=1;
       if(typeof motorVolume==='number'&&motorVolume>0)sndEvent('shiftUp');
     }else if(g>1&&sp<top*GEAR_TOP[g-2]*.62&&DRIVE.cut<=0){
       g--;DRIVE.cut=.09;
@@ -4343,6 +4343,21 @@ function carBodyUnitPath(){
 }
 // Subtile Tempo-Effekte: geglätteter Tempo-Faktor (0..1), Windlinien am Bildrand
 let speedFx=0;
+/* v172: Eine gemeinsame Referenz für das Geschwindigkeitsgefühl.
+   420 u/s ≈ 134 km/h liegen bewusst über dem Serien-Top (~355 u/s): So erreicht
+   das Basisfahrzeug bei Vollgas ~72 % der Effektkurve, und ein Motor-Upgrade
+   schließt die Lücke, statt dass alles sofort am Anschlag klebt. */
+const SPEED_REF=420;
+function speedFeelRaw(spd){
+  const t=Math.max(0,Math.min(1.12,(Number(spd)||0)/SPEED_REF));
+  return Math.max(0,Math.min(1,(t-0.45)/0.55));
+}
+/* v172: kurzer Karosserie-Nick beim Hochschalten (wird in mfxUpdate abgebaut). */
+let shiftKick=0;
+/* v172: Taktgeber für den Vorbeiflug-Whoosh. */
+let whooshIdx=-999;
+/* v172: Leitpfosten für die 2D-Draufsicht (wird pro Strecke einmal gebaut). */
+let edgePosts2D=null,edgePostFor2D=null;
 const speedLines=Array.from({length:26},(_,i)=>({
   l:(i%2?1:-1)*(.2+Math.random()*.3),   // seitlicher Abstand zur Fahrtlinie (Anteil der kleineren Bildseite)
   ph:Math.random(),                      // Startphase
@@ -9447,6 +9462,10 @@ function audio(){
     o1.connect(mix);o2.connect(g2);g2.connect(mix);o3.connect(g3);g3.connect(mix);o4.connect(g4);g4.connect(mix);
     mix.connect(ws);ws.connect(lp);lp.connect(res1);res1.connect(res2);res2.connect(res3);res3.connect(eng);
     eng.connect(amN);amN.connect(g);
+    /* v172: Tunnel-Hall – kurzer Delay mit Dämpfung und Rückkopplung, im Tunnel aufgedreht. */
+    const caveDel=A.createDelay(.4),caveFb=gain(.28),caveG=gain(0),caveLP=filt('lowpass',1500,1);
+    eng.connect(caveDel);caveDel.connect(caveLP);caveLP.connect(caveG);caveG.connect(g);
+    caveLP.connect(caveFb);caveFb.connect(caveDel);
     // Ansaug-/Auspuff-Rauschen
     const rasp=gain(0),raspF=filt('bandpass',500,1.2);
     const nRasp=noise();nRasp.connect(raspF);raspF.connect(rasp);rasp.connect(g);
@@ -9483,7 +9502,13 @@ function audio(){
     nWindLo.connect(windLoF);windLoF.connect(windLoG);windLoG.connect(windBus);
     nWindMid.connect(windMidF);windMidF.connect(windMidG);windMidG.connect(windBus);
     nWindHi.connect(windHiF);windHiF.connect(windHiG);windHiG.connect(windBus);
-    windBus.connect(g);
+    /* v172: Seitenwind lässt sich mit der Querbeschleunigung leicht pannen. */
+    let windPan=null;
+    if(A.createStereoPanner){windPan=A.createStereoPanner();windPan.pan.value=0;windBus.connect(windPan);windPan.connect(g)}
+    else windBus.connect(g);
+    /* v172: Sub-Grollen (40–60 Hz) als „Sitzflächen“-Kanal – auf Kopfhörern
+       spürbar, auf kleinen Laptopspeisern unhörbar und damit risikolos. */
+    const sub=A.createOscillator();sub.type='sine';sub.frequency.value=46;const subG=gain(0);sub.connect(subG);subG.connect(g);
     const gust1=A.createOscillator(),gust2=A.createOscillator();
     gust1.type='sine';gust1.frequency.value=.067;
     gust2.type='triangle';gust2.frequency.value=.19;
@@ -9508,9 +9533,9 @@ function audio(){
     const soF=filt('bandpass',650,1.1),soG=gain(0);so.connect(soF);soF.connect(soG);soG.connect(g);
     const nSl=noise(),slF=filt('bandpass',1300,1.1),slG=gain(0);
     nSl.connect(slF);slF.connect(slG);slG.connect(g);
-    [o1,o2,o3,o4,to,so,am,lope,th,gust1,gust2,swell].forEach(o=>o.start());
+    [o1,o2,o3,o4,to,so,am,lope,th,gust1,gust2,swell,sub].forEach(o=>o.start());
     au={A,g,m:comp,nb,o1,o2,o3,o4,am,amD,amN,lopeAmp,res1,res2,res3,mechF,mechG,turF,turG,lp,eng,rasp,raspF,tg,to,roadF,roadG,windLoF,windLoG,windMidF,windMidG,windHiF,windHiG,windBus,ambF,ambG,surfF,surfG,so,soF,soG,slF,slG,thF,thG,g4,fallG,fallLP,fallHiG,fallPan,
-        gear:0,lastG:0,cd:0,shiftT:0,rpm:950,surf:-1};
+        gear:0,lastG:0,cd:0,shiftT:0,rpm:950,surf:-1,sub,subG,windPan,caveG};
   }catch(e){}
 }
 function sndNoise(dur,type,f0,f1,vol,q,dly){
@@ -9599,6 +9624,25 @@ function sndEvent(name,v){
 }
 /* v122: Tierstimmen. Kurze synthetische Rufe, mit Entfernung gedämpft und über
    einen Stereo-Panner dort platziert, wo das Tier relativ zum Auto steht. */
+/* v172: Vorbeiflug-Whoosh. Kurzes, nach Seite gepanntes Bandrauschen, das im
+   Vorbeiflug nach unten wegbricht. Pegel kommt vom Tempo, nicht von der Physik. */
+function sndWhoosh(pan,vol){
+  if(!au||!vol)return;
+  try{
+    const A=au.A,t0=A.currentTime,d=.16,amp=Math.max(0,Math.min(.12,vol));
+    const n=A.createBufferSource();n.buffer=au.nb;n.loop=true;
+    const f=A.createBiquadFilter();f.type='bandpass';f.Q.value=1.6;
+    f.frequency.setValueAtTime(1500,t0);f.frequency.exponentialRampToValueAtTime(420,t0+d);
+    const gn=A.createGain();
+    gn.gain.setValueAtTime(.0001,t0);
+    gn.gain.exponentialRampToValueAtTime(Math.max(.0002,amp),t0+.02);
+    gn.gain.exponentialRampToValueAtTime(.0001,t0+d);
+    let out=A.createGain();
+    if(A.createStereoPanner){out=A.createStereoPanner();out.pan.value=Math.max(-.85,Math.min(.85,pan||0))}
+    n.connect(f);f.connect(gn);gn.connect(out);out.connect(au.m);
+    n.start(t0,Math.random()*1.2);n.stop(t0+d+.05);
+  }catch(e){}
+}
 function sndAnimal(kind,dist,pan,range){
   if(!au||!ambientVolume)return;
   if(typeof state!=='undefined'&&state==='menu')return;
@@ -9806,7 +9850,7 @@ function sfx(sp,slip,gas,ex){
     if(live&&gear>au.gear&&g&&ratio>.2)sndEvent('pop');
     au.gear=gear;
   }
-  const f0=(rpm*(1+0.035*topR))/30;                 // Zündfrequenz eines Vierzylinders, oben leicht angehoben
+  const f0=(rpm*(1+0.055*topR))/30;                 // Zündfrequenz eines Vierzylinders, oben leicht angehoben
   au.o1.frequency.setTargetAtTime(f0,r,.035);
   au.o2.frequency.setTargetAtTime(f0*.5,r,.035);
   au.o3.frequency.setTargetAtTime(f0,r,.035);
@@ -9845,19 +9889,24 @@ function sfx(sp,slip,gas,ex){
   au.lastG=g;
   // Rollgeräusch, Wind
   const rollVol=off?.085:(surf===0?.036:surf===2?.02:.062);
-  au.roadG.gain.setTargetAtTime((live&&!air?Math.min(1,ratio*1.3)*rollVol:0)*ambientVolume,r,.07);
+  au.roadG.gain.setTargetAtTime((live&&!air?Math.pow(Math.min(1,ratio*1.15),1.35)*rollVol*1.45:0)*ambientVolume,r,.07);
   /* v152: Wind. Eine Grundbrise ist immer zu hören, mit dem Tempo kommen
      Rauschen und hohes Zischen dazu; Regen/Sturm und offene Biome verstärken
      ihn, dichter Wald dämpft ihn. Die Böen selbst erzeugen die LFOs in audio(). */
   const wStorm=(weather===1||weather===4||weather===5)?1:0;
   const wOpen=/Küste|Savanne|Berge|Hochgebirge|Alpenpässe|Schnee|Steppe/.test(BI?BI.n:'');
   const wK=(wOpen?1.25:.84)*(BI&&BI.n==='Dschungel'?.68:1)*(wStorm?1.35:1);
-  au.windLoG.gain.setTargetAtTime((live?(.007+.016*ratio*ratio+.005*wStorm)*wK:0)*ambientVolume,r,.3);
-  au.windMidG.gain.setTargetAtTime((live?(.0035+.011*ratio*ratio+.004*wStorm)*wK:0)*ambientVolume,r,.28);
-  au.windHiG.gain.setTargetAtTime((live?(.0006+.0045*ratio*ratio+(air?.0025:0)+.0025*wStorm)*wK:0)*ambientVolume,r,.35);
+  const cave=!!ex.cave,caveDamp=cave?.55:1;
+  au.windLoG.gain.setTargetAtTime((live?(.009+.024*ratio*ratio+.006*wStorm)*wK*caveDamp:0)*ambientVolume,r,.3);
+  au.windMidG.gain.setTargetAtTime((live?(.005+.020*ratio*ratio+.005*wStorm)*wK*caveDamp:0)*ambientVolume,r,.28);
+  au.windHiG.gain.setTargetAtTime((live?(.001+.009*ratio*ratio+(air?.003:0)+.003*wStorm)*wK*caveDamp:0)*ambientVolume,r,.35);
   au.windLoF.frequency.setTargetAtTime(140+ratio*220+wStorm*70,r,.4);
   au.windMidF.frequency.setTargetAtTime(420+ratio*900+wStorm*240,r,.35);
-  au.windHiF.frequency.setTargetAtTime(2000+ratio*2000,r,.4);
+  au.windHiF.frequency.setTargetAtTime(2000+ratio*3200,r,.4);
+  /* v172: Sub-Grollen, Seitenwind-Pan und Tunnel-Hall folgen dem Tempo. */
+  if(au.sub){au.sub.frequency.setTargetAtTime(38+ratio*26,r,.3);au.subG.gain.setTargetAtTime((live?ratio*ratio*(cave?.012:.03):0)*ambientVolume,r,.25)}
+  if(au.windPan)au.windPan.pan.setTargetAtTime(Math.max(-.6,Math.min(.6,-(ex.lat||0)/520*ratio)),r,.3);
+  if(au.caveG)au.caveG.gain.setTargetAtTime((live&&cave)?.42:0,r,.35);
   au.ambF.frequency.setTargetAtTime(210+(BI&&BI.sea?110:0)+(weather?90:0)+(BI&&BI.n==='Wald'?60:0),r,.6);
   au.ambG.gain.setTargetAtTime((live?(.0032+.0028*ratio+.0018*wStorm):0)*ambientVolume,r,.6);
   /* Brandung: nur an Küsten-Biomen; der Pegel atmet mit der Dünung (LFO). */
@@ -9886,6 +9935,9 @@ function sfx(sp,slip,gas,ex){
 }
 
 function fmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padStart(4,'0')}
+/* v172: Hundertstel nur fürs Renn-HUD – die Uhr läuft sichtbar hektischer,
+   ohne dass eine Sekunde kürzer wird. fmt() bleibt für alle anderen Stellen. */
+function fmtCs(s){const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(2)}
 function toast(m){const e=$('toast');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
 function big(m){const e=$('big');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
 
@@ -11474,7 +11526,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     pL={x:lx,y:ly};pR={x:qx,y:qy};
   }else pL=pR=null;
 
-  sfx(sp,Math.abs(vr),gas,{r:sp/(405*SPD_K*st.topSpd/st.aeroDrag),off:isOffroad,air:airborne,hp:car.hp});
+  sfx(sp,Math.abs(vr),gas,{r:sp/(405*SPD_K*st.topSpd/st.aeroDrag),off:isOffroad,air:airborne,hp:car.hp,cave:!!(pts[idx]&&pts[idx].cv),lat:vr});
+  /* v172: Vorbeiflug-Whoosh – ein kurzer, gepannter Impuls pro ~36 m Strecke.
+     Der Takt kommt aus der Streckenposition, weil die Props selbst keine
+     Distanz mitführen. */
+  if(state==='play'&&!airborne&&sp>90&&Math.abs(idx-whooshIdx)>=3){
+    whooshIdx=idx;
+    sndWhoosh(Math.max(-.7,Math.min(.7,(car.st||0)*-.8)),Math.min(.075,(sp-90)/5200)*ambientVolume);
+  }
   if(state!=='play')return;
   t+=dt;
   if(activeQuest)renderQuestHUD();
@@ -11691,7 +11750,7 @@ function draw(){
   // Ruhige Kamera: normale weiche Verfolgung, nach Rennende bleibt der letzte Bildausschnitt stehen.
   if(state!=='end'){
     const k=1-Math.exp(-6*Math.min(.05,frameDt));
-    const look=.25+.09*speedFx;
+    const look=.25+.20*speedFx;
     cam.x+=(car.x+car.vx*look-cam.x)*k;cam.y+=(car.y+car.vy*look-cam.y)*k;
   }
   const ox=cv.width/2,oy=cv.height/2;
@@ -12094,6 +12153,20 @@ function draw(){
       ctx.fillStyle=ad.bg;ctx.fillRect(-9,yy-3,20,31);ctx.strokeStyle=ad.fg;ctx.lineWidth=1.5;ctx.strokeRect(-9,yy-3,20,31);
       ctx.fillStyle=ad.accent;ctx.fillRect(-7,yy,16,4);ctx.fillStyle=ad.fg;ctx.font='900 8px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
       ctx.save();ctx.translate(1,yy+16);ctx.rotate(-Math.PI/2);ctx.fillText(ad.short,0,0,28);ctx.restore();ctx.restore();
+    }
+  }
+  /* v172: Leitpfosten-Takt auch in der Draufsicht. Die Pfosten sind reine
+     Orientierungspunkte; sie kollidieren nicht und ändern die Strecke nicht. */
+  if(pts&&pts.length>40){
+    if(edgePostFor2D!==pts){edgePostFor2D=pts;edgePosts2D=[];
+      const every=gfxPropDensity<.6?6:3;
+      for(let i=18;i<pts.length-18;i+=every){const p=pts[i];if(!p)continue;const fx=Math.cos(p.h),fz=Math.sin(p.h);
+        for(const s of [-1,1])edgePosts2D.push({x:p.x-fz*s*(HW+13),z:p.y+fx*s*(HW+13)})}}
+    for(const p of edgePosts2D){
+      if(p.x<cam.x-hvx-70||p.x>cam.x+hvx+70||p.z<cam.y-hvy-70||p.z>cam.y+hvy+70)continue;
+      ctx.fillStyle='rgba(18,24,20,.32)';ctx.fillRect(p.x-2.6,p.z-1.6,5.2,9.2);
+      ctx.fillStyle='#efe9da';ctx.fillRect(p.x-1.8,p.z-1,3.6,7);
+      ctx.fillStyle='#d3462f';ctx.fillRect(p.x-1.8,p.z-1,3.6,2.2);
     }
   }
   // Werbetore als Quer-Markierung in der Draufsicht.
@@ -12553,17 +12626,17 @@ function draw(){
   {
  // Tempo-Effekte (bewusst dezent)
     const spdNow=Math.hypot(car.vx,car.vy);
-    const target=Math.max(0,Math.min(1,(spdNow-170)/330));
+    const target=speedFeelRaw(spdNow);
     speedFx+=(target-speedFx)*.07;
     if(speedFx>.02){
       const diag=Math.hypot(W,H), mn=Math.min(W,H);
       // leichte Randabdunklung
       const vg=ctx.createRadialGradient(W/2,H/2,mn*.38,W/2,H/2,diag*.55);
       vg.addColorStop(0,'rgba(6,10,8,0)');
-      vg.addColorStop(1,'rgba(6,10,8,'+(.26*speedFx).toFixed(3)+')');
+      vg.addColorStop(1,'rgba(6,10,8,'+(.30*speedFx).toFixed(3)+')');
       ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
       // Windlinien entgegen der Fahrtrichtung
-      if(speedFx>.12&&spdNow>1){
+      if(speedFx>.08&&spdNow>1){
         const dx=car.vx/spdNow, dy=car.vy/spdNow, px=-dy, py=dx;
         const tn=performance.now()*.001;
         ctx.lineCap='round';ctx.lineWidth=1.4;
@@ -12571,10 +12644,10 @@ function draw(){
           let tt=(ln.ph-tn*ln.sp*(.5+.9*speedFx))%1; if(tt<0)tt+=1;
           const along=(tt-.5)*diag;
           const fade=Math.sin(tt*Math.PI);
-          const a=.16*speedFx*fade;
+          const a=.22*speedFx*fade;
           if(a<.01)continue;
           const cx0=W/2+px*ln.l*mn+dx*along, cy0=H/2+py*ln.l*mn+dy*along;
-          const len=(26+90*speedFx)*ln.len;
+          const len=(26+130*speedFx)*ln.len;
           ctx.strokeStyle='rgba(238,242,238,'+a.toFixed(3)+')';
           ctx.beginPath();ctx.moveTo(cx0,cy0);ctx.lineTo(cx0+dx*len,cy0+dy*len);ctx.stroke();
         }
@@ -12612,7 +12685,7 @@ function draw(){
 
   const hc=hudCache;
   const hs=(id,v)=>{if(hc[id]!==v){hc[id]=v;$(id).textContent=v}};
-  hs('vT',fmt(raceClock()));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
+  hs('vT',fmtCs(raceClock()));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
   const vDEl=$('vD');
   if(vDEl){
     const dT=car.hp+'%';
@@ -14499,7 +14572,7 @@ renderMenuCardUI();
 function updateHudFast(){
   const hc=hudCache;
   const hs=(id,v)=>{if(hc[id]!==v){hc[id]=v;$(id).textContent=v}};
-  hs('vT',fmt(raceClock()));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
+  hs('vT',fmtCs(raceClock()));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
   const vDEl=$('vD');
   if(vDEl){
     const dT=car.hp+'%';
@@ -16846,7 +16919,7 @@ const _crowdO=new T.Object3D(),_crowdH=new T.Object3D(),_crowdT=new T.Object3D()
 function updateRallyCrowdAnimation(){
   if(!rallyCrowdArmMesh||!rallyCrowdPpl.length)return;
   const now=performance.now()*.001,spd=Math.hypot(car.vx,car.vy),cx=car.x,cz=car.y,R2=620*620;
-  const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/420);let changed=false;
+  const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/420+.35*MFX.sf);let changed=false;
   const clampA=(a,m)=>a>m?m:a<-m?-m:a,wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
   for(const r of rallyCrowdPpl){
     const dx=cx-r.x,dz=cz-r.z,d2=dx*dx+dz*dz,far=d2>R2;
@@ -19595,10 +19668,13 @@ function updateDust(dt){
   dU.sc.value=R.domElement.height/(2*Math.tan(cam3.fov*Math.PI/360));
   // Pro Untergrund andere Wolkendichte, Partikelgröße und Flugbahn.
   const speedRate=Math.max(0,(spd-12)/58),slideBoost=1+Math.min(1.8,lat/115);
+  /* v172: Geradeaus-Aufwirbelung. Bisher hing die Wolke fast nur am Querrutschen;
+     auf der Geraden blieb sie aus, obwohl genau dort der Speed-Cue fehlt. */
+  const loose=!BI.asphalt||surf.wet,straight=loose?Math.max(0,(spd-95)/240):0;
   // In the desert and coastal biomes, suppress the generic tyre-dust point cloud.
   // Keep skid marks and all other surface effects unchanged.
   const surfaceParticlesDisabled=BI.n==='Wüste'||BI.n==='Küste';
-  let n=(surfaceParticlesDisabled||car.z>3||spd<12)?0:Math.floor(Math.min(8.5,speedRate)*slideBoost*p.rate*72*dt+Math.random());
+  let n=(surfaceParticlesDisabled||car.z>3||spd<12)?0:Math.floor((Math.min(8.5,speedRate)*slideBoost+straight*1.8)*p.rate*72*dt+Math.random());
   if(surfaceParticlesDisabled){for(let i=0;i<DN;i++){dA[i]=99;dAl[i]=0;dP[i*3+1]=-9999;}}
   while(n-->0){
     const i=dI=(dI+1)%DN,s=Math.random()<.5?-1:1,k=i*3;
@@ -19997,6 +20073,22 @@ function buildProps(){
     const b1=new T.Mesh(bg,beamMat),b2=new T.Mesh(bg,beamMat);b2.rotation.y=Math.PI;pv.add(b1,b2);pv.position.set(0,106,0);g.add(pv);lhBeam=pv;place(g,i,sd()*(HW+240),0)}}
   if(['Berge','Dschungel','Wald','Herbstwald'].includes(n))for(let w=0;w<2;w++){const i=pick(used);if(i<0)break;waterfall(i,sd())}
   (caves||[]).forEach(tunnelVariant);dripG.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(dripPts.length*3),3));dripG.setDrawRange(0,dripPts.length);buildWet();
+  buildEdgePosts();
+}
+/* v172: Leitpfosten als Taktgeber am Streckenrand. Reine Zierde: keine Kollision,
+   keine Streckenänderung – aber bei Tempo ziehen sie sichtbar durchs Bild. */
+let edgePostMesh=null;
+function buildEdgePosts(){
+  if(edgePostMesh){S.remove(edgePostMesh);edgePostMesh.geometry.dispose();edgePostMesh=null}
+  if(!pts||pts.length<40)return;
+  const every=gfxPropDensity<.6?6:3,list=[];
+  for(let i=18;i<pts.length-18;i+=every){const p=pts[i];if(!p)continue;
+    const fx=Math.cos(p.h),fz=Math.sin(p.h);
+    for(const s of [-1,1])list.push({x:p.x-fz*s*(HW+13),z:p.y+fx*s*(HW+13),y:rh[i]||0})}
+  if(!list.length)return;
+  const m=new T.InstancedMesh(new T.BoxGeometry(1.5,7.5,1.5),new T.MeshLambertMaterial({color:'#f2efe4'}),list.length),o=new T.Object3D();
+  list.forEach((d,i)=>{o.position.set(d.x,d.y+3.75,d.z);o.rotation.set(0,0,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(i,o.matrix)});
+  m.instanceMatrix.needsUpdate=true;m.frustumCulled=false;m.castShadow=false;m.receiveShadow=false;m.userData.noChunk=true;S.add(m);edgePostMesh=m;
 }
 function updateProps(){
   const t=performance.now()*.001;updateFlow(t,Math.min(.05,frameDt));updateWet(Math.min(.05,frameDt));updateSplash(Math.min(.05,frameDt));fires.forEach((f,k)=>f.scale.set(3.2*(.85+.25*Math.sin(t*17+k)),10*(.85+.3*Math.sin(t*13+k*2)),3.2*(.85+.25*Math.cos(t*15+k))));
@@ -20378,8 +20470,8 @@ function updateWeatherFx(){
   rainFx.visible=isRain&&!inTunnel;
   snowFx.visible=isSnow&&!inTunnel;if(inTunnel||(!isRain&&!isSnow))return;
   const now=performance.now()*.001,base=carY()+8;
-  if(isRain){const heavy=w===4||w===5||rainK>1.2,fall=heavy?230:165,wdx=heavy?-38:-20,wdz=heavy?22:12,B=640,H=300,sh=.05,fr=v=>Math.abs(v-Math.floor(v)),
-      vx=wdx-car.vx*.55,vz=wdz-car.vy*.55,tx=Math.max(-30,Math.min(30,vx*sh)),tz=Math.max(-30,Math.min(30,vz*sh)),yb=carY()-18,
+  if(isRain){const heavy=w===4||w===5||rainK>1.2,fall=heavy?230:165,wdx=heavy?-38:-20,wdz=heavy?22:12,B=640,H=300,sh=.05+.02*MFX.sf,fr=v=>Math.abs(v-Math.floor(v)),
+      vx=wdx-car.vx*.75,vz=wdz-car.vy*.75,tx=Math.max(-30,Math.min(30,vx*sh)),tz=Math.max(-30,Math.min(30,vz*sh)),yb=carY()-18,
       cnt=Math.max(2,Math.round((heavy?wxRainCount:900)*Math.min(1,rainK)));
     for(let i=0;i<cnt;i++){const x0=_rX[i]+wdx*now,z0=_rZ[i]+wdz*now,
         x=car.x+((x0-car.x)%B+B)%B-B/2,z=car.y+((z0-car.y)%B+B)%B-B/2,y=yb+(((_rY[i]-now*fall)%H)+H)%H,k=i*6;
@@ -20408,7 +20500,7 @@ function carYAt(px,pz){
 /* ===== v49 Motion FX: Fahrgefuehl im 3D-Modus =====
    Tempo-Streifen (perspektivisch projiziert), FOV-Kick, Kamera-Vibration,
    Kamera-Neigung, Karosserie-Wanken/Nicken, Rand-Speedlines & Vignette. */
-const MFX={axP:0,sf:0,prevA:null,yaw:0,roll:0,pitch:0,prevFS:0,acc:0,fov:40,travel:0,pos:new T.Vector3(),pv:new T.Vector3(),pv2:new T.Vector3(),fwd:new T.Vector3(),rgt:new T.Vector3()};
+const MFX={axP:0,sf:0,target:0,cb:0,prevA:null,yaw:0,roll:0,pitch:0,prevFS:0,acc:0,fov:40,travel:0,pos:new T.Vector3(),pv:new T.Vector3(),pv2:new T.Vector3(),fwd:new T.Vector3(),rgt:new T.Vector3()};
 const MS_N=150,msL=[],msH=[],msS=[],msLn=[],MR_N=44,mrA=[],mrP=[],mrS=[];
 for(let i=0;i<MS_N;i++){let l=(Math.random()*2-1)*135,h=3+Math.pow(Math.random(),1.5)*75;if(Math.abs(l)<22&&h<34)h+=30;msL.push(l);msH.push(h);msS.push(Math.random());msLn.push(.55+Math.random()*.9)}
 for(let i=0;i<MR_N;i++){mrA.push(Math.random()*Math.PI*2);mrP.push(Math.random());mrS.push(.7+Math.random()*.8)}
@@ -20419,14 +20511,16 @@ function mfxSize(){const d=Math.min(devicePixelRatio||1,1.5),w=Math.round(innerW
 function mfxUpdate(){
   const dt=Math.min(.05,Math.max(.001,frameDt)),spd=Math.hypot(car.vx,car.vy),fs=car.vx*Math.cos(car.a)+car.vy*Math.sin(car.a),
     lat=-car.vx*Math.sin(car.a)+car.vy*Math.cos(car.a);
-  const tgt=Math.max(0,Math.min(1,(spd-110)/560));MFX.sf+=(tgt-MFX.sf)*Math.min(1,dt*3.2);
+  const live=(state==='play'||state==='count'),tgt=live?speedFeelRaw(spd):0;
+  MFX.target=tgt;MFX.sf+=(tgt-MFX.sf)*Math.min(1,dt*3.2);
+  shiftKick*=Math.exp(-dt*7);
   let da=0;if(MFX.prevA!==null){da=car.a-MFX.prevA;da=Math.atan2(Math.sin(da),Math.cos(da))}MFX.prevA=car.a;
   const yawRate=Math.max(-4,Math.min(4,da/dt));MFX.yaw+=(yawRate-MFX.yaw)*Math.min(1,dt*8);
   const accRaw=Math.max(-900,Math.min(700,(fs-MFX.prevFS)/dt));MFX.prevFS=fs;MFX.acc+=(accRaw-MFX.acc)*Math.min(1,dt*5);
   const grounded=!(car.z>3);
   const rollT=grounded?Math.max(-.085,Math.min(.085,-MFX.yaw*spd*.000075+lat*.00011)):0;
   MFX.roll+=(rollT-MFX.roll)*Math.min(1,dt*7);
-  const pitT=grounded?Math.max(-.05,Math.min(.032,MFX.acc*.00011)):0;
+  const pitT=grounded?Math.max(-.05,Math.min(.05,MFX.acc*.00011+shiftKick*.02)):0;
   MFX.pitch+=(pitT-MFX.pitch)*Math.min(1,dt*6);
   MFX.travel+=Math.max(0,fs)*dt;
 }
@@ -20436,7 +20530,7 @@ function mfxCam(){
   // Der dezente geschwindigkeitsabhängige FOV-Effekt bleibt davon unabhängig erhalten.
   if(state!=='play'&&state!=='count'){MFX.saved=false;return}
   const sf=MFX.sf,boost=Math.max(0,Math.min(1,MFX.acc/450));
-  const fovT=40+13*sf+4*boost;MFX.fov+=(fovT-MFX.fov)*Math.min(1,Math.min(.05,frameDt)*4);
+  const fovT=40+13*Math.pow(sf,1.4)+4*boost+3*MFX.cb;MFX.fov+=(fovT-MFX.fov)*Math.min(1,Math.min(.05,frameDt)*4);
   if(Math.abs(cam3.fov-MFX.fov)>.02){cam3.fov=MFX.fov;cam3.updateProjectionMatrix()}
   MFX.pos.copy(cam3.position);MFX.saved=true;
 }
@@ -20450,15 +20544,44 @@ function mfxOverlay(y){
      jetzt in der ohnehin vorhandenen CSS-Vignette und wird nur noch über die
      Deckkraft animiert – reine Compositor-Arbeit, kein Zeichenaufwand. */
   const sf=MFX.sf,live=(typeof state==='undefined'||state==='play'||state==='count');
-  const o=live?(0.55+0.45*Math.min(1,sf*1.25)):0.55;
+  const o=live?(0.55+0.45*Math.pow(sf,1.1)):0.55;
   if(Math.abs(o-vigNow)>.01){vigNow=o;aorVig.style.opacity=o.toFixed(3)}
+}
+/* ===== v172: volumetrische Tempostreifen =====
+   Die Streu-Daten (msL/msH/msS/msLn) lagen seit v49 ungenutzt im Code. Sie
+   laufen jetzt als additive Linien durch die Kamera: mit der Tiefe wandern sie
+   nach außen, was den klassischen Speed-Tunnel ergibt. Ein Draw-Call. */
+const msPos=new Float32Array(MS_N*6);
+const msGeo=new T.BufferGeometry();msGeo.setAttribute('position',new T.BufferAttribute(msPos,3));
+const msMat=new T.LineBasicMaterial({color:0xe6eef6,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending});
+const msMesh=new T.LineSegments(msGeo,msMat);msMesh.frustumCulled=false;msMesh.renderOrder=4;msMesh.visible=false;S.add(msMesh);
+let msFade=0;
+function mfxStreaks(dt){
+  const t=MFX.target,k=Math.max(0,Math.min(1,(t-0.55)/0.45));
+  msFade+=(k-msFade)*Math.min(1,dt*6);
+  if(msFade<.02){msMat.opacity=0;msMesh.visible=false;return}
+  msMesh.visible=true;msMesh.position.copy(cam3.position);msMesh.quaternion.copy(cam3.quaternion);
+  const now=performance.now()*.001;
+  for(let i=0;i<MS_N;i++){
+    let u=1-((msS[i]+now*(0.9+1.5*k)*0.55)%1);if(u<0)u+=1;
+    const depth=26+Math.pow(u,1.6)*240,spread=0.55+0.45*k;
+    const x=msL[i]*(depth/210)*1.5*spread,y=(msH[i]-38)*(depth/210)*1.5*spread;
+    const len=(50+95*msLn[i])*(0.35+0.65*k),o=i*6;
+    msPos[o]=x;msPos[o+1]=y;msPos[o+2]=-depth;
+    msPos[o+3]=x*.985;msPos[o+4]=y*.985;msPos[o+5]=-depth-len;
+  }
+  msGeo.attributes.position.needsUpdate=true;
+  msMat.opacity=0.05+0.22*msFade;
 }
 
 function render3d(){
   if(wPts!==pts||(!endlessRun&&wBI!==BI)){if(!worldBuildPromise&&(worldBuildFailedPts!==pts||worldBuildFailedBiome!==BI))ensureTrackWorldBuilt().catch(e=>console.warn('3D-Streckenaufbau',e));return;}
   if(!ini){ca=car.a;ini=1}
   let d=car.a-ca;d=Math.atan2(Math.sin(d),Math.cos(d));ca+=d*Math.min(1,frameDt*5);
-  const k=Math.min(1,Math.hypot(car.vx,car.vy)/900),cx=Math.cos(ca),cz=Math.sin(ca),cav=caveBlendCam(idx),camDistance=(170+25*k)*camDistScale*(1-.3*cb);
+  /* v172: Das Tempo-Gefühl fährt die erprobte Tunnel-Pose an – tiefer und näher.
+     MFX.sf ist hier der geglättete Wert des Vorframes, was unsichtbar bleibt. */
+  const fast=Math.pow(MFX.sf,1.25),chaseH=Math.max(80,150-92*fast),
+    cx=Math.cos(ca),cz=Math.sin(ca),cav=caveBlendCam(idx),camDistance=(170-30*fast)*camDistScale*(1-.3*cb);
   // carY() liefert die Höhenlinie der Strecke; das sichtbare Road-Ribbon liegt
   // um 0,15 Einheiten darüber. Abseits der Fahrbahn entfällt dieser kleine Offset.
   const roadBlend=sm(HW-8,HW+82,Number.isFinite(dist)?dist:0),roadSurfaceOffset=.15*(1-roadBlend);
@@ -20467,7 +20590,7 @@ function render3d(){
     MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
   car3.position.set(car.x,y,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();
-  cb+=(cav-cb)*Math.min(1,frameDt*3);idealCam3.set(car.x-cx*camDistance,y+(150+20*k)*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
+  cb+=(cav-cb)*Math.min(1,frameDt*3);MFX.cb=cb;idealCam3.set(car.x-cx*camDistance,y+chaseH*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
   // Übergabepunkt direkt in der Three.js-Kamera erfassen: cam3 ist hier lokal
   // gekapselt. So wird exakt die letzte Montage-Pose weich in die Racecam überführt.
   const introCameraActive=state==='intro';
@@ -20477,7 +20600,7 @@ function render3d(){
   const justExitedIntro=wasIntroForCamera&&!introCameraActive;
   wasIntroForCamera=introCameraActive;
   if(!cameraReady||justExitedIntro){camWallSmooth=Infinity;cam3.position.copy(idealCam3);cameraReady=true;startCamHandoff=null;}
-  else cam3.position.lerp(idealCam3,1-Math.exp(-frameDt*(4.8+5*cb)));
+  else{const lagK=1+Math.max(0,Math.min(1,MFX.acc/620))*.55;cam3.position.lerp(idealCam3,1-Math.exp(-frameDt*(4.8+5*cb)/lagK));}
   if(trackSlopes&&CBG){const gy=tH(cam3.position.x,cam3.position.z)+30;if(cam3.position.y<gy)cam3.position.y=gy}
   // Kamera-Kollisionsschutz: Tunnelwände separat prüfen, damit die Kamera
   // auch bei schnellen Kurven und engem Tunnel nicht durch den Fels schneidet.
@@ -20508,7 +20631,7 @@ function render3d(){
     // Drei harte Einstellungen. Die finale Chase-Einstellung ist auf den Countdown "1" gelegt,
     // damit die Kamera vor dem Start bereits in ihrer normalen Rennposition ankommt.
     // Werte: [seitlich, längs, Höhe, Fokus-seitlich, Fokus-längs, Fokus-Höhe].
-    const chaseHeight=(150+20*k)*camDistScale*(1-cb)+58*cb;
+    const chaseHeight=chaseH*camDistScale*(1-cb)+58*cb;
     const shots=[
       {a:[-112,48,42, 0,8,8],  b:[-38,88,30, 0,0,8]},       // 3: weite Front-/Seitenfahrt
       {a:[ 104,78,17, 0,-6,8], b:[ 42,-8,13, 0,22,7]},      // 2: harter Cut auf nahes Seiten-Detail
@@ -20587,6 +20710,7 @@ function render3d(){
   const _hideScene=!!(_ovEl&&_ovEl.classList.contains('mnu-solid')&&!_ovEl.classList.contains('off'));
   const _draw=!_hideScene||performance.now()<sceneWarmUntil;
   const _rt=performance.now();
+  mfxStreaks(Math.min(.05,Math.max(.001,frameDt)));
   if(_draw){
     const _lk=gyroLookRad();
     if(_lk){_gyroLookQ.copy(cam3.quaternion);cam3.rotateY(_lk.y);cam3.rotateX(_lk.p);R.render(S,cam3);cam3.quaternion.copy(_gyroLookQ)}
@@ -20705,7 +20829,10 @@ function cockpitBg(){
     c.fillText(label,cx,cy+r*.28);
     c.restore();
   };
-  dial(261,205,150,260,20,'km/h',220,v=>String(v),2);
+  /* v172: Skala auf das echte Auto. Vorher endete der Tacho bei 260 km/h und
+     der rote Bereich ab 220 war nie erreichbar – der Zeiger stand bei Vollgas
+     auf 44 %. 160 km/h passen zu Basis (112) und Vollausbau (~150). */
+  dial(261,205,150,160,10,'km/h',110,v=>String(v),2);
   dial(768,205,150,8,1,'1/min  ×1000',6.5,v=>String(v),1);
   dial(1275,205,150,2.5,.25,'boost  bar',1.75,v=>(v-1).toFixed(2),2);
 
@@ -21365,7 +21492,7 @@ function cockpitGauge(kmh,rpm,gear){
   // zeichnen und hochladen statt 1536x396 pro Frame neu auf die GPU zu schieben.
   if(!CK.bgDrawn){CK.cx.drawImage(CK.bg,0,0);CK.tex.needsUpdate=true;CK.bgDrawn=true;}
   const boost=rzClamp((rpm/8000)*1.55-.55,-1,1.5);
-  const target=[rzClamp(kmh/260,0,1),rzClamp(rpm/8000,0,1),rzClamp((boost+1)/2.5,0,1)];
+  const target=[rzClamp(kmh/160,0,1),rzClamp(rpm/8000,0,1),rzClamp((boost+1)/2.5,0,1)];
   for(let i=0;i<3;i++){
     CK.needleValues[i]+=(target[i]-CK.needleValues[i])*.22;
     if(CK.needles[i])CK.needles[i].rotation.z=-(135+CK.needleValues[i]*270)*Math.PI/180;
@@ -21606,7 +21733,7 @@ function applyOnboard(mode,dt){
     _qp.setFromAxisAngle(_xa,-.035-longLoad*.03);_q2.multiply(_qp);
     _qRoll.setFromAxisAngle(_az,-lateralLoad*.115-FP.st*.035);_q2.multiply(_qRoll);
   }
-  const speedN=Math.min(1,spd/680),bob=speedN*((Number.isFinite(dist)&&dist>HW-6)?1:.25),now=performance.now()*.001;
+  const speedN=Math.pow(MFX.sf,1.15),bob=speedN*((Number.isFinite(dist)&&dist>HW-6)?1:.25),now=performance.now()*.001;
   const e=onboard?CK_EYE:[26,8,0];
   const shk=Number.isFinite(egoShake)?egoShake:1;
   const verticalShake=onboard?(Math.sin(now*43)*.34+Math.sin(now*17+.8)*.13+Math.sin(now*7.1)*.075)*bob*shk:Math.sin(now*43)*.24*bob;
@@ -21614,7 +21741,7 @@ function applyOnboard(mode,dt){
   const foreAft=onboard?-longLoad*.15:0;
   _vv.set(e[0]+foreAft,e[1]+verticalShake,e[2]+sideSway).applyQuaternion(_q1).add(car3.position);
   cam3.position.copy(_vv);cam3.quaternion.copy(_q2);
-  const sf=MFX.sf,tf=onboard?64+8*sf+Math.max(0,MFX.acc/520)*1.5:80+12*sf;FP.fov+=(tf-FP.fov)*Math.min(1,dt*4);
+  const sf=MFX.sf,tf=onboard?64+12*Math.pow(sf,1.15)+Math.max(0,MFX.acc/520)*1.5:80+14*Math.pow(sf,1.1);FP.fov+=(tf-FP.fov)*Math.min(1,dt*4);
   if(Math.abs(cam3.fov-FP.fov)>.02){cam3.fov=FP.fov;cam3.updateProjectionMatrix()}
 }
 
@@ -22033,7 +22160,7 @@ window.setTerrainSetting=function(v){
   try{localStorage.setItem('rallyTG',tgSel)}catch(e){}
   wPts=null;tgLbl();
 };
-const _d=draw;draw=function(){try{hlTick();hlUiTick()}catch(e){console.warn('v86',e)}if(on){const spdNow=Math.hypot(car.vx,car.vy),target=Math.max(0,Math.min(1,(spdNow-170)/330));speedFx+=(target-speedFx)*.07;try{rpRender3d()}catch(e){console.error('3D-Rendererfehler – wechsle auf die 2D-Ansicht.',e);on=false;perfCalls=0;try{localStorage.setItem('rally3d','0')}catch(_){}c3.style.display='none';aorVig.style.display='none';cv.style.visibility='visible';b.textContent='2D';try{resize()}catch(_){}try{_d()}catch(drawError){console.error('2D-Fallback',drawError)}}updateHudFast()}else _d();try{if(VID.active)vidFrame()}catch(e){console.warn('Highlight-Video',e)}};
+const _d=draw;draw=function(){try{hlTick();hlUiTick()}catch(e){console.warn('v86',e)}if(on){try{rpRender3d()}catch(e){console.error('3D-Rendererfehler – wechsle auf die 2D-Ansicht.',e);on=false;perfCalls=0;try{localStorage.setItem('rally3d','0')}catch(_){}c3.style.display='none';aorVig.style.display='none';cv.style.visibility='visible';b.textContent='2D';try{resize()}catch(_){}try{_d()}catch(drawError){console.error('2D-Fallback',drawError)}}updateHudFast()}else _d();try{if(VID.active)vidFrame()}catch(e){console.warn('Highlight-Video',e)}};
 apply();
 window.getRally3DMode=()=>on;
 window.setRally3DMode=function(v){on=!!v;try{localStorage.setItem('rally3d',on?'1':'0')}catch(e){}b.textContent=on?'3D':'2D';apply()};
