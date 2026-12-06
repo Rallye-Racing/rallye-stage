@@ -2021,7 +2021,10 @@ let envWxA=0,envWxB=0,envTodA=0,envTodB=0,envMix=1,envMixStart=0,envWxAt=0,envTo
 let endlessZoneGrid=null,endlessBgSync=null,endlessGrassSync=null,endlessBgZone=-1,endlessGrassOn=true;
 
 /* Power-Scaling: Upgrade-Stufen wirken schwächer, Grundtempo ist niedriger */
-const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=220, SPD_K=.80, REV_MAX=70;
+/* v174: Das ganze Tempo-Paket liegt 50 % höher – Endgeschwindigkeit (SPD_K),
+   Beschleunigung (ACC_BASE) und Rückwärtsgang (REV_MAX) skalieren gemeinsam,
+   damit sich das Auto durchgehend schneller anfühlt statt nur oben herauszuziehen. */
+const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=330, SPD_K=1.20, REV_MAX=105;
 /* v118: sechs echte Fahrstufen statt einer konstanten Beschleunigung.
    GEAR_TOP = Anteil am Höchsttempo, GEAR_RED = relative Zugkraft des Gangs.
    Die Drehmomentkurve hat ihr Maximum bei ~4100 U/min; darüber und darunter
@@ -4344,10 +4347,10 @@ function carBodyUnitPath(){
 // Subtile Tempo-Effekte: geglätteter Tempo-Faktor (0..1), Seiten-Motionblur
 let speedFx=0;
 /* v172: Eine gemeinsame Referenz für das Geschwindigkeitsgefühl.
-   420 u/s ≈ 134 km/h liegen bewusst über dem Serien-Top (~355 u/s): So erreicht
-   das Basisfahrzeug bei Vollgas ~72 % der Effektkurve, und ein Motor-Upgrade
-   schließt die Lücke, statt dass alles sofort am Anschlag klebt. */
-const SPEED_REF=420;
+   630 u/s ≈ 202 km/h liegen bewusst über dem Serien-Top (~532 u/s ≈ 170 km/h):
+   So erreicht das Basisfahrzeug bei Vollgas ~72 % der Effektkurve, und ein
+   Motor-Upgrade schließt die Lücke, statt dass alles sofort am Anschlag klebt. */
+const SPEED_REF=630;
 function speedFeelRaw(spd){
   const t=Math.max(0,Math.min(1.12,(Number(spd)||0)/SPEED_REF));
   return Math.max(0,Math.min(1,(t-0.45)/0.55));
@@ -11113,7 +11116,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   const pullDir = (missR - missL) + (missTotal>0 && missR===missL ? Math.sin(t*9)*0.65 : 0);
   const wheelPenalty = Math.max(0.45, 1 - missTotal * 0.16);
 
-  const dfSpeed = Math.min(1, Math.abs(vf) / 420);
+  const dfSpeed = Math.min(1, Math.abs(vf) / 630);
   const downforce = 1 + (st.aero - 1) * 0.9 * dfSpeed;
 
   const accel = ACC_BASE * st.acc * wheelPenalty / st.wt;
@@ -11151,7 +11154,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   if(brake > 0 && !airborne){
     /* v150: Bremsweg an die Geschwindigkeit angepasst – vorher stand das Auto
        aus 100 km/h nach knapp 2 s, jetzt braucht es spürbar länger (rund 1 g). */
-    const bd = 62 + 40 * Math.min(1, Math.abs(vf) / 380);
+    const bd = 93 + 60 * Math.min(1, Math.abs(vf) / 570);
     if(vf > 0.5){ brakeRev=false; brakeStillT=0; vf = Math.max(0, vf - bd * dt * brake); }
     else if(brakeRev) vf = Math.max(-REV_MAX, vf - 62 * dt * brake);
     else if(vf < -0.5) vf = Math.min(0, vf + bd * 0.75 * dt * brake);
@@ -11168,7 +11171,7 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
   {const he=document.getElementById('slopeHud');if(he){if(slopeOn){const br=CT_BRUSH[Math.round(slopeNow)+2],k=br.ic+' '+br.n+' '+br.g;if(he._k!==k){he._k=k;he.textContent=k;he.style.borderColor=br.c}he.classList.add('on')}else he.classList.remove('on')}}
   
   /* Schwache Beschleunigung darf das Höchsttempo nicht per Luftwiderstand deckeln: Drag wird so begrenzt, dass der Deckel erreichbar bleibt (dauert dann nur länger). */
-  const capRef = 348.3 * st.topSpd * wheelPenalty / st.aeroDrag;
+  const capRef = 522.5 * st.topSpd * wheelPenalty / st.aeroDrag;
   const powerDrag = Math.min(0.62 * st.aeroDrag / st.topSpd, accel / (1.02 * capRef));
   /* v150: Rollwiderstand und Luftwiderstand beim Ausrollen. Der große Drag-Anteil
      oben ersetzt nur die Leistungsbegrenzung des Motors; ohne Gas darf er nicht
@@ -11375,8 +11378,8 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     hitCd = 1.1;
     const hpBefore = car.hp;
     const baseDmg = isWall
-      ? Math.max(4, Math.round(3 + (impactSpd / 420) * 12))
-      : Math.max(8, Math.round(8 + (impactSpd / 420) * 26));
+      ? Math.max(4, Math.round(3 + (impactSpd / 630) * 12))
+      : Math.max(8, Math.round(8 + (impactSpd / 630) * 26));
     let dmM=st.dmgMult;if(resShield>0&&resV('skidplate')&&baseDmg>=5){resShield--;dmM*=1-0.8*resV('skidplate');toast('🛡️ Crashbox fängt den Aufprall ab')}
     const dmg = Math.max(2, Math.round(baseDmg * dmM));
     car.hp = Math.max(0, car.hp - dmg);
@@ -16902,7 +16905,7 @@ const _crowdO=new T.Object3D(),_crowdH=new T.Object3D(),_crowdT=new T.Object3D()
 function updateRallyCrowdAnimation(){
   if(!rallyCrowdArmMesh||!rallyCrowdPpl.length)return;
   const now=performance.now()*.001,spd=Math.hypot(car.vx,car.vy),cx=car.x,cz=car.y,R2=620*620;
-  const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/420+.35*MFX.sf);let changed=false;
+  const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/630+.35*MFX.sf);let changed=false;
   const clampA=(a,m)=>a>m?m:a<-m?-m:a,wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
   for(const r of rallyCrowdPpl){
     const dx=cx-r.x,dz=cz-r.z,d2=dx*dx+dz*dz,far=d2>R2;
@@ -20798,10 +20801,10 @@ function cockpitBg(){
     c.fillText(label,cx,cy+r*.28);
     c.restore();
   };
-  /* v172: Skala auf das echte Auto. Vorher endete der Tacho bei 260 km/h und
-     der rote Bereich ab 220 war nie erreichbar – der Zeiger stand bei Vollgas
-     auf 44 %. 160 km/h passen zu Basis (112) und Vollausbau (~150). */
-  dial(261,205,150,160,10,'km/h',110,v=>String(v),2);
+  /* v174: Skala auf das schnellere Auto. Basis-Top liegt jetzt bei ~170 km/h,
+     Vollausbau bei ~225 km/h; 240 km/h lassen oben noch Luft und der rote
+     Bereich beginnt kurz vor dem Basis-Top. */
+  dial(261,205,150,240,20,'km/h',170,v=>String(v),2);
   dial(768,205,150,8,1,'1/min  ×1000',6.5,v=>String(v),1);
   dial(1275,205,150,2.5,.25,'boost  bar',1.75,v=>(v-1).toFixed(2),2);
 
@@ -21461,7 +21464,7 @@ function cockpitGauge(kmh,rpm,gear){
   // zeichnen und hochladen statt 1536x396 pro Frame neu auf die GPU zu schieben.
   if(!CK.bgDrawn){CK.cx.drawImage(CK.bg,0,0);CK.tex.needsUpdate=true;CK.bgDrawn=true;}
   const boost=rzClamp((rpm/8000)*1.55-.55,-1,1.5);
-  const target=[rzClamp(kmh/160,0,1),rzClamp(rpm/8000,0,1),rzClamp((boost+1)/2.5,0,1)];
+  const target=[rzClamp(kmh/240,0,1),rzClamp(rpm/8000,0,1),rzClamp((boost+1)/2.5,0,1)];
   for(let i=0;i<3;i++){
     CK.needleValues[i]+=(target[i]-CK.needleValues[i])*.22;
     if(CK.needles[i])CK.needles[i].rotation.z=-(135+CK.needleValues[i]*270)*Math.PI/180;
