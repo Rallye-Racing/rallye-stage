@@ -20976,16 +20976,17 @@ function cockpitBuild(){
      10 cm breit. Die Hand liegt mit dem Handrücken außen auf dem Kranz, die
      Finger greifen um das Rohr, der Daumen liegt auf der Fahrerseite.
      Lokales Handsystem: +y radial nach außen, +x am Kranz entlang, +z zum Fahrer. */
-  /* v165: Redesign. Schwarze Leder-Rennhandschuhe mit roten Knöchelschützern und
-     hellen Nähten, rote Rennanzug-Ärmel mit weißen Paspeln und Stulpen. Die
-     Farben heben sich vom dunklen Armaturenbrett ab, damit die Arme lesbar sind. */
-  const glove=std('#1b1d21',.10,.50,'#08090a');
-  const glovePanel=std('#343840',.12,.46,'#0c0d0f');
-  const gloveGuard=std('#d02f27',.10,.42,'#3a0705');
-  const gloveTrim=std('#f1f3f5',.05,.55,'#2a2c2e');
-  const suit=std('#c8352a',.04,.72,'#2c0a07');
-  const suitPanel=std('#f1f3f5',.05,.60,'#2a2c2e');
-  const suitDark=std('#7d1d17',.04,.78,'#1a0504');
+  /* v170: Farbwechsel. Rennanzug in Knochenweiß mit blauen Paspeln, Handschuhe
+     in Marineblau mit rotem Knöchelschutz und hellen Nähten. Das helle Ärmelweiß
+     trennt die Arme vom dunklen Armaturenbrett, die blauen Paspeln halten Anzug
+     und Handschuhe farblich zusammen. */
+  const glove=std('#243455',.12,.46,'#0b1120');
+  const glovePanel=std('#31456e',.14,.44,'#0e1527');
+  const gloveGuard=std('#d3462f',.10,.42,'#3a0705');
+  const gloveTrim=std('#f4efe2',.05,.55,'#2a2c2e');
+  const suit=std('#efe9da',.05,.66,'#b0a999');
+  const suitPanel=std('#1f3f74',.12,.52,'#0d1a30');
+  const suitDark=std('#cfc7b4',.06,.72,'#8f8878');
   const RIM_R=.245,GRIP_R=RIM_R+.125;
   /* Rundes Knochenstück zwischen zwei Punkten: Zylinder mit Kugelenden, damit
      Fingerglieder und Oberarm nicht wie Stäbe wirken. */
