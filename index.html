@@ -1884,7 +1884,7 @@ window.setVoice=function(on){setVoiceFlag(on);if(typeof window.openGameplaySetti
 const NOTE_DETAILS=[
   {id:0,n:'Knapp',ic:'🔈',desc:'Nur die Richtung – „Rechts“. Länge und Stärke bleiben weg.'},
   {id:1,n:'Normal',ic:'🗣️',desc:'Richtung und Länge, wie bisher – „Rechts“, „Links lang“.'},
-  {id:2,n:'Sehr genau',ic:'🎙️',desc:'Zusätzlich Stärke und Linie – „Rechts eng, innen halten“ oder „Links, weit ausholen“. Auf Englisch „tight inside“ und „go wide“.'}
+  {id:2,n:'Sehr genau',ic:'🎙️',desc:'Zahl und Richtung der nächsten Kurve – „4 links“, „3 rechts“. Angesagt werden nur Kurven bis Stufe 4; leichte Kurven (5 und 6) bleiben still.'},
 ];
 function noteDetailInfo(){return NOTE_DETAILS[noteDetail]||NOTE_DETAILS[1]}
 /* Zustand der Aufgeben-Rückfrage (erster Klick fragt nach, zweiter gibt auf). */
@@ -1906,7 +1906,7 @@ function say(t){
   try{const u=new SpeechSynthesisUtterance(tr(trNote(t.trim())));u.lang=LANGSP();u.rate=1.18;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}
 }
 /* Erlaubte gesprochene Ansagen: nur Pace-Notes in genau diesen Formen. */
-const NOTE_SPEECH_RE=/^(?:Links|Rechts|Schikane (?:links|rechts))(?:, (?:Kehre|eng|lang))*(?:, (?:innen halten|weit ausholen|zügig durch))?(?:, dann (?:Links|Rechts|Schikane (?:links|rechts))(?:, (?:Kehre|eng|lang))*(?:, (?:innen halten|weit ausholen|zügig durch))?)?$/;
+const NOTE_SPEECH_RE=/^(?:(?:[1-6] (?:links|rechts)|Links|Rechts|Schikane (?:links|rechts))(?: lang)?(?:, (?:Kehre|eng|lang))*(?:, (?:innen halten|weit ausholen|zügig durch))?)(?:, dann (?:[1-6] (?:links|rechts)|Links|Rechts|Schikane (?:links|rechts))(?: lang)?(?:, (?:Kehre|eng|lang))*(?:, (?:innen halten|weit ausholen|zügig durch))?)?$/;
 function noteTxt(n){
   if(n.isJump||!n.dir)return '';
   if(n.chic){
@@ -1914,15 +1914,10 @@ function noteTxt(n){
     if(noteDetail<2)return '';
     return 'Schikane '+(n.dir>0?'rechts':'links')+', zügig durch';
   }
+  /* v174: „Sehr genau“ sagt nur noch Zahl und Richtung: „4 links“, „3 rechts“. */
+  if(noteDetail>=2)return n.sv+' '+(n.dir>0?'rechts':'links');
   let t=n.dir>0?'Rechts':'Links';
-  if(noteDetail>=2){
-    if(n.sv===1)t+=', Kehre';
-    else if(n.sv===2)t+=', eng';
-    if(n.len>330&&n.sv>1)t+=', lang';
-    t+=n.sv<=2?', innen halten':', weit ausholen';
-  }else if(noteDetail>=1&&n.len>330&&n.sv>1){
-    t+=' lang';
-  }
+  if(noteDetail>=1&&n.len>330&&n.sv>1)t+=' lang';
   return t;
 }
 
@@ -11581,11 +11576,11 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     const n=notes[i];
     if(!n.said&&(n.s-idx)*STEP<720&&n.e>idx){
       n.said=true;
-      if(n.isJump||n.sv>3||!n.dir)continue;
+      if(n.isJump||n.sv>4||!n.dir)continue;
       let txt=noteTxt(n);
       if(!txt)continue;
       const m=notes[i+1];
-      if(m&&(m.s-n.e)*STEP<170&&!m.isJump&&m.sv<=3&&m.dir){const next=noteTxt(m);if(next){m.said=true;txt+=', dann '+next}}
+      if(m&&(m.s-n.e)*STEP<170&&!m.isJump&&m.sv<=4&&m.dir){const next=noteTxt(m);if(next){m.said=true;txt+=', dann '+next}}
       say(txt);break;
     }
   }
@@ -12859,7 +12854,7 @@ Object.assign(I18N.en,{
 "↩ Rückwärtsgang – Gas zum Zurücksetzen": "↩ Reverse gear – throttle to back up",
 "Nur die Richtung – „Rechts“. Länge und Stärke bleiben weg.": "Direction only – “Right”. Length and severity are omitted.",
 "Richtung und Länge, wie bisher – „Rechts“, „Links lang“.": "Direction and length, as before – “Right”, “Left long”.",
-"Zusätzlich Stärke und Linie – „Rechts eng, innen halten“ oder „Links, weit ausholen“. Auf Englisch „tight inside“ und „go wide“.": "Also severity and line – “Right tight, tight inside” or “Left, go wide”.",
+"Zahl und Richtung der nächsten Kurve – „4 links“, „3 rechts“. Angesagt werden nur Kurven bis Stufe 4; leichte Kurven (5 und 6) bleiben still.": "Number and direction of the next corner – “4 left”, “3 right”. Only corners up to grade 4 are called; gentle corners (5 and 6) stay silent.",
 ", zügig durch": ", flat through",
 "Wald": "Forest",
 "Küste": "Coast",
@@ -14405,8 +14400,8 @@ function trBuild(){
   trCache.clear();trRulesLang=LANG;
 }
 /* Pace-Notes: "Links lang, dann Rechts" → "Left long, then Right" */
-function trNote(s){return LANG==='en'?s.replace(/\bLinks\b/g,'Left').replace(/\bRechts\b/g,'Right').replace(/\blang\b/g,'long').replace(/\bKehre\b/g,'hairpin').replace(/\beng\b/g,'tight').replace(/\bSchikane\b/g,'Chicane').replace(/\binnen halten\b/g,'tight inside').replace(/\bweit ausholen\b/g,'go wide').replace(/\bzügig durch\b/g,'keep it flowing').replace(/\bdann\b/g,'then'):s}
-const NOTE_RE=/^(Links|Rechts)( lang)?(, dann (Links|Rechts)( lang)?)*$/;
+function trNote(s){return LANG==='en'?s.replace(/\bLinks\b/g,'Left').replace(/\bRechts\b/g,'Right').replace(/\blang\b/g,'long').replace(/\blinks\b/g,'left').replace(/\brechts\b/g,'right').replace(/\bKehre\b/g,'hairpin').replace(/\beng\b/g,'tight').replace(/\bSchikane\b/g,'Chicane').replace(/\binnen halten\b/g,'tight inside').replace(/\bweit ausholen\b/g,'go wide').replace(/\bzügig durch\b/g,'keep it flowing').replace(/\bdann\b/g,'then'):s}
+const NOTE_RE=/^(?:(?:Links|Rechts)|[1-6] (?:links|rechts))( lang)?(, dann (?:(?:Links|Rechts)|[1-6] (?:links|rechts))( lang)?)*$/;
 /* Ein Durchlauf über den Originaltext (längste Schlüssel zuerst): bereits
    übersetzte Stellen werden nie ein zweites Mal ersetzt. */
 const TR_LETTER=/[\p{L}\d]/u;
