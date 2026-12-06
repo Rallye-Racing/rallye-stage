@@ -20549,7 +20549,7 @@ function mfxOverlay(y){
 /* ===== v173: Seiten-Motionblur statt Windstreifen =====
    Die Streifen-Ebene ist entfernt. Der fertig gerenderte Frame wird stark
    verkleinert, weich und mit horizontalem Versatz über die Ränder gelegt; die
-   Mitte bleibt unsichtbar. Das läuft über einen 2D-Overlay-Canvas: keine
+   Mitte bleibt scharf. Das läuft über einen 2D-Overlay-Canvas: keine
    Änderung am Farbweg, kein zusätzliches Renderziel, MSAA bleibt unangetastet. */
 let mfxBlurOn=false,mfxBlurBroken=false;
 function mfxSideBlur(amt){
@@ -22161,7 +22161,7 @@ window.setTerrainSetting=function(v){
   try{localStorage.setItem('rallyTG',tgSel)}catch(e){}
   wPts=null;tgLbl();
 };
-const _d=draw;draw=function(){try{hlTick();hlUiTick()}catch(e){console.warn('v86',e)}if(on){try{rpRender3d()}catch(e){console.error('3D-Rendererfehler – wechsle auf die 2D-Ansicht.',e);on=false;perfCalls=0;try{localStorage.setItem('rally3d','0')}catch(_){}c3.style.display='none';aorVig.style.display='none';mfxCv.style.display='none';cv.style.visibility='visible';b.textContent='2D';try{resize()}catch(_){}try{_d()}catch(drawError){console.error('2D-Fallback',drawError)}}updateHudFast()}else _d();try{if(VID.active)vidFrame()}catch(e){console.warn('Highlight-Video',e)}};
+const _d=draw;draw=function(){try{hlTick();hlUiTick()}catch(e){console.warn('v86',e)}if(on){try{rpRender3d()}catch(e){console.error('3D-Rendererfehler – wechsle auf die 2D-Ansicht.',e);on=false;perfCalls=0;try{localStorage.setItem('rally3d','0')}catch(_){}c3.style.display='none';aorVig.style.display='none';mfxCv.style.display='none';try{mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);mfxBlurOn=false}catch(_){}cv.style.visibility='visible';b.textContent='2D';try{resize()}catch(_){}try{_d()}catch(drawError){console.error('2D-Fallback',drawError)}}updateHudFast()}else _d();try{if(VID.active)vidFrame()}catch(e){console.warn('Highlight-Video',e)}};
 apply();
 window.getRally3DMode=()=>on;
 window.setRally3DMode=function(v){on=!!v;try{localStorage.setItem('rally3d',on?'1':'0')}catch(e){}b.textContent=on?'3D':'2D';apply()};
