@@ -10717,22 +10717,28 @@ window.continueTeamContract=function(){
    Hintergrund echtes Gameplay zu sehen ist. Ohne Physik-, Wertungs- oder Speicherlogik. */
 function menuDemo(dt){
   const n=pts.length;if(n<8)return;
-  if(demoI<0||demoI>=n){demoI=Math.floor(n*(.08+Math.random()*.28));cameraReady=false}
+  /* Die Strecke ist kein Rundkurs: am Ziel darf der Wagen nicht über pts[0]
+     weiterrollen, sonst fährt er in einer Geraden quer durchs Offroad zurück
+     zum Startpunkt. Stattdessen startet der Attract-Lauf vorne neu. */
+  const restart=()=>{demoI=Math.min(Math.max(0,n-8),Math.floor(n*(.08+Math.random()*.28)));demoD=0;demoV=140;cameraReady=false;};
+  if(demoI<0||demoI>n-2)restart();
   demoV=Math.min(300,demoV+dt*60);
-  let a=pts[demoI%n],b=pts[(demoI+1)%n];
+  let a=pts[demoI],b=pts[demoI+1];
   let seg=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
   demoD+=demoV*dt;
   let guard=0;
-  while(demoD>=seg&&guard++<8){
-    demoD-=seg;demoI=(demoI+1)%n;
-    a=pts[demoI];b=pts[(demoI+1)%n];
+  while(demoD>=seg&&guard++<24){
+    demoD-=seg;
+    if(demoI+1>=n-1){restart();a=pts[demoI];b=pts[demoI+1];seg=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));break}
+    demoI++;
+    a=pts[demoI];b=pts[demoI+1];
     seg=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
   }
   const t=Math.min(1,demoD/seg);
   car.x=a.x+(b.x-a.x)*t;car.y=a.y+(b.y-a.y)*t;
   const ang=Math.atan2(b.y-a.y,b.x-a.x);
   car.a=ang;car.z=0;car.vx=Math.cos(ang)*demoV;car.vy=Math.sin(ang)*demoV;
-  const look=pts[(demoI+7)%n];
+  const look=pts[Math.min(n-1,demoI+7)];
   let turn=Math.atan2(look.y-car.y,look.x-car.x)-ang;
   turn=Math.atan2(Math.sin(turn),Math.cos(turn));
   car.st=Math.max(-.8,Math.min(.8,turn*2.4));
