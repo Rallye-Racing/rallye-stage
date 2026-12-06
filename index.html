@@ -4242,6 +4242,7 @@ function renderPitFuelSheet(){
   const fuelName=v=>{
     if(v>=cap-0.01)return uiT('⛽ Voll','⛽ Full');
     const r=v/Math.max(1,cap);
+    if(r>=.9)return uiT('⛽ Fast voll','⛽ Nearly full');
     if(r>=.7)return uiT('⛽ Dreiviertel','⛽ Three quarters');
     if(r>=.45)return uiT('⚖️ Halb','⚖️ Half');
     return uiT('🪶 Leicht','🪶 Light');
@@ -10760,9 +10761,9 @@ window.startNextAltStage=async function(){
     runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();
     idx=START_TRACK_INDEX;nextSplit=1;cutCd=0;cutTime=0;cutWarned=false;marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
     const wObj=WEATHERS[weather]||WEATHERS[0];
-    toast('🏁 Etappe '+(altStageIdx+1)+'/'+altEventActive.stages.length+' · '+BI.ic+' '+BI.n+' · '+wObj.ic+' '+wObj.n);
-    big('Etappe '+(altStageIdx+1));
-    say('Weiter gehts! Etappe '+(altStageIdx+1));
+    toast(uiT('🏁 Etappe '+(altStageIdx+1)+'/'+altEventActive.stages.length+' · '+BI.ic+' '+BI.n+' · '+wObj.ic+' '+wObj.n,'🏁 Stage '+(altStageIdx+1)+'/'+altEventActive.stages.length+' · '+BI.ic+' '+BI.n+' · '+wObj.ic+' '+wObj.n));
+    big(uiT('Etappe '+(altStageIdx+1),'Stage '+(altStageIdx+1)));
+    say(uiT('Weiter gehts! Etappe '+(altStageIdx+1),'Here we go! Stage '+(altStageIdx+1)));
     state='play';
     renderQuestHUD();
     $('ov').classList.add('off');
