@@ -4039,6 +4039,7 @@ const PIT_APPROACH_SPEED=3.4; /* Welt-Einheiten/s ≈ 11 km/h – darunter gilt 
 /* Das Schluss-Geradeausstück ist 380 Einheiten (≈32 Punkte) lang. Die Ziellinie
    liegt an seinem Anfang, damit der Auslauf zur Box vollständig gerade ist. */
 const ENDURANCE_FINISH_BACK=32, ENDURANCE_PAD_ALONG=42;
+const ENDURANCE_RUNOFF_PTS=ENDURANCE_PAD_ALONG+12;
 
 function finishTrackIdx(){
   return stageFinishPts?Math.min(stageFinishPts,pts.length-1):Math.max(4,pts.length-12);
@@ -4089,7 +4090,7 @@ function buildEnduranceRunoff(){
   stageFinishPts=Math.max(12,baseLen-ENDURANCE_FINISH_BACK);
   const last=pts[pts.length-1];
   const h=last.h;
-  const maxPts=42;
+  const maxPts=ENDURANCE_RUNOFF_PTS;
   let added=0;
   for(let k=0;k<maxPts;k++){
     const p=pts[pts.length-1],nx=p.x+Math.cos(h)*STEP,ny=p.y+Math.sin(h)*STEP;
@@ -4174,8 +4175,8 @@ function ensurePitUi(){
 .pit-svc.done .sv-top b{color:#7be3a3}
 .pit-svc.done .sv-bar i{background:linear-gradient(90deg,#2fbb6a,#8af0b4)}
 #pitTransition{position:fixed;inset:0;z-index:26000;display:flex;align-items:center;justify-content:center;opacity:1;transition:opacity .55s ease;background:#060906;pointer-events:auto;overflow:hidden}
-#pitTransition .pt-shot{position:absolute;inset:-3%;background-position:center;background-size:cover;filter:brightness(.72) saturate(.94);transform:scale(1.03);animation:ptShot 8s cubic-bezier(.16,.6,.3,1) forwards}
-@keyframes ptShot{to{transform:scale(1.12)}}
+#pitTransition .pt-shot{position:absolute;inset:-3%;background-position:center;background-size:cover;filter:brightness(.72) saturate(.94);transform:scale(1.03);animation:ptShot 7s ease-in-out infinite alternate}
+@keyframes ptShot{from{transform:scale(1.03)}to{transform:scale(1.1)}}
 #pitTransition .pt-bg{position:absolute;inset:0;background:linear-gradient(135deg,var(--c1,#26362b) 0%,var(--c2,#0c1210) 72%);opacity:.22}
 #pitTransition:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.07),transparent 58%),linear-gradient(180deg,rgba(3,6,4,.7),rgba(3,6,4,.14) 32%,rgba(3,6,4,.2) 62%,rgba(3,6,4,.88))}
 #pitTransition .pt-card{position:relative;z-index:2;text-align:center;width:min(560px,calc(100vw - 32px));animation:ptIn .5s cubic-bezier(.2,.8,.25,1)}
@@ -4345,7 +4346,7 @@ function completeEnduranceService(){
   const svc=document.getElementById('pitSvc');if(svc)svc.classList.add('done');
   big(uiT('✅ SERVICE BEREIT','✅ SERVICE OK'));sndEvent('finish');say(uiT('Service fertig. Nächste Etappe.','Service done. Next stage.'));
   saveGame();
-  setTimeout(()=>{if(pitService===s)beginStageTransition()},500);
+  setTimeout(()=>{if(pitService===s)beginStageTransition()},400);
 }
 function showStageTransitionCard(){
   ensurePitUi();
@@ -17597,6 +17598,7 @@ window.updateResearchGateModelStatus=function(g,ok){
 let pitCrewRoot=null,pitCrew=[],pitWheelVis=[1,1,1,1],pitLift=0;
 let pitFly=[],pitHose=null,pitNozzle=null,pitJackF=null,pitJackR=null;
 const PIT_TIRE_T0=0.95,PIT_TIRE_STEP=0.34,PIT_TIRE_DUR=0.52;
+const PIT_CREW_VIA=12.04+16, PIT_TIRE_FLIGHT_LIFT=20;
 const pitClamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const pitSm=(a,b,x)=>{const t=pitClamp((x-a)/Math.max(.0001,b-a),0,1);return t*t*(3-2*t)};
 
@@ -17867,7 +17869,7 @@ function pitCrewRoute(m,tp){
   const loc=(x,z)=>{const dx=x-car.x,dz=z-car.y;return{lx:c*dx+s*dz,lz:-s*dx+c*dz}};
   const home=loc(m.home.x,m.home.z),target=loc(tp.x,tp.z),path=[home];
   if(pitCrewHitsCar(home,target)){
-    const via=12.04+16;
+    const via=PIT_CREW_VIA;
     const front=Math.abs(home.lx-via)+Math.abs(target.lx-via)<=Math.abs(home.lx+via)+Math.abs(target.lx+via);
     const vx=front?via:-via;
     path.push({lx:vx,lz:home.lz},{lx:vx,lz:target.lz});
@@ -17926,7 +17928,10 @@ function pitCrewFrameTick(dt){
       else if(t>exitStart)k=1-pitSm(exitStart,Math.min(total,exitStart+1.05),t);
       else k=1;
     }
-    const route=pitCrewRoute(m,tp),at=pitRouteAt(route,k);
+    if(!m.pitRoute||m.pitRouteX!==car.x||m.pitRouteZ!==car.y||m.pitRouteA!==car.a){
+      m.pitRoute=pitCrewRoute(m,tp);m.pitRouteX=car.x;m.pitRouteZ=car.y;m.pitRouteA=car.a;
+    }
+    const at=pitRouteAt(m.pitRoute,k);
     let y=m.home.y+(tp.y-m.home.y)*k;
     const moving=active&&(t<PIT_TIRE_T0-.2||t>exitStart);
     if(moving)y+=Math.abs(Math.sin(t*16+m.ph))*1.15;
@@ -17979,11 +17984,11 @@ function pitCrewFrameTick(dt){
       f.fresh.visible=!!(active&&t>=t0+.10&&t<t0+PIT_TIRE_DUR);
       if(f.used.visible){
         /* Der gebrauchte Reifen wird über das Auto gehoben, nicht durch die Karosse gezogen. */
-        f.used.position.set(hub.x+(f.stack.x-hub.x)*outU,hub.y+(f.stack.y-hub.y)*outU+Math.sin(outU*Math.PI)*20,hub.z+(f.stack.z-hub.z)*outU);
+        f.used.position.set(hub.x+(f.stack.x-hub.x)*outU,hub.y+(f.stack.y-hub.y)*outU+Math.sin(outU*Math.PI)*PIT_TIRE_FLIGHT_LIFT,hub.z+(f.stack.z-hub.z)*outU);
         f.used.rotation.set(0,0,-outU*7);
       }
       if(f.fresh.visible){
-        f.fresh.position.set(f.stack.x+(hub.x-f.stack.x)*inU,Math.max(hub.y,f.stack.y+(hub.y-f.stack.y)*inU)+Math.sin(inU*Math.PI)*20,f.stack.z+(hub.z-f.stack.z)*inU);
+        f.fresh.position.set(f.stack.x+(hub.x-f.stack.x)*inU,Math.max(hub.y,f.stack.y+(hub.y-f.stack.y)*inU)+Math.sin(inU*Math.PI)*PIT_TIRE_FLIGHT_LIFT,f.stack.z+(hub.z-f.stack.z)*inU);
         f.fresh.rotation.set(0,0,-(1-inU)*6);
       }
     }
