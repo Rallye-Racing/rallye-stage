@@ -4341,7 +4341,7 @@ function carBodyUnitPath(){
   }
   return carBodyUnit;
 }
-// Subtile Tempo-Effekte: geglätteter Tempo-Faktor (0..1), Windlinien am Bildrand
+// Subtile Tempo-Effekte: geglätteter Tempo-Faktor (0..1), Seiten-Motionblur
 let speedFx=0;
 /* v172: Eine gemeinsame Referenz für das Geschwindigkeitsgefühl.
    420 u/s ≈ 134 km/h liegen bewusst über dem Serien-Top (~355 u/s): So erreicht
@@ -4358,12 +4358,40 @@ let shiftKick=0;
 let whooshIdx=-999;
 /* v172: Leitpfosten für die 2D-Draufsicht (wird pro Strecke einmal gebaut). */
 let edgePosts2D=null,edgePostFor2D=null;
-const speedLines=Array.from({length:26},(_,i)=>({
-  l:(i%2?1:-1)*(.2+Math.random()*.3),   // seitlicher Abstand zur Fahrtlinie (Anteil der kleineren Bildseite)
-  ph:Math.random(),                      // Startphase
-  sp:.55+Math.random()*.6,               // eigene Geschwindigkeit
-  len:.6+Math.random()*.7                // eigene Länge
-}));
+/* v173: Seiten-Motionblur. Der fertige Frame wird stark verkleinert, weich und
+   mit horizontalem Versatz über die Ränder gelegt; die Maske lässt die Mitte
+   scharf. 2D zeichnet direkt auf den Spiel-Canvas, 3D auf den Overlay-Canvas. */
+let sbCv=null,sbCtx=null,sbGrad=null,sbW=0,sbH=0;
+function drawSideBlurLayer(src,W,H,sf,dst){
+  if(!(W>16)||!(H>16)||!src)return;
+  const sw=src.width||1,sh=src.height||1;
+  const bw=Math.max(24,Math.round(W/6)),bh=Math.max(16,Math.round(H/6));
+  if(!sbCv){sbCv=document.createElement('canvas');sbCtx=sbCv.getContext('2d')}
+  if(sbW!==bw||sbH!==bh){
+    sbW=bw;sbH=bh;sbCv.width=bw;sbCv.height=bh;
+    const g=sbCtx.createLinearGradient(0,0,bw,0);
+    g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.27,'rgba(0,0,0,0)');
+    g.addColorStop(.73,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,1)');
+    sbGrad=g;
+  }
+  sbCtx.globalCompositeOperation='source-over';
+  sbCtx.clearRect(0,0,bw,bh);
+  sbCtx.drawImage(src,0,0,sw,sh,0,0,bw,bh);
+  sbCtx.globalCompositeOperation='destination-in';
+  sbCtx.fillStyle=sbGrad;sbCtx.fillRect(0,0,bw,bh);
+  sbCtx.globalCompositeOperation='source-over';
+  /* Nur die beiden Randbänder zeichnen – die Mitte ist ohnehin transparent. */
+  const o=Math.max(2,Math.round(W*.012*(.4+.6*sf)));
+  const cut=Math.max(8,Math.round(bw*.30)),band=Math.max(16,Math.round(W*.30));
+  dst.save();
+  dst.globalAlpha=.40*(.5+.5*sf);
+  for(const dx of [-o,0,o]){
+    dst.drawImage(sbCv,0,0,cut,bh,dx,0,band,H);
+    dst.drawImage(sbCv,bw-cut,0,cut,bh,W-band+dx,0,band,H);
+  }
+  dst.restore();
+}
+function drawSideBlur(sf,w,h){drawSideBlurLayer(cv,w,h,sf,ctx)}
 const RALLY_TIRE_COLORS=['#c5e7ff','#35ff70','#ff315f','#00d8ff','#c9f4ff'];
 function rallyTireColor(index){
   const i=Number(index)|0;
@@ -12269,19 +12297,6 @@ function draw(){
   ctx.rotate(car.a);
   const jumpScale = 1 + car.z * 0.0048;
   ctx.scale(jumpScale, jumpScale);
-  if(speedFx>.05){
-    // Luftwirbel hinter den Hinterrädern: Länge und Stärke wachsen mit dem Tempo
-    const tw=performance.now()*.001;
-    for(const yy of [-12,12]){
-      const L=(16+48*speedFx)*(.86+.14*Math.sin(tw*38+yy));
-      const a=(.05+.15*speedFx).toFixed(3);
-      const g=ctx.createLinearGradient(-36,0,-36-L,0);
-      g.addColorStop(0,'rgba(235,240,235,'+a+')');g.addColorStop(1,'rgba(235,240,235,0)');
-      ctx.strokeStyle=g;ctx.lineWidth=1.6;ctx.lineCap='round';
-      ctx.beginPath();ctx.moveTo(-36,yy);ctx.lineTo(-36-L,yy);ctx.stroke();
-    }
-    ctx.lineCap='butt';
-  }
   renderCarModel(ctx, car.st, car.wheels, car.hp, car.wpF||0, car.wpR||0, Math.hypot(car.vx,car.vy));
   ctx.restore();
 
@@ -12635,24 +12650,8 @@ function draw(){
       vg.addColorStop(0,'rgba(6,10,8,0)');
       vg.addColorStop(1,'rgba(6,10,8,'+(.30*speedFx).toFixed(3)+')');
       ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
-      // Windlinien entgegen der Fahrtrichtung
-      if(speedFx>.08&&spdNow>1){
-        const dx=car.vx/spdNow, dy=car.vy/spdNow, px=-dy, py=dx;
-        const tn=performance.now()*.001;
-        ctx.lineCap='round';ctx.lineWidth=1.4;
-        for(const ln of speedLines){
-          let tt=(ln.ph-tn*ln.sp*(.5+.9*speedFx))%1; if(tt<0)tt+=1;
-          const along=(tt-.5)*diag;
-          const fade=Math.sin(tt*Math.PI);
-          const a=.22*speedFx*fade;
-          if(a<.01)continue;
-          const cx0=W/2+px*ln.l*mn+dx*along, cy0=H/2+py*ln.l*mn+dy*along;
-          const len=(26+130*speedFx)*ln.len;
-          ctx.strokeStyle='rgba(238,242,238,'+a.toFixed(3)+')';
-          ctx.beginPath();ctx.moveTo(cx0,cy0);ctx.lineTo(cx0+dx*len,cy0+dy*len);ctx.stroke();
-        }
-        ctx.lineCap='butt';
-      }
+      // v173: Seiten-Motionblur statt der alten Windlinien
+      drawSideBlur(speedFx,W,H);
     }
   }
 
@@ -20498,16 +20497,13 @@ function carYAt(px,pz){
   return roadY+(terrainY-roadY)*blend;
 }
 /* ===== v49 Motion FX: Fahrgefuehl im 3D-Modus =====
-   Tempo-Streifen (perspektivisch projiziert), FOV-Kick, Kamera-Vibration,
-   Kamera-Neigung, Karosserie-Wanken/Nicken, Rand-Speedlines & Vignette. */
+   FOV-Kick, Kamera-Neigung, Karosserie-Wanken/Nicken, Seiten-Motionblur & Vignette. */
 const MFX={axP:0,sf:0,target:0,cb:0,prevA:null,yaw:0,roll:0,pitch:0,prevFS:0,acc:0,fov:40,travel:0,pos:new T.Vector3(),pv:new T.Vector3(),pv2:new T.Vector3(),fwd:new T.Vector3(),rgt:new T.Vector3()};
-const MS_N=150,msL=[],msH=[],msS=[],msLn=[],MR_N=44,mrA=[],mrP=[],mrS=[];
-for(let i=0;i<MS_N;i++){let l=(Math.random()*2-1)*135,h=3+Math.pow(Math.random(),1.5)*75;if(Math.abs(l)<22&&h<34)h+=30;msL.push(l);msH.push(h);msS.push(Math.random());msLn.push(.55+Math.random()*.9)}
-for(let i=0;i<MR_N;i++){mrA.push(Math.random()*Math.PI*2);mrP.push(Math.random());mrS.push(.7+Math.random()*.8)}
 const mfxCv=document.createElement('canvas');mfxCv.id='mfxCv';
 mfxCv.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:none';
-aorVig.after(mfxCv);const mfxCtx=mfxCv.getContext('2d');
-function mfxSize(){const d=Math.min(devicePixelRatio||1,1.5),w=Math.round(innerWidth*d),h=Math.round(innerHeight*d);if(mfxCv.width!==w||mfxCv.height!==h){mfxCv.width=w;mfxCv.height=h}return d}
+aorVig.before(mfxCv);const mfxCtx=mfxCv.getContext('2d');
+function mfxSize(){/* Der Blur-Overlay braucht keine volle Gerätepixeldichte – 1x reicht und
+     halbiert die Kopier-/Zeichenfläche auf hochauflösenden Displays. */const d=1,w=Math.round(innerWidth*d),h=Math.round(innerHeight*d);if(mfxCv.width!==w||mfxCv.height!==h){mfxCv.width=w;mfxCv.height=h}return d}
 function mfxUpdate(){
   const dt=Math.min(.05,Math.max(.001,frameDt)),spd=Math.hypot(car.vx,car.vy),fs=car.vx*Math.cos(car.a)+car.vy*Math.sin(car.a),
     lat=-car.vx*Math.sin(car.a)+car.vy*Math.cos(car.a);
@@ -20547,31 +20543,31 @@ function mfxOverlay(y){
   const o=live?(0.55+0.45*Math.pow(sf,1.1)):0.55;
   if(Math.abs(o-vigNow)>.01){vigNow=o;aorVig.style.opacity=o.toFixed(3)}
 }
-/* ===== v172: volumetrische Tempostreifen =====
-   Die Streu-Daten (msL/msH/msS/msLn) lagen seit v49 ungenutzt im Code. Sie
-   laufen jetzt als additive Linien durch die Kamera: mit der Tiefe wandern sie
-   nach außen, was den klassischen Speed-Tunnel ergibt. Ein Draw-Call. */
-const msPos=new Float32Array(MS_N*6);
-const msGeo=new T.BufferGeometry();msGeo.setAttribute('position',new T.BufferAttribute(msPos,3));
-const msMat=new T.LineBasicMaterial({color:0xe6eef6,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending});
-const msMesh=new T.LineSegments(msGeo,msMat);msMesh.frustumCulled=false;msMesh.renderOrder=4;msMesh.visible=false;S.add(msMesh);
-let msFade=0;
-function mfxStreaks(dt){
-  const t=MFX.target,k=Math.max(0,Math.min(1,(t-0.55)/0.45));
-  msFade+=(k-msFade)*Math.min(1,dt*6);
-  if(msFade<.02){msMat.opacity=0;msMesh.visible=false;return}
-  msMesh.visible=true;msMesh.position.copy(cam3.position);msMesh.quaternion.copy(cam3.quaternion);
-  const now=performance.now()*.001;
-  for(let i=0;i<MS_N;i++){
-    let u=1-((msS[i]+now*(0.9+1.5*k)*0.55)%1);if(u<0)u+=1;
-    const depth=26+Math.pow(u,1.6)*240,spread=0.55+0.45*k;
-    const x=msL[i]*(depth/210)*1.5*spread,y=(msH[i]-38)*(depth/210)*1.5*spread;
-    const len=(50+95*msLn[i])*(0.35+0.65*k),o=i*6;
-    msPos[o]=x;msPos[o+1]=y;msPos[o+2]=-depth;
-    msPos[o+3]=x*.985;msPos[o+4]=y*.985;msPos[o+5]=-depth-len;
+/* ===== v173: Seiten-Motionblur statt Windstreifen =====
+   Die Streifen-Ebene ist entfernt. Der fertig gerenderte Frame wird stark
+   verkleinert, weich und mit horizontalem Versatz über die Ränder gelegt; die
+   Mitte bleibt unsichtbar. Das läuft über einen 2D-Overlay-Canvas: keine
+   Änderung am Farbweg, kein zusätzliches Renderziel, MSAA bleibt unangetastet. */
+let mfxBlurOn=false,mfxBlurBroken=false;
+function mfxSideBlur(amt){
+  if(mfxBlurBroken||!(amt>.004)){
+    if(mfxBlurOn){mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);mfxBlurOn=false}
+    return;
   }
-  msGeo.attributes.position.needsUpdate=true;
-  msMat.opacity=0.05+0.22*msFade;
+  try{
+    mfxSize();mfxBlurOn=true;
+    mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);
+    drawSideBlurLayer(c3,mfxCv.width,mfxCv.height,amt,mfxCtx);
+  }catch(e){
+    /* Ein blockierter Canvas-Copy darf nie das 3D-Rendern mitreißen. */
+    mfxBlurBroken=true;mfxBlurOn=false;
+    try{mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height)}catch(_){}
+    console.warn('Seiten-Motionblur aus',e);
+  }
+}
+function blurAmount(){
+  const k=Math.max(0,Math.min(1,(MFX.sf-.20)/.65));
+  return k*k*(3-2*k);
 }
 
 function render3d(){
@@ -20710,11 +20706,11 @@ function render3d(){
   const _hideScene=!!(_ovEl&&_ovEl.classList.contains('mnu-solid')&&!_ovEl.classList.contains('off'));
   const _draw=!_hideScene||performance.now()<sceneWarmUntil;
   const _rt=performance.now();
-  mfxStreaks(Math.min(.05,Math.max(.001,frameDt)));
   if(_draw){
     const _lk=gyroLookRad();
     if(_lk){_gyroLookQ.copy(cam3.quaternion);cam3.rotateY(_lk.y);cam3.rotateX(_lk.p);R.render(S,cam3);cam3.quaternion.copy(_gyroLookQ)}
     else R.render(S,cam3);
+    mfxSideBlur(blurAmount());
   }
   const _rms=performance.now()-_rt;
   /* Ohne Zeichenaufruf sagt die Messzeit nichts über die GPU aus – die adaptiven
@@ -22134,7 +22130,7 @@ function hlUiTick(){
   if(showFp!==fpShown){fpShown=showFp;fpBtn.style.display=showFp?'block':'none'}
 }
 
-function apply(){fenceCollisionActive=true;c3.style.display=on?'block':'none';mfxCv.style.display='none';aorVig.style.display=on?'block':'none';cv.style.visibility=on?'hidden':'visible';if(!on)perfCalls=0;resize()}
+function apply(){fenceCollisionActive=true;c3.style.display=on?'block':'none';mfxCv.style.display=on?'block':'none';aorVig.style.display=on?'block':'none';cv.style.visibility=on?'hidden':'visible';if(!on)perfCalls=0;resize()}
 const _rs=resize;
 resize=function(){_rs();if(on){cv.width=cv.height=2}
   {
