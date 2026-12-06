@@ -4081,7 +4081,9 @@ function pitPadAreaClear(pi,side,off){
    Findet sich kein freier Platz, bleibt der klassische Servicekarten-Stopp. */
 function buildEnduranceRunoff(){
   const baseLen=pts.length;
-  stageFinishPts=Math.max(12,baseLen-12);
+  /* Die Ziellinie liegt bewusst weit vor dem Streckenende: Der Auslauf zur
+     Team-Box ist damit lang genug, statt direkt hinter dem Ziel zu beginnen. */
+  stageFinishPts=Math.max(12,baseLen-40);
   const last=pts[pts.length-1];
   const h=last.h;
   const maxPts=42;
@@ -4098,7 +4100,7 @@ function buildEnduranceRunoff(){
     added++;
   }
   if(added<12){pts.length=baseLen;stageFinishPts=0;return}
-  const padAlong=10;
+  const padAlong=42; /* ~500 Welt-Einheiten Auslauf bis zur Box */
   const pi=Math.min(pts.length-3,stageFinishPts+padAlong);
   const p=pts[pi];
   /* Auf Küstenetappen liegt die Box immer auf der Landseite. seaSd wird hier
@@ -4168,16 +4170,16 @@ function ensurePitUi(){
 .pit-svc.done{border-left-color:#5fd68a}
 .pit-svc.done .sv-top b{color:#7be3a3}
 .pit-svc.done .sv-bar i{background:linear-gradient(90deg,#2fbb6a,#8af0b4)}
-#pitTransition{position:fixed;inset:0;z-index:24000;display:flex;align-items:center;justify-content:center;opacity:1;transition:opacity .85s ease;background:#060906;pointer-events:auto}
-#pitTransition .pt-bg{position:absolute;inset:0;background:linear-gradient(135deg,var(--c1,#26362b) 0%,var(--c2,#0c1210) 72%);opacity:.34}
-#pitTransition:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.10),transparent 58%),linear-gradient(180deg,rgba(0,0,0,.55),transparent 32%,transparent 68%,rgba(0,0,0,.6))}
+#pitTransition{position:fixed;inset:0;z-index:26000;display:flex;align-items:center;justify-content:center;opacity:1;transition:opacity .55s ease;background:#060906;pointer-events:auto;overflow:hidden}
+#pitTransition .pt-shot{position:absolute;inset:-3%;background-position:center;background-size:cover;filter:brightness(.72) saturate(.94);transform:scale(1.03);animation:ptShot 8s cubic-bezier(.16,.6,.3,1) forwards}
+@keyframes ptShot{to{transform:scale(1.12)}}
+#pitTransition .pt-bg{position:absolute;inset:0;background:linear-gradient(135deg,var(--c1,#26362b) 0%,var(--c2,#0c1210) 72%);opacity:.22}
+#pitTransition:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.07),transparent 58%),linear-gradient(180deg,rgba(3,6,4,.7),rgba(3,6,4,.14) 32%,rgba(3,6,4,.2) 62%,rgba(3,6,4,.88))}
 #pitTransition .pt-card{position:relative;z-index:2;text-align:center;width:min(560px,calc(100vw - 32px));animation:ptIn .5s cubic-bezier(.2,.8,.25,1)}
 @keyframes ptIn{from{opacity:0;transform:translateY(16px)}}
 #pitTransition small{display:block;font:700 10px "Chakra Petch",sans-serif;letter-spacing:.3em;color:#b9cbbd;text-transform:uppercase}
 #pitTransition h1{margin:8px 0 4px;font:400 clamp(34px,6vw,60px) Bungee,Impact,sans-serif;color:#fff;letter-spacing:.03em;text-shadow:0 8px 30px rgba(0,0,0,.55)}
 #pitTransition .pt-next{font-size:14px;color:#e8d7a4;font-weight:700;letter-spacing:.03em}
-#pitTransition .pt-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;margin:22px auto 8px;max-width:420px}
-#pitTransition .pt-bar i{display:block;width:3%;height:100%;border-radius:99px;background:linear-gradient(90deg,#ffb21e,#ffe9b0);transition:width .2s ease}
 #pitTransition .pt-label{font-size:11px;letter-spacing:.12em;color:#bcc9bd;text-transform:uppercase}
 #pitTransition .pt-team{display:inline-flex;align-items:center;gap:7px;margin-top:14px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);font-size:11px;color:#dbe6dc}
 body.pit-service #hudTop,body.pit-service #hudRight,body.pit-service #bar,body.pit-service #notes,body.pit-service #slopeHud,body.pit-service #tc,body.pit-service #revBtn,body.pit-service #pauseBtn{opacity:0!important;pointer-events:none!important;transition:opacity .25s}
@@ -4199,7 +4201,7 @@ body.pit-service #hudTop,body.pit-service #hudRight,body.pit-service #bar,body.p
       '<div class="sv-steps"><div class="sv-step" id="pitStepTires">🛞 Reifen <b>0/4</b></div><div class="sv-step" id="pitStepFuel">⛽ Tank <b>0 L</b></div></div>'+
       '<div class="sv-bar"><i id="pitSvcBar"></i></div></div>'+
     '<div class="pit-sheet pit-hide" id="pitSheet"></div>'+
-    '<div id="pitTransition" style="display:none"><div class="pt-bg"></div><div class="pt-card"><small id="ptSmall">ETAPPENWECHSEL · ENDURANCE</small><h1 id="ptTitle">ETAPPE 2</h1><div class="pt-next" id="ptNext"></div><div class="pt-bar"><i id="ptBar"></i></div><div class="pt-label" id="ptLabel">Service abgeschlossen · nächste Etappe wird vorbereitet …</div><div class="pt-team" id="ptTeam"></div></div></div>';
+    '<div id="pitTransition" style="display:none"><div class="pt-shot" id="ptShot"></div><div class="pt-bg"></div><div class="pt-card"><small id="ptSmall">ETAPPENWECHSEL · ENDURANCE</small><h1 id="ptTitle">ETAPPE 2</h1><div class="pt-next" id="ptNext"></div><div class="pt-label" id="ptLabel">Boxenstopp abgeschlossen</div><div class="pt-team" id="ptTeam"></div></div></div>';
   document.body.appendChild(root);
   return root;
 }
@@ -4340,7 +4342,7 @@ function completeEnduranceService(){
   const svc=document.getElementById('pitSvc');if(svc)svc.classList.add('done');
   big(uiT('✅ SERVICE BEREIT','✅ SERVICE OK'));sndEvent('finish');say(uiT('Service fertig. Nächste Etappe.','Service done. Next stage.'));
   saveGame();
-  setTimeout(()=>{if(pitService===s)beginStageTransition()},1150);
+  setTimeout(()=>{if(pitService===s)beginStageTransition()},500);
 }
 function showStageTransitionCard(){
   ensurePitUi();
@@ -4348,32 +4350,32 @@ function showStageTransitionCard(){
   const ev=altEventActive,nextS=ev?ev.stages[altStageIdx]:null;
   const nw=nextS?WEATHERS[nextS.weather]:null;
   const tm=pitTeam();
+  const shot=document.getElementById('ptShot');
+  if(shot){
+    let url=null;try{url=window.captureRaceFrame?window.captureRaceFrame():null}catch(e){}
+    if(url){shot.style.backgroundImage='url("'+url+'")';shot.style.display='block'}
+    else{shot.style.display='none'}
+  }
   el.style.setProperty('--c1',BI.g||'#26362b');
   el.style.setProperty('--c2',(nextS&&nextS.biome.g)||'#0c1210');
-  el.style.display='flex';el.style.opacity='0';
-  requestAnimationFrame(()=>{if(el)el.style.opacity='1'});
+  el.style.display='flex';el.style.opacity='1';
   document.getElementById('ptTitle').textContent=uiT('ETAPPE ','STAGE ')+(altStageIdx+1)+(ev?' / '+ev.stages.length:'');
   const sm=document.getElementById('ptSmall');if(sm)sm.textContent=uiT('ETAPPENWECHSEL · ENDURANCE','STAGE CHANGE · ENDURANCE');
   document.getElementById('ptNext').textContent=nextS?(nextS.biome.ic+' '+nextS.biome.n+(nw?'   ·   '+nw.ic+' '+nw.n:'')):'';
-  document.getElementById('ptLabel').textContent=uiT('Service abgeschlossen · nächste Etappe wird vorbereitet …','Service complete · preparing next stage …');
-  document.getElementById('ptTeam').innerHTML='<span style="color:'+(tm.col||'#ffb21e')+'">●</span> '+String(tm.n||'RALLYE TEAM')+uiT(' · Boxenstopp abgeschlossen',' · pit stop complete');
-  const bar=document.getElementById('ptBar');if(bar)bar.style.width='4%';
-}
-function setStageTransitionProgress(pct,label){
-  const el=document.getElementById('pitTransition');if(!el||el.style.display==='none')return;
-  const bar=document.getElementById('ptBar');if(bar)bar.style.width=Math.max(3,Math.min(100,Math.round(pct)))+'%';
-  if(label){const l=document.getElementById('ptLabel');if(l)l.textContent=label}
+  document.getElementById('ptLabel').textContent=uiT('Boxenstopp abgeschlossen','Pit stop complete');
+  document.getElementById('ptTeam').innerHTML='<span style="color:'+(tm.col||'#ffb21e')+'">●</span> '+String(tm.n||'RALLYE TEAM')+uiT(' · Crew packt ein',' · crew packing up');
 }
 function hideStageTransitionCard(){
   const el=document.getElementById('pitTransition');if(!el)return;
   el.style.opacity='0';
-  setTimeout(()=>{if(el)el.style.display='none';el.style.opacity='1'},900);
+  setTimeout(()=>{if(el){el.style.display='none';el.style.opacity='1';const sh=document.getElementById('ptShot');if(sh)sh.style.backgroundImage=''}},600);
 }
 function beginStageTransition(){
   if(!pitService||pitService.phase!=='done')return;
   pitService.phase='transition';
   showStageTransitionCard();
-  setTimeout(()=>{if(pitService&&pitService.phase==='transition')window.startNextAltStage()},650);
+  /* Das Standbild deckt den Streckenaufbau ab; der Aufbau startet sofort. */
+  setTimeout(()=>{if(pitService&&pitService.phase==='transition')window.startNextAltStage()},120);
 }
 function beginEnduranceService(stageTime,stageRank,overallRank,totalNow){
   clockFreeze=Number(t)+Number(pen);
@@ -10729,13 +10731,9 @@ window.startNextAltStage=async function(){
   const svcTransition=!!(svc&&svc.phase==='transition');
   const frozenClock=svcTransition?(clockFreeze!=null?clockFreeze:raceClock()):0;
   const svcTime=svcTransition?(svc.serviceTime||0):0;
-  const prevProgress=window.setRaceBuildProgress;
   try{
     state='loading';document.body.classList.remove('play');
-    if(svcTransition){
-      setStageTransitionProgress(6,uiT('Nächste Etappe wird vorbereitet …','Preparing next special stage …'));
-      try{window.setRaceBuildProgress=(pct,label)=>{prevProgress&&prevProgress(pct,label);setStageTransitionProgress(Math.max(6,pct||0),label)}}catch(e){}
-    }else{
+    if(!svcTransition){
       window.showRaceBuildLoader();
       window.setRaceBuildProgress(5,uiT("Nächste Etappe wird vorbereitet …","Preparing next special stage …"));
     }
@@ -10780,7 +10778,7 @@ window.startNextAltStage=async function(){
     state='pitstop';
     toast(uiT('Die nächste Etappe konnte nicht vollständig geladen werden. Bitte erneut starten.','The next stage could not be fully loaded. Please start it again.'));
     try{renderPitstopCard()}catch(_){ }
-  }finally{try{window.setRaceBuildProgress=prevProgress}catch(e){}altStageStartBusy=false;}
+  }finally{altStageStartBusy=false;}
 };
 
 function finish(){
@@ -16684,6 +16682,16 @@ window.setRaceBuildProgress=setRaceBuildProgress;
 window.showRaceBuildLoader=showRaceBuildLoader;
 window.hideRaceBuildLoader=hideRaceBuildLoader;
 window.ensureTrackWorldBuilt=(forceRetry)=>ensureTrackWorldBuilt(!!forceRetry);
+/* Standbild der aktuellen 3D-Szene für den Etappenwechsel: Es überbrückt den
+   Streckenaufbau, ohne einen Ladebildschirm über den Serviceplatz zu legen. */
+window.captureRaceFrame=function(){
+  try{
+    if(!R||!S||!cam3)return null;
+    R.render(S,cam3);
+    const url=c3.toDataURL('image/jpeg',.84);
+    return url&&url.length>128?url:null;
+  }catch(e){return null}
+};
 function addScenicHouses(){
   // Kleine, biomtypische Siedlungen mit mehreren Haus-Silhouetten statt einer
   // einzigen wiederholten Standardhütte. Objekte stehen bewusst näher an der Strecke,
@@ -17841,6 +17849,39 @@ function buildPitCrewWorld(){
     pitFly.push({i,used,fresh,stack:{x:stack.x,y:pitPadWorldY(-12)+3.4,z:stack.z}});
   }
 }
+/* Die Crew läuft nicht quer durchs Auto: Steht ein Mechaniker auf der anderen
+   Fahrzeugseite als sein Arbeitsplatz, nimmt er den Weg um Front oder Heck. */
+function pitCrewRoute(m,tp){
+  const c=Math.cos(car.a),s=Math.sin(car.a);
+  const loc=(x,z)=>{const dx=x-car.x,dz=z-car.y;return{lx:c*dx+s*dz,lz:-s*dx+c*dz}};
+  const home=loc(m.home.x,m.home.z),target=loc(tp.x,tp.z),path=[home];
+  if(home.lz*target.lz<-.01){
+    const via=12.04+16;
+    const front=Math.abs(home.lx-via)+Math.abs(target.lx-via)<=Math.abs(home.lx+via)+Math.abs(target.lx+via);
+    const vx=front?via:-via;
+    path.push({lx:vx,lz:home.lz},{lx:vx,lz:target.lz});
+  }
+  path.push(target);
+  return path.map(q=>({x:car.x+c*q.lx-s*q.lz,z:car.y+s*q.lx+c*q.lz}));
+}
+function pitRouteAt(route,k){
+  const K=pitClamp(k,0,1);
+  if(!route||!route.length)return{x:car.x,z:car.y,dx:1,dz:0};
+  if(route.length===1)return{x:route[0].x,z:route[0].z,dx:1,dz:0};
+  let total=0;for(let i=1;i<route.length;i++)total+=Math.hypot(route[i].x-route[i-1].x,route[i].z-route[i-1].z);
+  let d=K*total;
+  for(let i=1;i<route.length;i++){
+    const a=route[i-1],b=route[i],len=Math.hypot(b.x-a.x,b.z-a.z);
+    if(len<1e-4)continue;
+    if(d<=len||i===route.length-1){
+      const u=pitClamp(d/len,0,1);
+      return{x:a.x+(b.x-a.x)*u,z:a.z+(b.z-a.z)*u,dx:(b.x-a.x)/len,dz:(b.z-a.z)/len};
+    }
+    d-=len;
+  }
+  const last=route[route.length-1];
+  return{x:last.x,z:last.z,dx:1,dz:0};
+}
 function pitCrewFrameTick(dt){
   if(!pitCrewRoot)return;
   const svc=pitService;
@@ -17874,13 +17915,12 @@ function pitCrewFrameTick(dt){
       else if(t>exitStart)k=1-pitSm(exitStart,Math.min(total,exitStart+1.05),t);
       else k=1;
     }
-    const x=m.home.x+(tp.x-m.home.x)*k;
-    const z=m.home.z+(tp.z-m.home.z)*k;
+    const route=pitCrewRoute(m,tp),at=pitRouteAt(route,k);
     let y=m.home.y+(tp.y-m.home.y)*k;
     const moving=active&&(t<PIT_TIRE_T0-.2||t>exitStart);
     if(moving)y+=Math.abs(Math.sin(t*16+m.ph))*1.15;
-    m.g.position.set(x,y,z);
-    const faceX=moving?(tp.x-m.home.x):(car.x-tp.x),faceZ=moving?(tp.z-m.home.z):(car.y-tp.z);
+    m.g.position.set(at.x,y,at.z);
+    const faceX=moving?at.dx:(car.x-tp.x),faceZ=moving?at.dz:(car.y-tp.z);
     const wantRot=-Math.atan2(faceZ,faceX);
     let dr=wantRot-m.g.rotation.y;dr=Math.atan2(Math.sin(dr),Math.cos(dr));
     m.g.rotation.y+=dr*.25;
@@ -17927,11 +17967,12 @@ function pitCrewFrameTick(dt){
       f.used.visible=!!(active&&t>=t0&&t<t0+PIT_TIRE_DUR);
       f.fresh.visible=!!(active&&t>=t0+.10&&t<t0+PIT_TIRE_DUR);
       if(f.used.visible){
-        f.used.position.set(hub.x+(f.stack.x-hub.x)*outU,hub.y+(f.stack.y-hub.y)*outU,hub.z+(f.stack.z-hub.z)*outU);
+        /* Der gebrauchte Reifen wird über das Auto gehoben, nicht durch die Karosse gezogen. */
+        f.used.position.set(hub.x+(f.stack.x-hub.x)*outU,hub.y+(f.stack.y-hub.y)*outU+Math.sin(outU*Math.PI)*20,hub.z+(f.stack.z-hub.z)*outU);
         f.used.rotation.set(0,0,-outU*7);
       }
       if(f.fresh.visible){
-        f.fresh.position.set(f.stack.x+(hub.x-f.stack.x)*inU,Math.max(hub.y,f.stack.y+(hub.y-f.stack.y)*inU)+Math.sin(inU*Math.PI)*3,f.stack.z+(hub.z-f.stack.z)*inU);
+        f.fresh.position.set(f.stack.x+(hub.x-f.stack.x)*inU,Math.max(hub.y,f.stack.y+(hub.y-f.stack.y)*inU)+Math.sin(inU*Math.PI)*20,f.stack.z+(hub.z-f.stack.z)*inU);
         f.fresh.rotation.set(0,0,-(1-inU)*6);
       }
     }
