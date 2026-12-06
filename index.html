@@ -20971,6 +20971,11 @@ function cockpitBuild(){
   wr.add(hub,hubRing);
   wp.add(wr);root.add(wp);CK.wheel=wr;
 
+  /* v171: Fahrerhände abschalten (true = Hände und Ärmel wieder aufbauen).
+     Ohne Hände bleibt das Lenkrad frei; Handbremse und Schalthebel animieren
+     weiter, weil cockpitControls() ohne CK.hands nicht mehr aussteigt. */
+  const CK_SHOW_HANDS=false;
+  if(CK_SHOW_HANDS){
   /* --- v164: Hände und Arme am Lenkrad, komplett neu modelliert ---
      Maßstab am Kranz: das Rohr ist 0.35 dick (rund 7 cm), eine Hand rund
      10 cm breit. Die Hand liegt mit dem Handrücken außen auf dem Kranz, die
@@ -21095,6 +21100,7 @@ function cockpitBuild(){
     }
   };
   CK.hands.forEach(mergeHandParts);
+  }
 
   /* --- v161: Mittelkonsole mit Handbremse und Schalthebel --- */
   rbox(SF.dash,[1.95,9.50,-0.75],[1.86,.66,2.50],.28);
@@ -21459,7 +21465,7 @@ function cockpitUpdate(show){
    gewölbten Gliedern vom Ellbogen zum Handgelenk. Handbremse und Schalthebel
    bilden Eingabe und Gang ab. */
 function cockpitControls(gear,dt){
-  if(!CK.root||!CK.hands)return;
+  if(!CK.root)return;
   _ckSpin.setFromAxisAngle(_ckZAxis,CK.wheel?CK.wheel.rotation.z:0);
   _ckQ.copy(CK_WHEEL_Q).multiply(_ckSpin);
   /* Ein Knochenstück wird auf Länge und Richtung zwischen zwei Punkten gelegt. */
@@ -21482,7 +21488,7 @@ function cockpitControls(gear,dt){
   const wS=ckSmooth(0,.2,CK.shT)*(1-ckSmooth(.36,.58,CK.shT))*(1-wH);
   const driftK=Math.min(1,Math.abs(FP.slip||0)/.30)*Math.min(1,Math.hypot(car.vx,car.vy)/500);
   const tNow=performance.now()*.001;
-  for(let i=0;i<CK.hands.length;i++){
+  if(CK.hands)for(let i=0;i<CK.hands.length;i++){
     const h=CK.hands[i],a=CK_HAND_ANG[i];
     _ckV.set(Math.cos(a)*CK_HAND_R,Math.sin(a)*CK_HAND_R,0)
       .applyQuaternion(_ckSpin).applyQuaternion(CK_WHEEL_Q).add(CK_WHEEL_POS);
