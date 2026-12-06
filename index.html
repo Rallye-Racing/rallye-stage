@@ -467,7 +467,7 @@ html,body{background:#2b2142!important}
 #big{text-shadow:5px 5px 0 #ff3e70!important}
 .car3d-panel{background:radial-gradient(ellipse at 50% 48%,rgba(255,79,135,.34),rgba(34,13,58,.98) 75%)!important}
 #c{filter:saturate(1.28) contrast(1.05) brightness(1.02)}
-#c3{filter:saturate(1.38) contrast(1.08) brightness(1.03)!important}
+#c3,#mfxCv{filter:saturate(1.38) contrast(1.08) brightness(1.03)!important}
 #mm{filter:saturate(1.22) contrast(1.04)}
 </style><!-- v46: race upgrades share the body mount and follow suspension/roll; body-drop and ground offsets are applied after alignment export. v45: moderate faceted Low-Poly shading for imported Stradale body materials; glass and wheel assemblies retain their finish. v44: unique, team-specific UV liveries are generated for the imported Stradale body texture. v43: front-wheel steering animation now follows the physics-smoothed steering state, preserving the corrected neutral wheel alignment. v42: corrects baked-in 15-degree front wheel toe and restores independent steering animation. v41: front wheels return exactly to neutral when no steering input is active; steering animation tracks raw keyboard/touch/gamepad input. v40: smooth animated front-wheel steering for the imported Stradale model. v39: missing-wheel visual damage and slightly lower base vehicle speed; based on v38 performance pass. v38: CPU/GPU performance pass: hidden 2D render bypass in 3D, spatial draw indices, lighter terrain/grass/shadows, analytic object collision sweep. -->
 <!-- v2: cleaner Stradale silhouette + car-following directional shadows and soft contact shadow -->
@@ -580,7 +580,7 @@ html,body{background:#2b2142!important}
 </style>
 
 <style id="desert-sand-color-grade">
-body.biome-wuste #c3{filter:saturate(.88) contrast(1.04) brightness(1.05)!important}
+body.biome-wuste #c3,body.biome-wuste #mfxCv{filter:saturate(.88) contrast(1.04) brightness(1.05)!important}
 body.biome-wuste #c{filter:saturate(.92) contrast(1.03) brightness(1.04)!important}
 </style>
 <!-- v94: 3D-Analoginstrumente, helleres Cockpit und dynamische Ego-Kameraeffekte. -->
@@ -20503,7 +20503,7 @@ const mfxCv=document.createElement('canvas');mfxCv.id='mfxCv';
 mfxCv.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:none';
 aorVig.before(mfxCv);const mfxCtx=mfxCv.getContext('2d');
 function mfxSize(){/* Der Blur-Overlay braucht keine volle Gerätepixeldichte – 1x reicht und
-     halbiert die Kopier-/Zeichenfläche auf hochauflösenden Displays. */const d=1,w=Math.round(innerWidth*d),h=Math.round(innerHeight*d);if(mfxCv.width!==w||mfxCv.height!==h){mfxCv.width=w;mfxCv.height=h}return d}
+     halbiert die Kopier-/Zeichenfläche auf hochauflösenden Displays. */const w=Math.round(innerWidth),h=Math.round(innerHeight);if(mfxCv.width!==w||mfxCv.height!==h){mfxCv.width=w;mfxCv.height=h}}
 function mfxUpdate(){
   const dt=Math.min(.05,Math.max(.001,frameDt)),spd=Math.hypot(car.vx,car.vy),fs=car.vx*Math.cos(car.a)+car.vy*Math.sin(car.a),
     lat=-car.vx*Math.sin(car.a)+car.vy*Math.cos(car.a);
@@ -20551,10 +20551,11 @@ function mfxOverlay(y){
 let mfxBlurOn=false,mfxBlurBroken=false;
 function mfxSideBlur(amt){
   if(mfxBlurBroken||!(amt>.004)){
-    if(mfxBlurOn){mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);mfxBlurOn=false}
+    if(mfxBlurOn){mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);mfxBlurOn=false;mfxCv.style.display='none'}
     return;
   }
   try{
+    if(!mfxBlurOn)mfxCv.style.display='block';
     mfxSize();mfxBlurOn=true;
     mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);
     drawSideBlurLayer(c3,mfxCv.width,mfxCv.height,amt,mfxCtx);
@@ -20562,11 +20563,12 @@ function mfxSideBlur(amt){
     /* Ein blockierter Canvas-Copy darf nie das 3D-Rendern mitreißen. */
     mfxBlurBroken=true;mfxBlurOn=false;
     try{mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height)}catch(_){}
+    mfxCv.style.display='none';
     console.warn('Seiten-Motionblur aus',e);
   }
 }
 function blurAmount(){
-  const k=Math.max(0,Math.min(1,(MFX.sf-.20)/.65));
+  const k=Math.max(0,Math.min(1,(MFX.sf-.12)/.70));
   return k*k*(3-2*k);
 }
 
@@ -22156,7 +22158,7 @@ window.setTerrainSetting=function(v){
   try{localStorage.setItem('rallyTG',tgSel)}catch(e){}
   wPts=null;tgLbl();
 };
-const _d=draw;draw=function(){try{hlTick();hlUiTick()}catch(e){console.warn('v86',e)}if(on){try{rpRender3d()}catch(e){console.error('3D-Rendererfehler – wechsle auf die 2D-Ansicht.',e);on=false;perfCalls=0;try{localStorage.setItem('rally3d','0')}catch(_){}c3.style.display='none';aorVig.style.display='none';cv.style.visibility='visible';b.textContent='2D';try{resize()}catch(_){}try{_d()}catch(drawError){console.error('2D-Fallback',drawError)}}updateHudFast()}else _d();try{if(VID.active)vidFrame()}catch(e){console.warn('Highlight-Video',e)}};
+const _d=draw;draw=function(){try{hlTick();hlUiTick()}catch(e){console.warn('v86',e)}if(on){try{rpRender3d()}catch(e){console.error('3D-Rendererfehler – wechsle auf die 2D-Ansicht.',e);on=false;perfCalls=0;try{localStorage.setItem('rally3d','0')}catch(_){}c3.style.display='none';aorVig.style.display='none';mfxCv.style.display='none';cv.style.visibility='visible';b.textContent='2D';try{resize()}catch(_){}try{_d()}catch(drawError){console.error('2D-Fallback',drawError)}}updateHudFast()}else _d();try{if(VID.active)vidFrame()}catch(e){console.warn('Highlight-Video',e)}};
 apply();
 window.getRally3DMode=()=>on;
 window.setRally3DMode=function(v){on=!!v;try{localStorage.setItem('rally3d',on?'1':'0')}catch(e){}b.textContent=on?'3D':'2D';apply()};
