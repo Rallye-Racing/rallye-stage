@@ -4036,6 +4036,9 @@ function pitDurFor(from,to){return Math.max(1.2,Math.max(0,to-from)/pitFuelRate(
 let stageFinishPts=0,pitPad=null,pitService=null,clockFreeze=null;
 let pitHintAt=0;
 const PIT_APPROACH_SPEED=3.4; /* Welt-Einheiten/s ≈ 11 km/h – darunter gilt der Wagen als geparkt */
+/* Das Schluss-Geradeausstück ist 380 Einheiten (≈32 Punkte) lang. Die Ziellinie
+   liegt an seinem Anfang, damit der Auslauf zur Box vollständig gerade ist. */
+const ENDURANCE_FINISH_BACK=32, ENDURANCE_PAD_ALONG=42;
 
 function finishTrackIdx(){
   return stageFinishPts?Math.min(stageFinishPts,pts.length-1):Math.max(4,pts.length-12);
@@ -4083,7 +4086,7 @@ function buildEnduranceRunoff(){
   const baseLen=pts.length;
   /* Die Ziellinie liegt bewusst weit vor dem Streckenende: Der Auslauf zur
      Team-Box ist damit lang genug, statt direkt hinter dem Ziel zu beginnen. */
-  stageFinishPts=Math.max(12,baseLen-40);
+  stageFinishPts=Math.max(12,baseLen-ENDURANCE_FINISH_BACK);
   const last=pts[pts.length-1];
   const h=last.h;
   const maxPts=42;
@@ -4100,7 +4103,7 @@ function buildEnduranceRunoff(){
     added++;
   }
   if(added<12){pts.length=baseLen;stageFinishPts=0;return}
-  const padAlong=42; /* ~500 Welt-Einheiten Auslauf bis zur Box */
+  const padAlong=ENDURANCE_PAD_ALONG; /* ~500 Welt-Einheiten Auslauf bis zur Box */
   const pi=Math.min(pts.length-3,stageFinishPts+padAlong);
   const p=pts[pi];
   /* Auf Küstenetappen liegt die Box immer auf der Landseite. seaSd wird hier
@@ -4358,7 +4361,7 @@ function showStageTransitionCard(){
   }
   el.style.setProperty('--c1',BI.g||'#26362b');
   el.style.setProperty('--c2',(nextS&&nextS.biome.g)||'#0c1210');
-  el.style.display='flex';el.style.opacity='1';
+  el.style.display='flex';el.style.opacity='1';el.style.pointerEvents='auto';
   document.getElementById('ptTitle').textContent=uiT('ETAPPE ','STAGE ')+(altStageIdx+1)+(ev?' / '+ev.stages.length:'');
   const sm=document.getElementById('ptSmall');if(sm)sm.textContent=uiT('ETAPPENWECHSEL · ENDURANCE','STAGE CHANGE · ENDURANCE');
   document.getElementById('ptNext').textContent=nextS?(nextS.biome.ic+' '+nextS.biome.n+(nw?'   ·   '+nw.ic+' '+nw.n:'')):'';
@@ -4367,6 +4370,7 @@ function showStageTransitionCard(){
 }
 function hideStageTransitionCard(){
   const el=document.getElementById('pitTransition');if(!el)return;
+  el.style.pointerEvents='none'; /* Fade-out darf die Fahrsteuerung nicht blockieren */
   el.style.opacity='0';
   setTimeout(()=>{if(el){el.style.display='none';el.style.opacity='1';const sh=document.getElementById('ptShot');if(sh)sh.style.backgroundImage=''}},600);
 }
@@ -5304,7 +5308,8 @@ function genTrack(){
   }
 
   stageFinishPts=0;pitPad=null;
-  if(isEnduranceField()){try{buildEnduranceRunoff()}catch(e){console.warn('Servicezone',e);if(stageFinishPts)pts.length=stageFinishPts+12;stageFinishPts=0;pitPad=null}}
+  const runoffBaseLen=pts.length;
+  if(isEnduranceField()){try{buildEnduranceRunoff()}catch(e){console.warn('Servicezone',e);pts.length=runoffBaseLen;stageFinishPts=0;pitPad=null}}
   trackLen=(stageFinishPts||pts.length)*STEP;
   const makePointGrid=(stride,cellSize)=>{
     const map=new Map();
@@ -16686,7 +16691,7 @@ window.ensureTrackWorldBuilt=(forceRetry)=>ensureTrackWorldBuilt(!!forceRetry);
    Streckenaufbau, ohne einen Ladebildschirm über den Serviceplatz zu legen. */
 window.captureRaceFrame=function(){
   try{
-    if(!R||!S||!cam3)return null;
+    if(!on||!R||!S||!cam3)return null;
     R.render(S,cam3);
     const url=c3.toDataURL('image/jpeg',.84);
     return url&&url.length>128?url:null;
@@ -17851,11 +17856,17 @@ function buildPitCrewWorld(){
 }
 /* Die Crew läuft nicht quer durchs Auto: Steht ein Mechaniker auf der anderen
    Fahrzeugseite als sein Arbeitsplatz, nimmt er den Weg um Front oder Heck. */
+function pitCrewHitsCar(a,b){
+  const hx=18.5,hz=10.6,dx=b.lx-a.lx,dz=b.lz-a.lz;
+  let t0=0,t1=1;
+  const clip=(p,q)=>{if(Math.abs(p)<1e-7)return q>=0;const r=q/p;if(p<0){if(r>t1)return false;if(r>t0)t0=r}else{if(r<t0)return false;if(r<t1)t1=r}return true};
+  return clip(-dx,a.lx+hx)&&clip(dx,hx-a.lx)&&clip(-dz,a.lz+hz)&&clip(dz,hz-a.lz);
+}
 function pitCrewRoute(m,tp){
   const c=Math.cos(car.a),s=Math.sin(car.a);
   const loc=(x,z)=>{const dx=x-car.x,dz=z-car.y;return{lx:c*dx+s*dz,lz:-s*dx+c*dz}};
   const home=loc(m.home.x,m.home.z),target=loc(tp.x,tp.z),path=[home];
-  if(home.lz*target.lz<-.01){
+  if(pitCrewHitsCar(home,target)){
     const via=12.04+16;
     const front=Math.abs(home.lx-via)+Math.abs(target.lx-via)<=Math.abs(home.lx+via)+Math.abs(target.lx+via);
     const vx=front?via:-via;
