@@ -20502,8 +20502,11 @@ const MFX={axP:0,sf:0,target:0,cb:0,prevA:null,yaw:0,roll:0,pitch:0,prevFS:0,acc
 const mfxCv=document.createElement('canvas');mfxCv.id='mfxCv';
 mfxCv.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:none';
 aorVig.before(mfxCv);const mfxCtx=mfxCv.getContext('2d');
-function mfxSize(){/* Der Blur-Overlay braucht keine volle Gerätepixeldichte – 1x reicht und
-     halbiert die Kopier-/Zeichenfläche auf hochauflösenden Displays. */const w=Math.round(innerWidth),h=Math.round(innerHeight);if(mfxCv.width!==w||mfxCv.height!==h){mfxCv.width=w;mfxCv.height=h}}
+function mfxSize(){/* Der Blur-Overlay braucht keine volle Gerätepixeldichte – 1x reicht.
+     Zusätzlich auf 1920 px Breite begrenzt, damit 4K-Displays nicht die drei-
+     fache Blurfläche zeichnen; die Ebene ist weich, die Skalierung fällt nicht auf. */
+  const k=Math.min(1,1920/Math.max(1,innerWidth)),w=Math.round(innerWidth*k),h=Math.round(innerHeight*k);
+  if(mfxCv.width!==w||mfxCv.height!==h){mfxCv.width=w;mfxCv.height=h}}
 function mfxUpdate(){
   const dt=Math.min(.05,Math.max(.001,frameDt)),spd=Math.hypot(car.vx,car.vy),fs=car.vx*Math.cos(car.a)+car.vy*Math.sin(car.a),
     lat=-car.vx*Math.sin(car.a)+car.vy*Math.cos(car.a);
@@ -22132,7 +22135,7 @@ function hlUiTick(){
   if(showFp!==fpShown){fpShown=showFp;fpBtn.style.display=showFp?'block':'none'}
 }
 
-function apply(){fenceCollisionActive=true;c3.style.display=on?'block':'none';mfxCv.style.display=on?'block':'none';aorVig.style.display=on?'block':'none';cv.style.visibility=on?'hidden':'visible';if(!on)perfCalls=0;resize()}
+function apply(){fenceCollisionActive=true;c3.style.display=on?'block':'none';mfxCv.style.display=(on&&mfxBlurOn)?'block':'none';aorVig.style.display=on?'block':'none';cv.style.visibility=on?'hidden':'visible';if(!on){perfCalls=0;try{mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);mfxBlurOn=false}catch(e){}}resize()}
 const _rs=resize;
 resize=function(){_rs();if(on){cv.width=cv.height=2}
   {
