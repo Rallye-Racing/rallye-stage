@@ -531,6 +531,10 @@ html,body{background:#2b2142!important}
 .gws-reco b{display:block;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#cfeaf6}
 .gws-reco small{display:block;margin-top:2px;font-size:9.5px;color:#9fb6bf}
 .gws-reco .btn{width:auto;margin:0;min-height:34px;padding:7px 12px;font-size:10.5px;white-space:nowrap}
+/* Erstansicht: ein Hinweisstreifen statt Streckeninfo, Tank und Detailtexten. */
+.gws-first{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid rgba(232,201,111,.34);border-left:3px solid #e8c96f;border-radius:0 5px 5px 0;background:rgba(232,201,111,.08);padding:8px 11px;font-size:10.5px;line-height:1.45;color:#e2dac6}
+.gws-first b{color:#f6efdc;text-transform:uppercase;letter-spacing:.08em;font-size:10px}
+.gws-first .btn{width:auto;margin:0;min-height:32px;padding:6px 11px;font-size:10px;white-space:nowrap}
 .gws-parts{display:flex;flex-direction:column;gap:6px;padding-right:3px}
 .gws-parts>*{flex:0 0 auto}
 .gws-part{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,172px);gap:10px;padding:10px 12px 10px 14px;border:1px solid rgba(244,239,225,.1);border-radius:5px;background:linear-gradient(100deg,rgba(255,255,255,.045),rgba(255,255,255,.012));overflow:hidden}
@@ -2166,7 +2170,7 @@ function tirePartFactor(idx,key){
   return part[key]/base[key];
 }
 
-let coins=150000, garCat='tires', fuelLoad=50, wmShowTrackInfo=false, devMode=false;
+let coins=150000, garCat='tires', garageDetails, fuelLoad=50, wmShowTrackInfo=false, devMode=false;
 /* Garage-Progression: Jedes abgeschlossene Rennwochenende schaltet die nächste
    Teile-Kategorie frei (Reifen → Motor → Chassis → Aero). */
 let weekendsDone=0;
@@ -2278,6 +2282,7 @@ function buildSavePayload(){
     pendingSeasonTransition,
     fuelLoad,
     garCat,
+    garageDetails,
     equipped,
     owned,
     partLvls,
@@ -2380,6 +2385,9 @@ function applySavePayload(d){
   pendingSeasonTransition = !!d.pendingSeasonTransition;
   if(typeof d.fuelLoad === 'number') fuelLoad = d.fuelLoad;
   if(typeof d.garCat === 'string' && PARTS[d.garCat]) garCat = d.garCat;
+  /* Ohne gespeicherte Entscheidung startet die Garage aufgeraeumt. Erst der
+     Knopf "Alle Details" schaltet dauerhaft auf die volle Ansicht um. */
+  garageDetails = d.garageDetails === true;
 
   if(d.equipped && typeof d.equipped === 'object'){
     for(const k of ['tires','engine','chassis','aero']){
@@ -2800,6 +2808,7 @@ window.createNewCareer=async function(slot){
     coins=150000;devMode=false;garCat='tires';fuelLoad=50;wmShowTrackInfo=false;researched={};applyProTireResearch();researchPoints=0;telemetryPoints=0;resSel=null;resTestDone={};aiScale=1;activeSponsor=0;activeSponsors=[0];sponsorContracts={};sponsorOffers=[];sponsorCooldown={};careerMail=[];sponsorMailSent=[];sponsorRenew={};teamMailSeason=0;mailSeq=1;teamContractSeasons=1;lastWMPos=0;rep=0;teamId=0;customTeamName='';liveryTemplateIndex=-1;liveryMainColor='';careerSeason=1;careerHome=-1;careerTier=0;weekendsDone=0;pendingSeasonTransition=false;
     wmActive=false;inWM=false;wmData=[];wmStandings=[];wmTrophies=[];wmStage=0;wmDay=0;wmIsFreeWeekend=false;altEventActive=null;altStageIdx=0;altStageStartTime=0;altStats={};activeQuest=null;questOffers=[];selectedQuestId=null;resDay=null;
     guidedTours={weekend:false,research:false,endurance:false,enduranceQuest:false,garage:false,mail:false};
+    garageDetails=false;
 
     const fresh=buildSavePayload();
     fresh.activeSaveSlot=slot;
@@ -3052,6 +3061,7 @@ window.resetSaveData = function(){
   aiScale=2; activeSponsor=0; activeSponsors=[0]; sponsorContracts={}; sponsorOffers=[]; sponsorCooldown={}; careerMail=[]; sponsorMailSent=[];sponsorRenew={}; teamMailSeason=0; mailSeq=1; teamContractSeasons=1; lastWMPos=0; rep=0; teamId=0; careerSeason=1; careerHome=-1; careerTier=0; weekendsDone=0; pendingSeasonTransition=false; aiScale=1;
   wmActive=false; inWM=false; wmData=[]; wmStandings=[]; wmTrophies=[]; wmStage=0; wmDay=0; wmIsFreeWeekend=false; altEventActive=null; altStageIdx=0;
   guidedTours={weekend:false,research:false,endurance:false,enduranceQuest:false,garage:false};
+  garageDetails=false;
   guideDone=false; guideTipIdx=0; menuMore=false; try{localStorage.setItem('rallyMenuMore','0')}catch(e){}; tutorialWM=false;
   try{localStorage.removeItem('rallyGuideDone')}catch(e){}
   saveGame();
@@ -7798,10 +7808,15 @@ window.openGarage=function(cat){
   const previewTire=PARTS.tires[equipped.tires]?.n||'Reifen';
   const unlockName=nextGarageUnlock();
   const backAction = (wmActive && wmIsFreeWeekend && altEventActive) ? 'loadAltStage()' : (wmActive ? 'loadWMStage()' : 'menuCard()');
+  /* Erstansicht der Garage: nur Buehne, Werte, Kategorien und die Teile selbst.
+     Streckeninfo, Tank und alle Teil-Details gibt es ueber "Alle Details". */
+  const compactGarage = garageDetails!==true;
   let h='<div class="gws">';
   h+='<div class="gws-head"><div><span class="gws-kicker">'+uiT('Werkstatt','Workshop')+' · '+team.n+'</span><div class="gws-title">Garage</div></div>'+
      '<div class="gws-head-r"><span class="gws-cash">'+coins.toLocaleString(LANGSP())+' €</span><span class="gws-team">'+team.ic+' '+team.n+'</span></div></div>';
-  if(trackBanner||unlockName){
+  if(compactGarage){
+    h+='<div class="gws-wide gws-first"><span>🧰 <b>'+uiT('Erste Schritte','First steps')+'</b> '+uiT('Kategorie wählen, Teil kaufen oder ausrüsten – mehr braucht es hier nicht. Streckeninfo, Tank und alle Teil-Details holst du dir mit einem Klick.','Pick a category, buy or equip a part – that is all you need here. Track info, fuel and every part detail are one click away.')+'</span><button class="btn sm sec" onclick="window.showGarageDetails()">'+uiT('Alle Details','All details')+'</button></div>';
+  }else if(trackBanner||unlockName){
     h+='<div class="gws-wide">'+trackBanner;
     if(unlockName)h+='<div class="gws-unlock">🔓 '+uiT('Nächste Kategorie','Next category')+': <b>'+unlockName+'</b> – '+uiT('wird mit dem nächsten abgeschlossenen Rennwochenende freigeschaltet.','unlocks after the next completed race weekend.')+'</div>';
     h+='</div>';
@@ -7822,7 +7837,7 @@ window.openGarage=function(cat){
     h+='<div class="gws-spec"><b>'+r[0]+'</b><span class="gws-val">'+r[1]+'</span>'+meter(r[1])+'</div>';
   });
   h+='<div class="gws-card-f">'+team.ic+' '+team.n+' · '+Math.round(team.upgradeDiscount*100)+' % '+uiT('Upgrade-Rabatt','upgrade discount')+'</div></div>';
-  h+='<div class="gws-card" data-guide-target="garage-fuel"><div class="gws-card-h"><span>⛽ '+uiT('Tankfüllung','Fuel load')+'</span><span>'+fuelLoad+' / '+tankCap+' L</span></div>'+
+  if(!compactGarage)h+='<div class="gws-card" data-guide-target="garage-fuel"><div class="gws-card-h"><span>⛽ '+uiT('Tankfüllung','Fuel load')+'</span><span>'+fuelLoad+' / '+tankCap+' L</span></div>'+
      '<div class="gws-fuel">'+
        '<button class="btn sm sec" onclick="changeFuel(-10)"'+(fuelLoad<=15?' disabled':'')+'>−10 L</button>'+
        '<input type="range" min="15" max="'+tankCap+'" step="5" value="'+fuelLoad+'" oninput="setFuel(this.value)">'+
@@ -7897,8 +7912,7 @@ window.openGarage=function(cat){
       '<div class="gws-part-name">'+p.n+badge+'</div>'+
       '<div class="gws-part-meta">'+uiT('Stufe','Level')+' '+lv+'/'+maxLv+'</div>'+
       '<div class="gws-lvl"><i style="width:'+Math.min(100,lv/maxLv*100)+'%"></i></div>'+
-      '<div class="gws-part-desc">'+p.desc+'</div>'+
-      impactPanel+tunePanel+'</div>'+
+      (compactGarage?'':'<div class="gws-part-desc">'+p.desc+'</div>'+impactPanel+tunePanel)+'</div>'+
       '<div class="gws-part-actions">'+acts+'</div></div>';
   });
   h+='</div>';
@@ -7920,6 +7934,7 @@ window.openGarage=function(cat){
   }
 };
 
+window.showGarageDetails=function(){garageDetails=true;saveGame();window.openGarage(garCat);};
 window.setFuel=function(v){
   fuelLoad=Math.max(15,Math.min(getTankCapacity(),parseInt(v,10)||50));
   saveGame();
