@@ -4036,8 +4036,9 @@ function pitDurFor(from,to){return Math.max(1.2,Math.max(0,to-from)/pitFuelRate(
 let stageFinishPts=0,pitPad=null,pitService=null,clockFreeze=null;
 let pitHintAt=0;
 const PIT_APPROACH_SPEED=3.4; /* Welt-Einheiten/s ≈ 11 km/h – darunter gilt der Wagen als geparkt */
-/* Das Schluss-Geradeausstück ist 380 Einheiten (≈32 Punkte) lang. Die Ziellinie
-   liegt an seinem Anfang, damit der Auslauf zur Box vollständig gerade ist. */
+/* Das Schluss-Geradeausstück ist 380 Einheiten (≈32 Punkte) lang. Normalerweise
+   liegt die Ziellinie an seinem Anfang; reicht der Auslauf nicht, rückt sie so
+   weit zurück, dass die Box trotzdem 42 Punkte hinter ihr liegt. */
 const ENDURANCE_FINISH_BACK=32, ENDURANCE_PAD_ALONG=42;
 const ENDURANCE_RUNOFF_PTS=ENDURANCE_PAD_ALONG+12;
 
@@ -4103,7 +4104,11 @@ function buildEnduranceRunoff(){
     pts.push({x:nx,y:ny,h});
     added++;
   }
-  if(added<12){pts.length=baseLen;stageFinishPts=0;return}
+  if(added<12){
+    /* Kein voller Auslauf: Die Ziellinie rückt so weit zurück, dass die Box
+       noch 42 Punkte hinter ihr auf der Strecke Platz findet. */
+    stageFinishPts=Math.max(12,pts.length-ENDURANCE_PAD_ALONG-3);
+  }
   const padAlong=ENDURANCE_PAD_ALONG; /* ~500 Welt-Einheiten Auslauf bis zur Box */
   const pi=Math.min(pts.length-3,stageFinishPts+padAlong);
   const p=pts[pi];
@@ -17875,16 +17880,23 @@ function pitCrewRoute(m,tp){
     path.push({lx:vx,lz:home.lz},{lx:vx,lz:target.lz});
   }
   path.push(target);
-  return path.map(q=>({x:car.x+c*q.lx-s*q.lz,z:car.y+s*q.lx+c*q.lz}));
+  const route=path.map(q=>({x:car.x+c*q.lx-s*q.lz,z:car.y+s*q.lx+c*q.lz}));
+  route.lens=[];route.total=0;
+  for(let i=1;i<route.length;i++){
+    const len=Math.hypot(route[i].x-route[i-1].x,route[i].z-route[i-1].z);
+    route.lens.push(len);route.total+=len;
+  }
+  return route;
 }
 function pitRouteAt(route,k){
   const K=pitClamp(k,0,1);
   if(!route||!route.length)return{x:car.x,z:car.y,dx:1,dz:0};
   if(route.length===1)return{x:route[0].x,z:route[0].z,dx:1,dz:0};
-  let total=0;for(let i=1;i<route.length;i++)total+=Math.hypot(route[i].x-route[i-1].x,route[i].z-route[i-1].z);
+  let total=route.total;
+  if(total==null){total=0;for(let i=1;i<route.length;i++)total+=Math.hypot(route[i].x-route[i-1].x,route[i].z-route[i-1].z)}
   let d=K*total;
   for(let i=1;i<route.length;i++){
-    const a=route[i-1],b=route[i],len=Math.hypot(b.x-a.x,b.z-a.z);
+    const a=route[i-1],b=route[i],len=route.lens?route.lens[i-1]:Math.hypot(b.x-a.x,b.z-a.z);
     if(len<1e-4)continue;
     if(d<=len||i===route.length-1){
       const u=pitClamp(d/len,0,1);
@@ -17914,7 +17926,7 @@ function pitCrewFrameTick(dt){
     let tp;
     if(m.role==='wheel'){
       const front=(m.idx===2||m.idx===3),zs=(m.idx===3||m.idx===5)?1:-1;
-      tp=pitCarPoint((front?wheelX:-wheelX)+5,.1,zs*(wheelZ+7.2));
+      tp=pitCarPoint(front?wheelX:-wheelX,.1,zs*(wheelZ+7.2));
     }else if(m.role==='jack'){
       const front=m.idx===0,zs=front?-1:1;
       tp=pitCarPoint(front?10:-10,.1,zs*16);
