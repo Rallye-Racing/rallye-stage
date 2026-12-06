@@ -4299,7 +4299,6 @@ window.pitStartService=function(){
   pitService.fuelStartAt=1.85;
   pitService.serviceTime=pitServiceDuration(pitService.fuelFrom,pitService.fuelTo);
   pitService.total=pitService.serviceTime;
-  pitService.lift=0;
   pitFuelPlan=pitService.fuelTo;
   const sheet=document.getElementById('pitSheet');if(sheet)sheet.classList.add('pit-hide');
   const svc=document.getElementById('pitSvc');if(svc)svc.classList.remove('pit-hide','done');
@@ -4377,9 +4376,7 @@ function beginStageTransition(){
 }
 function beginEnduranceService(stageTime,stageRank,overallRank,totalNow){
   clockFreeze=Number(t)+Number(pen);
-  pitService={phase:'approach',stageTime,stageRank,overallRank,totalNow,camT:0,t:0,total:0,serviceTime:0,hold:0,
-    fuelFrom:car.fuel,fuelTo:car.fuel,prevBiome:BI,
-    };
+  pitService={phase:'approach',camT:0,t:0,total:0,serviceTime:0,hold:0,fuelFrom:car.fuel,fuelTo:car.fuel};
   pitStageTime=stageTime;pitStageRank=stageRank;pitOverallRank=overallRank;
   pitStartFuel=car.fuel;pitElapsed=0;pitDuration=0;
   altStageIdx++;
@@ -10780,7 +10777,7 @@ window.startNextAltStage=async function(){
     try{hideStageTransitionCard()}catch(_){ }
     document.body.classList.remove('pit-service');
     state='pitstop';
-    toast('Die nächste Etappe konnte nicht vollständig geladen werden. Bitte erneut starten.');
+    toast(uiT('Die nächste Etappe konnte nicht vollständig geladen werden. Bitte erneut starten.','The next stage could not be fully loaded. Please start it again.'));
     try{renderPitstopCard()}catch(_){ }
   }finally{try{window.setRaceBuildProgress=prevProgress}catch(e){}altStageStartBusy=false;}
 };
