@@ -2022,8 +2022,11 @@ let endlessZoneGrid=null,endlessBgSync=null,endlessGrassSync=null,endlessBgZone=
 /* Power-Scaling: Upgrade-Stufen wirken schwächer, Grundtempo ist niedriger */
 /* v174: Das ganze Tempo-Paket liegt 50 % höher – Endgeschwindigkeit (SPD_K),
    Beschleunigung (ACC_BASE) und Rückwärtsgang (REV_MAX) skalieren gemeinsam,
-   damit sich das Auto durchgehend schneller anfühlt statt nur oben herauszuziehen. */
-const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=330, SPD_K=1.20, REV_MAX=105;
+   damit sich das Auto durchgehend schneller anfühlt statt nur oben herauszuziehen.
+   v175: Auf Wunsch zieht die Beschleunigung wieder 40 % langsamer an (330 -> 198).
+   Endgeschwindigkeit und Rückwärtsgang bleiben unverändert; der Luftwiderstand
+   leitet sich aus ACC_BASE ab, das Höchsttempo bleibt also erreichbar. */
+const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=198, SPD_K=1.20, REV_MAX=105;
 /* v118: sechs echte Fahrstufen statt einer konstanten Beschleunigung.
    GEAR_TOP = Anteil am Höchsttempo, GEAR_RED = relative Zugkraft des Gangs.
    Die Drehmomentkurve hat ihr Maximum bei ~4100 U/min; darüber und darunter
