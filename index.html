@@ -2010,6 +2010,8 @@ let endlessBestMark=0;
 let endlessTargetBiome=null,endlessTint=null,endlessLineTarget=0;
 let endlessTargetColors=null;
 let endlessZones=[],endlessZoneIx=0,endlessMiniAt=0,endlessMiniDist=0;
+/* Etappenrennen werden als eine einzige Endless-Geometrie mit festen Biom-Sektoren gebaut. */
+let endlessStagePlan=[],altContinuousRun=false;
 /* Endlos-Umgebung: Wetter und Tageszeit wechseln in einer eigenen, langsamen
    Schleife und werden über Strecke überblendet (siehe endlessTick/envPair). */
 let envWxA=0,envWxB=0,envTodA=0,envTodB=0,envMix=1,envMixStart=0,envWxAt=0,envTodAt=0;
@@ -4034,8 +4036,21 @@ function pitDurFor(from,to){return Math.max(1.2,Math.max(0,to-from)/pitFuelRate(
 /* ===== Endurance-Box: Zielline -> in die Box fahren -> animierter Boxenstopp -> naechste Etappe ===== */
 let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0;
 const PIT_ZONE_L=44,PIT_ZONE_W=30;
-function pitBoxWanted(){return !!(wmActive&&wmIsFreeWeekend&&altEventActive&&!endlessRun&&altStageIdx<altEventActive.stages.length-1)}
-function pitBoxSpot(){const bi=Math.max(6,pts.length-5),p=pts[bi],lat=HW*.5;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
+function pitBoxWanted(){return !!(wmActive&&wmIsFreeWeekend&&altEventActive&&(!endlessRun||altContinuousRun)&&altStageIdx<altEventActive.stages.length-1)}
+function pitBoxSpot(){const z=altContinuousRun?endlessZones[altStageIdx]:null;const bi=z?Math.max(z.s+8,z.e-7):Math.max(6,pts.length-5),p=pts[bi],lat=HW*.5;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
+/* Die Boxenanlage liegt in der privaten Three.js-Scope. Die Rennlogik spricht
+   sie daher über eine kleine Schnittstelle an, statt auf nicht sichtbare lokale
+   Variablen wie `world` oder `pitRig` zuzugreifen. */
+function moveContinuousPitBox(){
+  if(!altContinuousRun||!altEventActive)return;
+  try{
+    if(altStageIdx>=altEventActive.stages.length-1){
+      if(typeof window.moveEndurancePitBox==='function')window.moveEndurancePitBox(null,true);
+      return;
+    }
+    if(typeof window.moveEndurancePitBox==='function')window.moveEndurancePitBox(pitBoxSpot(),false);
+  }catch(e){console.warn('Boxenanlage konnte nicht versetzt werden',e)}
+}
 function hidePitHud(){const el=document.getElementById('pitHud');if(el)el.style.display='none';pitHudOn=false}
 function renderPitHud(){
   if(!altEventActive)return;
@@ -4056,12 +4071,12 @@ function renderPitHud(){
     const opts=[Math.max(15,Math.round(tankCap*.5/5)*5),Math.max(15,Math.round(tankCap*.75/5)*5),tankCap].filter((v,i,a)=>a.indexOf(v)===i);
     el.innerHTML=head+
       '<div id="pitDist" style="font:700 16px system-ui,sans-serif;color:#fff;margin-bottom:8px">'+uiT('Fahre in die gelbe Box und halte an','Drive into the yellow box and stop')+'</div>'+
-      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+opts.map((v,i)=>'<button class="btn sm'+(pitFuelPlan===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 '+uiT('Leicht','Light'):(i===opts.length-1?'⛽ '+uiT('Voll','Full'):'⚖️ '+uiT('Mittel','Mid')))+'<br><small>'+v+' L · '+pitDurFor(car.fuel,Math.max(car.fuel,v)).toFixed(1)+' s</small></button>').join('')+'</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+opts.map((v,i)=>'<button class="btn sm'+(pitFuelPlan===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 '+uiT('Leicht','Light'):(i===opts.length-1?'⛽ '+uiT('Voll','Full'):'⚖️ '+uiT('Mittel','Mid')))+'<br><small>'+v+' L · '+(altContinuousRun?uiT('sofort','instant'):pitDurFor(car.fuel,Math.max(car.fuel,v)).toFixed(1)+' s')+'</small></button>').join('')+'</div>'+
       '<small style="display:block;margin-top:6px;color:#a9b8a8">'+uiT('Nächste Etappe','Next stage')+nxt+'</small>';
   }else{
-    const remT=Math.max(0,pitDuration-pitElapsed),pRatio=Math.min(1,pitElapsed/Math.max(.1,pitDuration));
+    const remT=Math.max(0,pitDuration-pitElapsed),pRatio=altContinuousRun?1:Math.min(1,pitElapsed/Math.max(.1,pitDuration));
     el.innerHTML=head+
-      '<div style="display:flex;justify-content:space-between;align-items:center"><span>⏱️ '+uiT('Gesamtzeit','Total time')+' <b id="pitTotalTime">'+fmt(raceClock())+'</b></span><span id="pitTankTime" style="color:#4fd8ff;font-weight:700">'+(remT>0?(uiT('Noch ','')+remT.toFixed(1)+' s'):'✅')+'</span></div>'+
+      '<div style="display:flex;justify-content:space-between;align-items:center"><span>⏱️ '+uiT('Gesamtzeit','Total time')+' <b id="pitTotalTime">'+fmt(raceClock())+'</b></span><span id="pitTankTime" style="color:#4fd8ff;font-weight:700">'+(altContinuousRun?uiT('Sofort weiter','Continue now'):(remT>0?(uiT('Noch ','')+remT.toFixed(1)+' s'):'✅'))+'</span></div>'+
       '<div class="stat-bar" style="height:10px;margin:6px 0"><i id="pitTankBar" style="width:'+Math.round(pRatio*100)+'%;background:#4fd8ff;transition:none"></i></div>'+
       '<div style="display:flex;justify-content:space-between;color:#d3dccf;font-weight:500"><span>🔧 '+uiT('Reifen & Check','Tyres & check')+'</span><small id="pitFuelVal">'+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small></div>'+
       '<small style="display:block;margin-top:6px;color:#a9b8a8">'+uiT('Nächste Etappe','Next stage')+nxt+' · 🔒 Parc Fermé</small>';
@@ -4076,7 +4091,8 @@ function enterPitBox(){
   if(au)au.g.gain.setTargetAtTime(0.01,au.A.currentTime,0.05);
   pitStartFuel=car.fuel;
   pitTargetFuel=Math.max(car.fuel,Math.min(getTankCapacity(),pitFuelPlan||getTankCapacity()));
-  pitDuration=pitDurFor(car.fuel,pitTargetFuel);
+  pitDuration=altContinuousRun?0:pitDurFor(car.fuel,pitTargetFuel);
+  if(altContinuousRun)car.fuel=pitTargetFuel; /* kein Tank-Zwischenzustand bei Sofortweiterfahrt */
   pitElapsed=0;pitGoT=0;
   car.wheels=[1,1,1,1];
   car.hp=Math.min(100,car.hp+15*(1+resV('fieldrep'))+6*resV('pit_crew'));
@@ -4097,7 +4113,7 @@ function pitApproachTick(dt){
     if(spd<380){const k=Math.exp(-2.8*dt);car.vx*=k;car.vy*=k}
     let d=sp.h-car.a;d=Math.atan2(Math.sin(d),Math.cos(d));car.a+=d*Math.min(1,dt*2);
     if(spd<45){enterPitBox();return}
-  }else if(idx>=pts.length-2){
+  }else if(idx>=sp.i-1){
     pen+=5;toast(uiT('Box verpasst: +5 s','Missed the box: +5 s'));
     car.x=sp.cx;car.y=sp.cy;car.a=sp.h;car.vx=car.vy=0;
     enterPitBox();return;
@@ -5512,7 +5528,7 @@ const ENDLESS_HANDOFF_PTS=260;
 let endlessSectorBusy=false,endlessHandoffSpeed=0,endlessHandoffTries=0;
 /* Sektorwechsel anstoßen: Auto anhalten, Ladebildschirm zeigen, Aufbau starten. */
 function startEndlessSector(){
-  if(endlessSectorBusy)return;
+  if(altContinuousRun||endlessSectorBusy)return;
   endlessSectorBusy=true;
   endlessHandoffSpeed=Math.hypot(car.vx,car.vy);
   endlessHandoffTries=0;
@@ -5523,7 +5539,7 @@ function startEndlessSector(){
   setTimeout(endlessNextSector,0);
 }
 async function endlessNextSector(){
-  if(!endlessRun){endlessSectorBusy=false;return}
+  if(!endlessRun||altContinuousRun){endlessSectorBusy=false;return}
   const keepSpeed=endlessHandoffSpeed;
   const keepBiome=endlessZones.length?endlessZones[endlessZones.length-1].biome:BI;
   try{
@@ -5582,7 +5598,7 @@ function endlessTick(dt){
   endlessDist+=sp*dt;
   /* Rund 3 km vor dem Straßenende den Anschluss-Sektor vorbereiten (der Aufbau
      läuft außerhalb des laufenden Frames; das Auto steht dabei still). */
-  if(!endlessSectorBusy&&pts.length>200&&idx>=pts.length-ENDLESS_HANDOFF_PTS){
+  if(!altContinuousRun&&!endlessSectorBusy&&pts.length>200&&idx>=pts.length-ENDLESS_HANDOFF_PTS){
     startEndlessSector();
     return;
   }
@@ -5707,7 +5723,22 @@ function envNightK(){const m=envM();if(m>=1)return tod===2?1:0;return (envTodA==
    jeweiligen Biom (flache Küste, rollender Wald, steile Alpenpässe, Dünen ...),
    laufen an den Zonengrenzen aber wieder auf Null aus. */
 function genEndlessTrack(){
-  const targetPts=Math.max(900,Math.round(60000/STEP));
+  const hasStagePlan=!!(endlessStagePlan&&endlessStagePlan.length);
+  /* Länge aus dem bisherigen Etappengenerator ableiten: Turn-Anzahl, mittlere
+     Gerade, Kurven und Schikanen bleiben pro Etappe ungefähr gleich lang. */
+  const stageMeters=st=>{
+    const m=TRACK_LENGTHS.find(x=>x.id===st.tLen)||TRACK_LENGTHS[1];
+    const type=st.tType||'normal',lenMult=(m.mult||1)*1.38;
+    const baseTurns=type==='curved'?24:(type==='straight'?12:20);
+    const turns=Math.max(6,Math.round(baseTurns*lenMult));
+    const straightBase=type==='curved'?225:(type==='straight'?590:315);
+    const avgStraight=straightBase*.9125; // jede vierte Gerade ist 35 % kürzer
+    const avgArc=type==='curved'?264:(type==='straight'?299:256);
+    const chicanes=type==='curved'?Math.floor((turns+2)/5):(type==='straight'?0:Math.floor((turns+7)/10));
+    const avgChicane=545;
+    return Math.round(980+turns*(avgStraight+avgArc)+chicanes*avgChicane);
+  };
+  const targetPts=Math.max(900,Math.round((hasStagePlan?endlessStagePlan.reduce((a,st)=>a+Math.round(stageMeters(st)/STEP)*STEP,0):60000)/STEP));
   pts=[{x:0,y:0,h:-Math.PI/2}];
   const baseH=-Math.PI/2,maxDev=1.45;
   let h=baseH,lastDir=Math.random()<.5?1:-1,sameDirCount=0;
@@ -5716,8 +5747,8 @@ function genEndlessTrack(){
      weite Bögen und enge Kehren. Der Lenkwinkel bleibt nur so weit begrenzt,
      dass die Strecke insgesamt in ihrer Grundrichtung weiterläuft – vorher lag
      er bei ±31° um die Grundrichtung, wodurch fast alles gerade war. */
-  const angList=trackType==='curved'?[0,2.5,2.0,1.5,1.1,0.8,0.55]:trackType==='straight'?[0,1.8,1.3,0.95,0.75,0.6,0.45]:[0,2.4,1.9,1.4,1.0,0.72,0.45];
-  const radList=trackType==='curved'?[0,110,135,175,230,300,360]:trackType==='straight'?[0,150,215,310,400,470,540]:[0,115,140,185,250,350,520];
+  let angList=trackType==='curved'?[0,2.5,2.0,1.5,1.1,0.8,0.55]:trackType==='straight'?[0,1.8,1.3,0.95,0.75,0.6,0.45]:[0,2.4,1.9,1.4,1.0,0.72,0.45];
+  let radList=trackType==='curved'?[0,110,135,175,230,300,360]:trackType==='straight'?[0,150,215,310,400,470,540]:[0,115,140,185,250,350,520];
   /* Grob-Raster gegen Selbstüberschneidungen: zwei Stellen der Strasse dürfen
      nie übereinander liegen, sonst kreuzen sich die Fahrbahnen. */
   const sep=HW*3.4,sep2=sep*sep,cell=sep,grid=new Map();
@@ -5766,11 +5797,18 @@ function genEndlessTrack(){
     const n=Math.max(4,Math.round(angle*radius/STEP)),dh=dir*angle/n;
     for(let i=0;i<n;i++){h+=dh;step()}
   };
+  let stageZone=0;
   while(pts.length<targetPts){
     const start=pts.length;
-    const biome=endlessZones.length?endlessNextBiome(endlessZones[endlessZones.length-1].biome):BI;
-    /* Lange Biomabschnitte: rund 2,6–4 km pro Zone. */
-    const zonePts=Math.max(36,Math.round((2600+Math.random()*1400)/STEP));
+    const planStage=hasStagePlan?endlessStagePlan[Math.min(stageZone,endlessStagePlan.length-1)]:null;
+    if(planStage){
+      BI=planStage.biome;trackType=planStage.tType||'normal';trackLenMod=planStage.tLen||'medium';weather=planStage.weather??weather;tod=planStage.tod??tod;
+      angList=trackType==='curved'?[0,2.5,2.0,1.5,1.1,0.8,0.55]:trackType==='straight'?[0,1.8,1.3,0.95,0.75,0.6,0.45]:[0,2.4,1.9,1.4,1.0,0.72,0.45];
+      radList=trackType==='curved'?[0,110,135,175,230,300,360]:trackType==='straight'?[0,150,215,310,400,470,540]:[0,115,140,185,250,350,520];
+    }
+    const biome=planStage?planStage.biome:(endlessZones.length?endlessNextBiome(endlessZones[endlessZones.length-1].biome):BI);
+    /* Bei Etappenrennen ist jede bisherige Etappe ein fester Abschnitt derselben Straße. */
+    const zonePts=hasStagePlan?Math.max(36,Math.round(stageMeters(planStage)/STEP)):Math.max(36,Math.round((2600+Math.random()*1400)/STEP));
     const end=Math.min(targetPts,start+zonePts);
     straight(200+Math.random()*160);
     let guard=0;
@@ -5795,7 +5833,8 @@ function genEndlessTrack(){
       if(!turned)straight(140+Math.random()*160);
     }
     while(pts.length<end)step();
-    endlessZones.push({s:start,e:pts.length,startDist:start*STEP,endDist:pts.length*STEP,biome});
+    endlessZones.push({s:start,e:pts.length,startDist:start*STEP,endDist:pts.length*STEP,biome,stageIndex:hasStagePlan?stageZone:-1,stage:planStage||null});
+    if(hasStagePlan)stageZone++;
   }
 
   trackSlopes=new Array(pts.length).fill(0);slopeSm=0;
@@ -7566,7 +7605,9 @@ window.setTrackLen=function(id){trackLenMod=id;useCustom=false;saveGame();window
 /* Beste Endlos-Weite: wird waehrend der Fahrt und beim Verlassen gesichert. */
 function endlessBest(){let v=0;try{v=Number(localStorage.getItem('rallyEndlessBest')||0)}catch(e){}return isFinite(v)&&v>0?v:0}
 function endlessSaveBest(){
-  if(!endlessRun)return;
+  /* Eine Langstrecken-Meisterschaft nutzt die Endless-Engine, zählt aber nicht
+     als persönlicher Distanzrekord des separaten Endless-Spielmodus. */
+  if(!endlessRun||altContinuousRun)return;
   try{if(endlessDist>endlessBest())localStorage.setItem('rallyEndlessBest',String(Math.round(endlessDist)))}catch(e){}
 }
 function endlessHtml(){
@@ -10055,6 +10096,7 @@ window.start=async function(){
   if(raceStartBusy)return;raceStartBusy=true;
   try{
   clearPauseState();
+  altContinuousRun=false;endlessStagePlan=[];
   endlessRun=!!endlessMode&&!wmActive&&!resDay&&!schoolActive;
   activeQuest=questOffers.find(q=>q.id===selectedQuestId)||null;
   questOffers=[];selectedQuestId=null;
@@ -10099,12 +10141,13 @@ window.start=async function(){
       altStageStartTime = 0;
       altStats={pen:0, jumps:0, cleanStages:0, minHp:100, maxTopRatio:0, maxFuelEnd:0, bestSpeedHold:0};
     }
-    const sObj=altEventActive.stages[altStageIdx];
-    BI=sObj.biome;trackType=sObj.tType;trackLenMod=sObj.tLen;weather=sObj.weather;tod=sObj.tod||0;
-    makeGrass();
-    const nextAltTrackKey=wmStage+'_'+altEventActive.id+'_'+altStageIdx;
-    if(altTrackKey!==nextAltTrackKey||!pts.length){genTrack();altTrackKey=nextAltTrackKey;}
-    else{for(const r of ramps)r.used=false;for(const n of notes)n.said=false;}
+    /* Gleiche Strecken-Engine wie Endless: alle Etappen werden VOR dem Start
+       zu einer einzigen durchgehenden Straße mit vorbereiteten Biomzonen verbunden. */
+    altContinuousRun=true;endlessRun=true;endlessStagePlan=altEventActive.stages.slice();
+    const sObj=endlessStagePlan[0];
+    BI=sObj.biome;trackType=sObj.tType||'normal';trackLenMod=sObj.tLen||'medium';weather=sObj.weather;tod=sObj.tod||0;
+    makeGrass();genEndlessTrack();
+    BI=sObj.biome;trackType=sObj.tType||'normal';trackLenMod=sObj.tLen||'medium';weather=sObj.weather;tod=sObj.tod||0;
   }
   const wObj=WEATHERS[weather]||WEATHERS[0];
   const lObj=TRACK_LENGTHS.find(x=>x.id===trackLenMod)||TRACK_LENGTHS[1];
@@ -10228,6 +10271,7 @@ function triggerDNF(reason){
     wmIsFreeWeekend = false;
     altEventActive = null;
     altStageIdx = 0;
+    altContinuousRun=false;endlessRun=false;endlessStagePlan=[];
     wmStage++;
     wmDay = 0;
     wmShowTrackInfo = false;
@@ -10322,7 +10366,7 @@ function renderPitstopCard(){
   const ev=altEventActive;
   const nextS=ev.stages[altStageIdx];
   const wNext=WEATHERS[nextS.weather]||WEATHERS[0];
-  const pRatio=Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
+  const pRatio=altContinuousRun?1:Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
   const remT=Math.max(0,pitDuration-pitElapsed);
   const tankCap=getTankCapacity();
   const pitOptions=[Math.max(15,Math.round(tankCap*.5/5)*5),Math.max(15,Math.round(tankCap*.75/5)*5),tankCap].filter((v,i,a)=>a.indexOf(v)===i);
@@ -10381,9 +10425,9 @@ function updatePitstopLiveUI(){
   const tt=$('pitTotalTime');
   if(tt) tt.textContent=fmt(raceClock());
   const remT=Math.max(0,pitDuration-pitElapsed);
-  const pRatio=Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
+  const pRatio=altContinuousRun?1:Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
   const tk=$('pitTankTime');
-  if(tk) tk.textContent=remT>0?('Noch '+remT.toFixed(1)+' s'):'✅ Vollgetankt!';
+  if(tk) tk.textContent=altContinuousRun?uiT('Sofort weiter','Continue now'):(remT>0?('Noch '+remT.toFixed(1)+' s'):'✅ Vollgetankt!');
   const fv=$('pitFuelVal');
   if(fv) fv.textContent=car.fuel.toFixed(1)+' / '+pitTargetFuel+' L';
   const tb=$('pitTankBar');
@@ -10396,9 +10440,35 @@ window.startNextAltStage=async function(){
   altStageStartBusy=true;
   try{
     hidePitHud();pitApproach=null;pitSnap=null;
-    /* Der Streckenabschnitt wird während des regulären Boxenstopps vorbereitet.
-       Kein separater Ladebildschirm und kein erneuter Rennstart-Bildschirm. */
-    state='pitstop';
+    if(altContinuousRun){
+      const z=endlessZones[altStageIdx];if(!z)throw new Error('Nächster Streckenabschnitt fehlt');
+      const p=pts[Math.min(pts.length-2,z.s+3)];
+      BI=z.biome;trackType=z.stage?.tType||trackType;trackLenMod=z.stage?.tLen||trackLenMod;
+      weather=z.stage?.weather??weather;tod=z.stage?.tod??tod;
+      endlessZoneIx=altStageIdx;endlessNextChange=z.endDist;endlessTargetBiome=BI;
+      endlessDist=z.startDist+3*STEP;endlessMiniDist=endlessDist;
+      envWxA=envWxB=weather;envTodA=envTodB=tod;envMix=1;envMixStart=endlessDist;
+      /* Jede neue Etappe startet mit ihrem vorgegebenen Wetter und ihrer Tageszeit.
+         Die Endless-Zeitgeber werden relativ zur neuen Streckenposition neu gesetzt,
+         damit kein bereits abgelaufener Timer das Etappenwetter sofort überschreibt. */
+      envWxAt=endlessDist+4000+Math.random()*4000;
+      envTodAt=endlessDist+9000+Math.random()*6000;
+      try{document.body.classList.toggle('biome-wuste',BI.n==='Wüste')}catch(e){}
+      const wantGrass=!(BI.ice||BI.n==='Schnee');
+      if(endlessGrassSync&&wantGrass!==endlessGrassOn){endlessGrassOn=wantGrass;try{endlessGrassSync(wantGrass)}catch(e){}}
+      if(!endlessTint){try{makeGrass()}catch(e){}}
+      noteKey.i=-1;
+      Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:Math.cos(p.h)*18,vy:Math.sin(p.h)*18,z:0,vz:0,st:0,hbSlip:0,fuel:Math.min(getTankCapacity(),pitTargetFuel),lowFuelWarn:false,limpWarn:false});
+      cam.x=p.x;cam.y=p.y;idx=z.s+3;endlessMiniMap(true);altStageStartTime=raceClock();
+      setReverseGear(false);driveReset();cutCd=0;cutTime=0;cutWarned=false;
+      runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();
+      marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';
+      state='play';document.body.classList.add('play');$('ov').classList.add('off');renderQuestHUD();
+      moveContinuousPitBox();
+      toast('🌍 Weiterfahrt · '+BI.ic+' '+BI.n);big('Weiterfahrt');say('Box verlassen. Die Strecke geht direkt weiter.');
+      altStageStartBusy=false;return;
+    }
+    state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,uiT("Nächste Etappe wird vorbereitet …","Preparing next special stage …"));await window.nextRaceBuildFrame();
     altStageStartTime = raceClock();
     saveGame();
 
@@ -10409,7 +10479,9 @@ window.startNextAltStage=async function(){
     makeGrass();
     if(altTrackKey!==nextAltTrackKey||!pts.length){genTrack();altTrackKey=nextAltTrackKey;}
     else{for(const r of ramps)r.used=false;for(const n of notes)n.said=false;}
+    window.setRaceBuildProgress(12,uiT("3D-Strecke und Umgebung aufbauen …","Building 3D stage and surroundings …"));
     await window.ensureTrackWorldBuilt(true);
+    window.hideRaceBuildLoader();
 
     const p=pts[START_TRACK_INDEX];
     Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,fuel:Math.min(getTankCapacity(),pitTargetFuel),lowFuelWarn:false,limpWarn:false});
@@ -10417,23 +10489,23 @@ window.startNextAltStage=async function(){
     runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();
     idx=START_TRACK_INDEX;nextSplit=1;cutCd=0;cutTime=0;cutWarned=false;marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
     const wObj=WEATHERS[weather]||WEATHERS[0];
-    toast('🌍 Streckenabschnitt '+(altStageIdx+1)+'/'+altEventActive.stages.length+' · '+BI.ic+' '+BI.n+' · '+wObj.ic+' '+wObj.n);
-    big('Weiterfahrt');
-    say('Boxenstopp beendet. Die Rallye geht weiter.');
+    toast('🏁 Etappe '+(altStageIdx+1)+'/'+altEventActive.stages.length+' · '+BI.ic+' '+BI.n+' · '+wObj.ic+' '+wObj.n);
+    big('Etappe '+(altStageIdx+1));
+    say('Weiter gehts! Etappe '+(altStageIdx+1));
     state='play';
     renderQuestHUD();
     $('ov').classList.add('off');
     document.body.classList.add('play');
   }catch(err){
-    window.hideRaceBuildLoader();console.error('Streckenabschnitt konnte nicht vorbereitet werden',err);
+    window.hideRaceBuildLoader();console.error('Etappenstart fehlgeschlagen',err);
     state='pitstop';
-    toast('Der nächste Streckenabschnitt konnte nicht vorbereitet werden. Bitte erneut versuchen.');
+    toast('Die nächste Etappe konnte nicht vollständig geladen werden. Bitte erneut starten.');
     try{renderPitstopCard()}catch(_){ }
   }finally{altStageStartBusy=false;}
 };
 
 function finish(){
-  if(endlessRun)return; /* Im Endlos-Modus gibt es keine Ziellinie. */
+  if(endlessRun&&!altContinuousRun)return; /* Im freien Endlos-Modus gibt es keine Ziellinie. */
   window.__tutFin=true; // Tutorial: Etappe regulär beendet
   if(!resDay)sndEvent('finish');
   if(resDay){resDayEnd(true);return;}
@@ -10496,9 +10568,23 @@ function finish(){
     const overallRank = ev.standings.findIndex(s=>s.isPlayer)+1;
 
     if(!isLastStage){
-      /* Jeder bisherige Etappenübergang ist jetzt ein verpflichtender Servicepunkt.
-         Auch mit großem Tank wird hier angehalten; danach geht es ohne Ladebildschirm
-         im selben Rennen mit dem nächsten Landschafts-/Biomeabschnitt weiter. */
+      const nextStage=ev.stages[altStageIdx+1];
+      const nextFuelRate=getCarStats(car.fuel,true).fuelRate;
+      const nextStageFuelNeed=84*(0.95+0.06*nextFuelRate)*(researched.fuel?0.96:1.0);
+      if(!altContinuousRun && nextStage && car.fuel>=nextStageFuelNeed+3){
+        // Die 200-L-Verbundtank-Abstimmung kann eine komplette Etappe ohne Service-Stopp überbrücken.
+        altStageIdx++;
+        pitTargetFuel=car.fuel;
+        pitStartFuel=car.fuel;
+        pitDuration=0;
+        pitElapsed=0;
+        altStageStartTime=totalNow;
+        toast('⛽ Reichweite reicht: Tankstopp ausgelassen!');
+        say('Tankstopp ausgelassen');
+        window.startNextAltStage();
+        return;
+      }
+      /* Die Etappe ist gewertet. Jetzt muss der Fahrer selbst in die Box einfahren und anhalten. */
       pitStageTime = stageTime;
       pitStageRank = currentPlayerRank;
       pitOverallRank = overallRank;
@@ -10510,6 +10596,7 @@ function finish(){
       renderPitHud();
       return;
     }else{
+      altContinuousRun=false;endlessRun=false;endlessStagePlan=[];
       state='end';if(au)au.g.gain.value=0;
       const questResult = resolveQuest({
         rank: overallRank,
@@ -11048,7 +11135,7 @@ function update(dt){
   if(state==='pitstop'){
     t+=dt;
     pitElapsed=Math.min(pitDuration, pitElapsed+dt);
-    const pRatio=pitElapsed/Math.max(0.1,pitDuration);
+    const pRatio=altContinuousRun?1:Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
     car.fuel=pitStartFuel+(pitTargetFuel-pitStartFuel)*pRatio;
     updatePitstopLiveUI();
     if(pitSnap){ /* Auto sanft in die Box-Mitte ziehen und geradestellen */
@@ -11057,7 +11144,7 @@ function update(dt){
     }
     if(pitElapsed>=pitDuration){
       pitGoT+=dt; /* Mannschaft tritt zurueck, Lollipop wird gruen */
-      if(pitGoT>=.9){pitGoT=0;window.startNextAltStage();}
+      if(pitGoT>=(altContinuousRun?0:.9)){pitGoT=0;window.startNextAltStage();}
     }
     return;
   }
@@ -11681,12 +11768,13 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
       say(txt);break;
     }
   }
-  const finIdx = Math.max(4, pts.length - 12);
+  const activeZone=altContinuousRun?endlessZones[altStageIdx]:null;
+  const finIdx = activeZone?Math.max(activeZone.s+8,activeZone.e-12):Math.max(4, pts.length - 12);
   const fp = pts[finIdx];
   const fProj = (car.x - fp.x)*Math.cos(fp.h) + (car.y - fp.y)*Math.sin(fp.h);
   const fLat = Math.abs(-(car.x - fp.x)*Math.sin(fp.h) + (car.y - fp.y)*Math.cos(fp.h));
   if(pitApproach){if(state==='play')pitApproachTick(dt)}
-  else if(!endlessRun && (idx >= finIdx || (idx >= finIdx - 30 && fProj >= 0 && fLat < HW * 3.5))) finish();
+  else if((!endlessRun||altContinuousRun) && (idx >= finIdx || (idx >= finIdx - 30 && fProj >= 0 && fLat < HW * 3.5))) finish();
 }
 
 const COL=['','#ff4d3d','#ff6a3a','#ffa21f','#ffd23f','#8fdc5a','#5fd68a'];
@@ -12134,10 +12222,15 @@ function draw(){
     }
     ctx.restore();
   };
-  drawGate(pts[START_TRACK_INDEX],'start');
+  drawGate(pts[endlessRun?0:START_TRACK_INDEX],'start');
   const isEnduranceRun=!!(wmActive&&wmIsFreeWeekend&&altEventActive);
-  const isInterStage=isEnduranceRun&&(altStageIdx<altEventActive.stages.length-1);
-  drawGate(pts[Math.max(4,pts.length-12)],isInterStage?'pit':(isEnduranceRun?'enduranceFinish':'finish'));
+  if(altContinuousRun){
+    for(let zi=0;zi<endlessZones.length-1;zi++)drawGate(pts[Math.max(4,endlessZones[zi].e-7)],'pit');
+    drawGate(pts[Math.max(4,pts.length-12)],'enduranceFinish');
+  }else{
+    const isInterStage=isEnduranceRun&&(altStageIdx<altEventActive.stages.length-1);
+    drawGate(pts[Math.max(4,pts.length-12)],isInterStage?'pit':(isEnduranceRun?'enduranceFinish':'finish'));
+  }
 
   {
     const x0=cam.x-hvx-60,x1=cam.x+hvx+60,y0=cam.y-hvy-60,y1=cam.y+hvy+60,nm=BI.n;
@@ -12786,7 +12879,7 @@ function draw(){
   }
   const finIdx=Math.max(4,pts.length-12);
   {let pw;
-    if(endlessRun){const z=endlessZones[endlessZoneIx];const base=z?z.startDist:0,span=Math.max(1,endlessNextChange-base);pw=Math.max(0,Math.min(100,(endlessDist-base)/span*100)).toFixed(1)+'%'}
+    if(altContinuousRun){const total=Math.max(1,endlessZones.length?endlessZones[endlessZones.length-1].endDist:1);pw=Math.max(0,Math.min(100,endlessDist/total*100)).toFixed(1)+'%'}else if(endlessRun){const z=endlessZones[endlessZoneIx];const base=z?z.startDist:0,span=Math.max(1,endlessNextChange-base);pw=Math.max(0,Math.min(100,(endlessDist-base)/span*100)).toFixed(1)+'%'}
     else pw=Math.min(100,idx/finIdx*100).toFixed(1)+'%';
     if(hc.pg!==pw){hc.pg=pw;$('prog').style.width=pw}}
   {const mc=mmCtx,B=mmB;if(mc){mc.clearRect(0,0,130,130);if(mmBg)mc.drawImage(mmBg,0,0);if(resDay)for(const g of resDay.gates){mc.fillStyle=g.done?(g.ok?'#5fd68a':'#ff4d3d'):'#b07bff';mc.beginPath();mc.arc(10+(g.x-B.x)*B.s,10+(g.y-B.y)*B.s,3.5,0,7);mc.fill()}mc.fillStyle='#ffb21f';mc.beginPath();mc.arc(10+(car.x-B.x)*B.s,10+(car.y-B.y)*B.s,5,0,7);mc.fill()}}
@@ -14673,7 +14766,7 @@ function updateHudFast(){
   }
   const finIdx=Math.max(4,pts.length-12);
   {let pw;
-    if(endlessRun){const z=endlessZones[endlessZoneIx];const base=z?z.startDist:0,span=Math.max(1,endlessNextChange-base);pw=Math.max(0,Math.min(100,(endlessDist-base)/span*100)).toFixed(1)+'%'}
+    if(altContinuousRun){const total=Math.max(1,endlessZones.length?endlessZones[endlessZones.length-1].endDist:1);pw=Math.max(0,Math.min(100,endlessDist/total*100)).toFixed(1)+'%'}else if(endlessRun){const z=endlessZones[endlessZoneIx];const base=z?z.startDist:0,span=Math.max(1,endlessNextChange-base);pw=Math.max(0,Math.min(100,(endlessDist-base)/span*100)).toFixed(1)+'%'}
     else pw=Math.min(100,idx/finIdx*100).toFixed(1)+'%';
     if(hc.pg!==pw){hc.pg=pw;$('prog').style.width=pw}}
   {const mc=mmCtx,B=mmB;if(mc){mc.clearRect(0,0,130,130);if(mmBg)mc.drawImage(mmBg,0,0);if(resDay)for(const g of resDay.gates){mc.fillStyle=g.done?(g.ok?'#5fd68a':'#ff4d3d'):'#b07bff';mc.beginPath();mc.arc(10+(g.x-B.x)*B.s,10+(g.y-B.y)*B.s,3.5,0,7);mc.fill()}mc.fillStyle='#ffb21f';mc.beginPath();mc.arc(10+(car.x-B.x)*B.s,10+(car.y-B.y)*B.s,5,0,7);mc.fill()}}
@@ -16304,7 +16397,7 @@ function pitCrewTick(){
   }
   const R=pitRig;if(!R||!R.g.parent)return;
   const dt=Math.min(.05,frameDt),now=performance.now()*.001,st=state;
-  const stopping=st==='pitstop',p=stopping?Math.min(1,pitElapsed/Math.max(.1,pitDuration)):0;
+  const stopping=st==='pitstop',p=stopping?(altContinuousRun?1:Math.min(1,pitElapsed/Math.max(.1,pitDuration))):0;
   let want=0;
   if(stopping)want=(pitElapsed<pitDuration-.5)?1:0;
   else if(pitApproach)want=Math.hypot(car.x-R.cx,car.y-R.cy)<420?1:0;
@@ -16340,7 +16433,9 @@ function pitCrewTick(){
     const e=R.nozzle.clone().lerp(_pB,u1);e.y+=sag(u1);
     pitSeg(m,_pA,e);
   }
+  if(stopping||pitApproach||R.cin>.01){try{R.g.updateMatrixWorld(true)}catch(e){}}
 }
+
 
 let rLift=0,aPitch=0;
 function rampLift(){
@@ -17091,6 +17186,30 @@ async function chunkInstances(root){
   }
 }
 let GRPC=[];
+/* Brücke zur Rennlogik: Die Box bleibt in der vorbereiteten 3D-Welt und wird
+   am jeweiligen Etappenende an den nächsten Boxenpunkt verschoben. Es wird
+   dabei weder eine neue Welt gebaut noch ein Lade-/Wartezustand ausgelöst. */
+window.moveEndurancePitBox=function(sp,hide){
+  if(!world)return false;
+  if(hide){if(pitRig&&pitRig.g){pitRig.g.visible=false;try{pitRig.g.updateMatrixWorld(true)}catch(e){}}return true}
+  if(!sp)return false;
+  if(!pitRig||!pitRig.g){
+    try{pitRigPts=pts;world.add(buildPitBox());registerGroupCull(world)}catch(e){console.warn('Boxenanlage konnte nicht angelegt werden',e);return false}
+  }
+  if(!pitRig||!pitRig.g)return false;
+  pitRig.g.visible=true;
+  pitRig.g.position.set(sp.px,Number.isFinite(rh[sp.i])?rh[sp.i]:0,sp.py);
+  pitRig.g.rotation.y=-sp.h;
+  try{pitRig.g.updateMatrixWorld(true)}catch(e){}
+  /* Der Pit-Container ist im statischen Welt-Culling registriert; dessen
+     Mittelpunkt muss mitwandern, sonst bleibt die Box am ersten Ort unsichtbar. */
+  const c=GRPC.find(v=>v.g===pitRig.g);
+  if(c){c.x=sp.px;c.z=sp.py;c.hid=false}
+  pitRig.cx=sp.cx;pitRig.cy=sp.cy;pitRig.h=sp.h;pitRig.lat=sp.lat;pitRig.cin=0;
+  pitRigPts=pts;
+  try{R.shadowMap.needsUpdate=true}catch(e){}
+  return true;
+};
 /* Perf: Haeuser/Landmarks sind Gruppen aus 20-40 Einzel-Meshes (je 2 Draw Calls inkl. Schattenpass).
    Jenseits der Nebelgrenze sind sie unsichtbar - dann komplett ausblenden. */
 function registerGroupCull(root){
