@@ -4120,7 +4120,7 @@ function renderPitHud(){
     el.innerHTML=head+
       '<div style="display:flex;justify-content:space-between;align-items:center"><span>⏱️ '+uiT('Gesamtzeit','Total time')+' <b id="pitTotalTime">'+fmt(raceClock())+'</b></span><span id="pitTankTime" style="color:#4fd8ff;font-weight:700">'+(remT>0?(uiT('Noch ','')+remT.toFixed(1)+' s'):uiT('Stopp abgeschlossen','Stop complete'))+'</span></div>'+
       '<div class="stat-bar" style="height:10px;margin:6px 0"><i id="pitTankBar" style="width:'+Math.round(pRatio*100)+'%;background:#4fd8ff;transition:none"></i></div>'+
-      '<div style="display:flex;justify-content:space-between;color:#d3dccf;font-weight:500"><span>🔧 '+uiT('Reifen & Check','Tyres & check')+'</span><small id="pitFuelVal">'+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small></div>'+
+      '<div style="display:flex;justify-content:space-between;color:#d3dccf;font-weight:500"><span>🔧 '+uiT('Reifen & Check','Tyres & check')+'</span><small id="pitFuelVal">+'+Math.max(0,car.fuel-pitStartFuel).toFixed(1)+' L · '+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small></div>'+
       '<small style="display:block;margin-top:6px;color:#a9b8a8">'+uiT('Nächste Etappe','Next stage')+nxt+' · 🔒 Parc Fermé</small>';
   }
 }
