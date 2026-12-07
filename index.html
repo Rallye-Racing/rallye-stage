@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v167 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v168 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -15663,6 +15663,51 @@ function buildMasks(){
   for(const p of pts){const cx=Math.floor(p.x/20),cz=Math.floor(p.y/20);
     for(let a=-6;a<=6;a++)for(let b=-6;b<=6;b++){const d=Math.hypot(a*20,b*20);if(d<=HW+45){const k=(cx+a+5000)*20000+cz+b+5000;M2.add(k);if(d<=HW+14)M1.add(k)}}}
 }
+/* Natur-Pack (assets/low_poly_trees.glb): 12 Bäume + ein Fels. Wird beim
+   Seitenstart geladen; die prozeduralen Bäume bleiben Fallback für besondere
+   Biome (Herbst, Eis, Kakteen, Palmen) und falls der Download scheitert. */
+const NATURE={trees:[],rock:null,ready:false};
+const natureReady=(async()=>{
+  try{
+    const {GLTFLoader}=await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js');
+    const res=await fetch('assets/low_poly_trees.glb',{cache:'force-cache'});
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const buf=await res.arrayBuffer();
+    const gltf=await new Promise((ok,no)=>{try{new GLTFLoader().parse(buf,'',ok,no)}catch(e){no(e)}});
+    /* 512er-Texturen reichen für die Bäume und sparen gegenüber den 1024er-
+       Originalen viel Speicher; flipY der glTF-UVs bleibt erhalten. */
+    const resizeTex=tex=>{
+      if(!tex||!tex.image)return tex;
+      try{
+        const S=512,c=document.createElement('canvas');c.width=c.height=S;
+        const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(tex.image,0,0,S,S);
+        const t2=new T.CanvasTexture(c);t2.colorSpace=T.SRGBColorSpace;
+        t2.wrapS=tex.wrapS;t2.wrapT=tex.wrapT;t2.flipY=tex.flipY===true;t2.anisotropy=4;
+        return t2;
+      }catch(e){return tex}
+    };
+    const ROT=new T.Matrix4().makeRotationX(-Math.PI/2),box=new T.Box3(),size=new T.Vector3();
+    const addTpl=(o,isRock)=>{
+      if(!o.geometry)return;
+      const g=o.geometry.clone();g.applyMatrix4(o.matrixWorld);g.applyMatrix4(ROT);
+      g.computeBoundingBox();g.boundingBox.getSize(size);
+      const target=isRock?1.6:5.0,k=target/Math.max(.001,size.y);g.scale(k,k,k);
+      g.computeBoundingBox();g.boundingBox.getSize(size);
+      const bb=g.boundingBox;g.translate(-(bb.min.x+bb.max.x)*.5,-bb.min.y,-(bb.min.z+bb.max.z)*.5);
+      g.computeBoundingSphere();g.userData.isFoliage=isRock?0:1;
+      const sm=o.material,map=resizeTex(sm&&sm.map);
+      if(!sm||!map)return;
+      const mat=new T.MeshLambertMaterial({map,side:T.DoubleSide,color:sm.color?sm.color.clone():0xffffff});
+      mat.shadowSide=T.DoubleSide;g.userData.natureTpl=1;mat.userData.natureTpl=1;
+      if(isRock)NATURE.rock={geo:g,mat};else NATURE.trees.push({geo:g,mat});
+    };
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse(o=>{if(o.isMesh)addTpl(o,/rock/i.test(o.name))});
+    NATURE.ready=NATURE.trees.length>0;
+    console.info('Natur-Assets geladen:',NATURE.trees.length,'Bäume'+(NATURE.rock?', 1 Fels':''));
+    return true;
+  }catch(e){console.warn('Natur-Assets nicht verfügbar',e);return false}
+})();
 function treeGeo(fc,style='pine'){
   // Facettierte, aus mehreren organischen Bauteilen zusammengesetzte Baumarten.
   // Die Geometrie wird pro Baumart einmal gebaut und danach als InstancedMesh genutzt.
@@ -16039,6 +16084,23 @@ function putI(geo,list,fy,fs,cast,v,pal,sm){
   list.forEach((t,i)=>m.setColorAt(i,pal?pal[Math.random()*pal.length|0]:new T.Color().setScalar(1-v/2+Math.random()*v)));
   m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;world.add(m);
 }
+/* Wie putI, aber mit einer fertigen GLB-Vorlage (Geometrie + Textur) statt
+   einer eingefärbten prozeduralen Geometrie. */
+function putTpl(tpl,list,fy,fs,cast,pal){
+  if(!tpl||!tpl.geo||!tpl.mat||!list||!list.length)return;
+  if(PL.length)list=list.filter(t=>t.keep||!inPool(t.x,t.y));if(!list.length)return;
+  const m=new T.InstancedMesh(tpl.geo,tpl.mat,list.length),o=new T.Object3D();
+  list.forEach((t,i)=>{
+    o.position.set(t.x,tH(t.x,t.y),t.y);
+    const vv=.8+((i*7919)%100)/100*.45,ww=.85+((i*104729)%100)/100*.35;
+    o.scale.set(t.r*fs*ww,t.r*fy*vv,t.r*fs*ww);
+    o.rotation.set((((i*31)%7)-3)*.012,i*1.7,(((i*17)%7)-3)*.012);
+    o.updateMatrix();m.setMatrixAt(i,o.matrix);
+  });
+  m.frustumCulled=false;m.castShadow=!!cast;m.receiveShadow=!!cast;
+  list.forEach((t,i)=>m.setColorAt(i,pal?pal[Math.random()*pal.length|0]:new T.Color().setScalar(.9+Math.random()*.16)));
+  m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;world.add(m);
+}
 let scatSpan=null,scatScale=1,scatBiomeRamp=null,propBiomeRamp=null;
 /* Endlos: Kleindeko, Wahrzeichen und Häuser werden pro Biomzone gebaut. propSpan
    begrenzt die Zufallspunkte auf den Abschnitt dieser Zone, propScale hält die
@@ -16072,6 +16134,17 @@ function scat(n,a,b,mm){
 function stdTrees(list,b,fc){
   addTreeColliders(list.filter(t=>!inPool(t.x,t.y)),.62,2,20);
   const T3=[[],[],[]];list.forEach(t=>{const r=Math.random();T3[r<.5?0:r<.8?1:2].push(t)});
+  /* Das neue Natur-Pack ersetzt die drei Standardformen. Herbst und Eis behalten
+     ihre prozeduralen Farben, weil die GLB-Texturen grün sind. */
+  if(NATURE.ready&&NATURE.trees.length&&b&&b.style!=='autumn'&&b.style!=='ice'){
+    const TPn=['#ffffff','#f4ffe8','#e9f7dc','#f7f4e8','#e6f0e2'].map(s=>new T.Color(s)),tpls=NATURE.trees,n=tpls.length;
+    let seed=0;const nm=(b&&b.n)||'';for(let i=0;i<nm.length;i++)seed=(seed*31+nm.charCodeAt(i))>>>0;
+    const pick=k=>tpls[(seed+k*4)%n];
+    putTpl(pick(0),T3[0],1.08,.88,1,TPn);
+    putTpl(pick(1),T3[1],1.02,.92,1,TPn);
+    putTpl(pick(2),T3[2],1.00,.86,1,TPn);
+    return;
+  }
   const groundTone=new T.Color((b&&b.g)||(BI&&BI.g)||'#5f9048'),groveBase=fc.clone().lerp(groundTone,.18);
   const fcs=[groveBase,groveBase.clone().offsetHSL(.018,.015,.045),groveBase.clone().offsetHSL(-.02,-.025,-.045)],TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
   // Drei neue Grundformen werden gemischt, damit der Wald nicht aus Klonen besteht.
@@ -16086,7 +16159,13 @@ function stdDeco(fc,kd){
   const decoBushes=scat(4200,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
   putI(mgeo([[new T.IcosahedronGeometry(1,1),.6,bc,1.2,1],[new T.IcosahedronGeometry(.7,1),1,bc.clone().offsetHSL(0,0,.05),1,1]]),decoBushes,.7,1,0,.5,TP,1);
   const looseRocks=scat(2600,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
-  putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
+  /* Das GLB-Felsmodell ist deutlich detaillierter als die Dodekaeder; für die
+     Masse bleibt die günstige Geometrie, jeder neunte Brocken wird das Modell. */
+  if(NATURE.rock){
+    const bigRocks=[],smallRocks=[];looseRocks.forEach((t,i)=>(i%9===0?bigRocks:smallRocks).push(t));
+    putTpl(NATURE.rock,bigRocks,.6,.9,1);
+    putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),smallRocks,.6,.9,1,.5);
+  }else putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
   if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(6000,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
   if(kd!=='snow'&&kd!=='ice')putI(mgeo([[new T.CylinderGeometry(1,1,1.7,8).rotateZ(Math.PI/2),.95,C('#f2c75c'),1.9,1]]),scat(180,HW+24,HW+170,[5,8]),1,1,1,.3);
   const po=[];const plo=scatSpan?Math.max(4,scatSpan[0]):4,phi=scatSpan?Math.min(pts.length-4,scatSpan[1]):pts.length-4;
@@ -17876,6 +17955,9 @@ window.updateResearchGateModelStatus=function(g,ok){
 };
 
 async function build(){
+  /* Natur-Pack vor dem Vegetationsaufbau abwarten; ein Timeout verhindert,
+     dass ein fehlendes Asset den Etappenstart blockiert. */
+  try{await Promise.race([natureReady,new Promise(r=>setTimeout(r,2600))])}catch(e){}
   // Shaderprogramme werden pro Biom einmal vorgewärmt und danach vom Renderer wiederverwendet.
   shadersWarm=shadersWarmBiomes.has((endlessRun?'endless':(BI&&BI.n?BI.n:'default'))+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open'));
   endlessTint=null;endlessMapBlend=null;endlessMapBlendDoneZone=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
@@ -17883,7 +17965,7 @@ async function build(){
   cameraBlockers=[];
   if(world){
     const geos=new Set(),mats=new Set();
-    world.traverse(o=>{if(o.isInstancedMesh&&typeof o.dispose==='function')o.dispose();if(o.geometry&&!geos.has(o.geometry)){geos.add(o.geometry);o.geometry.dispose();}if(o.material){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!mats.has(m)){mats.add(m);if(m.map)m.map.dispose();m.dispose();}}});
+    world.traverse(o=>{if(o.isInstancedMesh&&typeof o.dispose==='function')o.dispose();if(o.geometry&&!(o.geometry.userData&&o.geometry.userData.natureTpl)&&!geos.has(o.geometry)){geos.add(o.geometry);o.geometry.dispose();}if(o.material){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!(m.userData&&m.userData.natureTpl)&&!mats.has(m)){mats.add(m);if(m.map)m.map.dispose();m.dispose();}}});
     S.remove(world);
   }
   if(gnd.material.map)gnd.material.map.dispose();
