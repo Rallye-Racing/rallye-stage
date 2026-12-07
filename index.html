@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v167 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v178 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -22638,9 +22638,9 @@ function pitCamTick(y){
     const bt=pitEase(PITCAM.blend);
     const ca=car.a,fx=Math.cos(ca),fz=Math.sin(ca),rx=-Math.sin(ca),rz=Math.cos(ca);
     const tt=inPit?Math.min(1,pitElapsed/Math.max(.1,pitDuration)):1,e=pitEase(tt);
-    /* Tiefe 3/4-Seitenansicht, die vom Vorderwagen langsam zum Tankstutzen
-       hinten schwenkt, statt einer hohen Totale von schräg hinten. */
-    const side=-34-5*e,along=7-25*e,high=23+2.5*Math.sin(Math.PI*tt);
+    /* Weite 3/4-Seitenansicht: deutlich weiter weg als die frühere Nahaufnahme,
+       damit die komplette Crew und das Auto im Bild bleiben. */
+    const side=-64-6*e,along=6-30*e,high=31+3*Math.sin(Math.PI*tt);
     PITCAM.pos.set(car.x+fx*along+rx*side,y+high,car.y+fz*along+rz*side);
     PITCAM.tgt.set(car.x+fx*(1.5-7*e),y+8+PITV.lift*.45,car.y+fz*(1.5-7*e));
     cam3.getWorldDirection(PITCAM.dir);
@@ -22648,7 +22648,7 @@ function pitCamTick(y){
     PITCAM.mix.copy(PITCAM.look).lerp(PITCAM.tgt,bt);
     cam3.position.lerp(PITCAM.pos,bt);
     const normalFov=Number.isFinite(MFX.fov)&&MFX.fov>0?MFX.fov:40;
-    const fov=normalFov+(46-normalFov)*bt;
+    const fov=normalFov+(54-normalFov)*bt;
     if(Math.abs(cam3.fov-fov)>.01){cam3.fov=fov;cam3.updateProjectionMatrix()}
     cam3.lookAt(PITCAM.mix);
   }catch(e){}
