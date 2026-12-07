@@ -2018,10 +2018,11 @@ let envWxA=0,envWxB=0,envTodA=0,envTodB=0,envMix=1,envMixStart=0,envWxAt=0,envTo
 let endlessZoneGrid=null,endlessBgSync=null,endlessGrassSync=null,endlessBgZone=-1,endlessGrassOn=true;
 
 /* Power-Scaling: Upgrade-Stufen wirken schwächer, Grundtempo ist niedriger */
-/* v174: Das ganze Tempo-Paket liegt 50 % höher – Endgeschwindigkeit (SPD_K),
+/* v176: Das Auto fährt 20 % langsamer – Endgeschwindigkeit (SPD_K),
    Beschleunigung (ACC_BASE) und Rückwärtsgang (REV_MAX) skalieren gemeinsam,
-   damit sich das Auto durchgehend schneller anfühlt statt nur oben herauszuziehen. */
-const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=330, SPD_K=1.20, REV_MAX=105;
+   damit sich das Auto durchgehend langsamer anfühlt statt nur oben herauszuziehen. */
+const CAR_SPEED_MUL=0.8;
+const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=330*CAR_SPEED_MUL, SPD_K=1.20*CAR_SPEED_MUL, REV_MAX=105*CAR_SPEED_MUL;
 /* v118: sechs echte Fahrstufen statt einer konstanten Beschleunigung.
    GEAR_TOP = Anteil am Höchsttempo, GEAR_RED = relative Zugkraft des Gangs.
    Die Drehmomentkurve hat ihr Maximum bei ~4100 U/min; darüber und darunter
@@ -6051,9 +6052,12 @@ function getCarStatsBase(fVal=fuelLoad, envMode=false){
   const ch=PARTS.chassis[equipped.chassis], chLv=1+(partLvls.chassis[equipped.chassis]-1)*LV_STEP;
   const ae=PARTS.aero[equipped.aero], aeLv=1+(partLvls.aero[equipped.aero]-1)*LV_STEP;
   const fDelta = (Math.max(0, fVal) - 50) / 100;
-  const fuelWeight = Math.max(0.86, 1 + fDelta * 0.28 * (fDelta>0 ? 1-0.5*resV('inj') : 1));
-  const fuelSpdMod = 1 - fDelta * 0.12;
-  const fuelTurnMod = 1 - fDelta * 0.08;
+  /* v176: Der Vorteil von wenig Sprit fällt deutlich geringer aus. Tankfüllung
+     bleibt spürbar (Gewicht, Tempo, Lenkung), bringt aber nur noch rund ein
+     Drittel des früheren Bonus statt Sekunden pro Etappe. */
+  const fuelWeight = Math.max(0.94, 1 + fDelta * 0.12 * (fDelta>0 ? 1-0.5*resV('inj') : 1));
+  const fuelSpdMod = 1 - fDelta * 0.04;
+  const fuelTurnMod = 1 - fDelta * 0.025;
   const tm = getTireMatch(equipped.tires, BI, weather);
   const teamPace = teamInfo().pace || 1;
   const tGrip = envMode ? tm.gripMult * tirePartFactor(equipped.tires,'gr') : ti.gr;
