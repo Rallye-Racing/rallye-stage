@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v166 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v167 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -16641,14 +16641,54 @@ function pitTex(txt,bg,fg,w,h){
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;
 }
 function pitHuman(suit){
-  const g=new T.Group(),mS=new T.MeshLambertMaterial({color:suit}),mD=new T.MeshLambertMaterial({color:'#20232a'}),mW=new T.MeshLambertMaterial({color:'#f2f2f2'});
+  /* Meißelboxen sind zu kantig: Oberkörper, Hüften, zwei Beingruppen und
+     Arme mit Handschuhen, dazu Helm mit Visier. Die Beine hängen an eigenen
+     Gelenken, damit sie beim Laufen schwingen können. */
+  const g=new T.Group();
+  const mS=new T.MeshLambertMaterial({color:suit});
+  const mD=new T.MeshLambertMaterial({color:'#1b1f25'});
+  const mP=new T.MeshLambertMaterial({color:'#2e353d'});
+  const mW=new T.MeshLambertMaterial({color:'#d7a578'});
+  const mH=new T.MeshLambertMaterial({color:'#eef2f4'});
+  const mV=new T.MeshLambertMaterial({color:'#0d1115'});
+  const mG=new T.MeshLambertMaterial({color:'#cfd6da'});
+  const mk=(geo,mat,x,y,z,par)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;par.add(m);return m};
   const body=new T.Group();g.add(body);
-  const legs=new T.Mesh(new T.BoxGeometry(5,9,8),mD);legs.position.y=4.5;g.add(legs);
-  const torso=new T.Mesh(new T.BoxGeometry(6,9,10),mS);torso.position.y=13.5;body.add(torso);
-  const head=new T.Mesh(new T.SphereGeometry(3.4,10,8),mW);head.position.y=21.4;body.add(head);
+  /* Hüfte und Gürtel */
+  mk(new T.BoxGeometry(5.4,2.4,7.2),mD,0,9.4,0,g);
+  mk(new T.BoxGeometry(5.8,1.0,7.6),mS,0,10.5,0,g);
+  /* Beine mit Knie und Schuh */
+  const legs=[];
+  for(const s of[-1,1]){
+    const lg=new T.Group();lg.position.set(0,9.2,s*1.9);g.add(lg);
+    mk(new T.BoxGeometry(2.5,4.8,3.1),mD,0,-2.4,0,lg);
+    mk(new T.BoxGeometry(2.2,4.4,2.7),mP,0,-6.8,0,lg);
+    mk(new T.BoxGeometry(3.4,1.3,2.8),mV,.5,-9.0,0,lg);
+    legs.push(lg);
+  }
+  /* Torso, Weste, Reflexstreifen, Schulterkappen */
+  mk(new T.BoxGeometry(6.3,8.2,9.8),mS,0,14.6,0,body);
+  mk(new T.BoxGeometry(6.6,4.4,10.0),mP,0,13.3,0,body);
+  mk(new T.BoxGeometry(6.7,1.0,10.1),mH,0,15.6,0,body);
+  for(const s of[-1,1]){const sh=mk(new T.SphereGeometry(2.3,8,6),mS,0,18.2,s*4.5,body);sh.scale.set(1,.8,1)}
+  /* Hals, Kopf, Helm mit Visier */
+  mk(new T.CylinderGeometry(1.1,1.3,1.8,8),mW,0,19.4,0,body);
+  mk(new T.SphereGeometry(2.75,12,10),mW,0,21.9,0,body);
+  const helm=mk(new T.SphereGeometry(3.15,14,10,0,Math.PI*2,0,Math.PI*.62),mH,0,22.0,0,body);
+  helm.scale.set(1,1.04,1.06);
+  mk(new T.BoxGeometry(1.2,1.8,4.5),mV,2.6,21.9,0,body);
+  mk(new T.BoxGeometry(1.0,1.2,1.2),mS,0,24.6,0,body);
+  /* Arme mit Oberarm, Unterarm und Handschuh */
   const arms=[];
-  for(const s of[-1,1]){const a=new T.Group();a.position.set(0,17,s*6);const m=new T.Mesh(new T.BoxGeometry(8,3,3),mS);m.position.x=4;a.add(m);body.add(a);arms.push(a)}
-  g.userData={body,arms};return g;
+  for(const s of[-1,1]){
+    const a=new T.Group();a.position.set(0,18.0,s*4.4);body.add(a);
+    mk(new T.BoxGeometry(2.4,5.2,2.5),mS,0,-2.5,0,a);
+    mk(new T.BoxGeometry(2.1,4.4,2.2),mP,0,-6.6,0,a);
+    mk(new T.SphereGeometry(1.4,8,6),mG,0,-9.1,0,a);
+    arms.push(a);
+  }
+  g.scale.setScalar(.84);
+  g.userData={body,arms,legs};return g;
 }
 function buildPitBox(){
   const sp=pitBoxSpot(),g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
@@ -16687,14 +16727,25 @@ function buildPitBox(){
   const fuelNozzle=new T.Mesh(new T.CylinderGeometry(1.1,1.1,4.6,8),lam('#d9dde0'));
   fuelNozzle.visible=false;fuelNozzle.rotation.x=Math.PI/2;g.add(fuelNozzle);
   /* Boxencrew */
+  /* Laufwege: die Jungs von der rechten Boxenseite duerfen nicht quer durchs
+     Auto schneiden. Die linken Raeder und der Tank werden um Front bzw. Heck
+     herum erreicht (via-Punkte ausserhalb der Karosserie). */
   const crew=[],spec=[
-    {r:'tire',s:'#c9302c',w:[-30,HW+16],k:[13.5,sp.lat+14]},{r:'tire',s:'#c9302c',w:[-18,HW+16],k:[-13.5,sp.lat+14]},
-    {r:'tire',s:'#c9302c',w:[18,HW+16],k:[13.5,sp.lat-14]},{r:'tire',s:'#c9302c',w:[30,HW+16],k:[-13.5,sp.lat-14]},
-    {r:'fuel',s:'#e8a83c',w:[-52,sp.lat+20],k:[-21,sp.lat-12]},{r:'sign',s:'#2e7bd6',w:[44,HW+16],k:[34,sp.lat]}
+    {r:'tire',s:'#c9302c',w:[-30,sp.lat+22],k:[13.5,sp.lat+14]},{r:'tire',s:'#c9302c',w:[-18,sp.lat+22],k:[-13.5,sp.lat+14]},
+    {r:'tire',s:'#c9302c',w:[18,sp.lat+22],k:[13.5,sp.lat-14],via:[[42,sp.lat+22],[42,sp.lat-14]]},
+    {r:'tire',s:'#c9302c',w:[30,sp.lat+22],k:[-13.5,sp.lat-14],via:[[-34,sp.lat+22],[-34,sp.lat-14]]},
+    {r:'fuel',s:'#e8a83c',w:[-52,sp.lat+20],k:[-21,sp.lat-12],via:[[-38,sp.lat+20],[-38,sp.lat-12]]},
+    {r:'sign',s:'#2e7bd6',w:[50,sp.lat+22],k:[34,sp.lat]}
   ];
   const sparkMat=new T.MeshBasicMaterial({color:'#ffcf5a'});
   spec.forEach((c,i)=>{
-    const h=pitHuman(c.s);g.add(h);const o={g:h,r:c.r,w:c.w,k:c.k,i,spark:null,sign:null};
+    const h=pitHuman(c.s);g.add(h);
+    const pts=[c.w,...(c.via||[]),c.k],seg=[];let acc=0;
+    for(let j=0;j<pts.length-1;j++){
+      const p=pts[j],q=pts[j+1],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz)||.001;
+      seg.push({x:p[0],z:p[1],dx,dz,l,acc});acc+=l;
+    }
+    const o={g:h,r:c.r,w:c.w,k:c.k,i,spark:null,sign:null,seg,pathLen:acc||1};
     h.position.set(c.w[0],0,c.w[1]);
     if(c.r==='tire'){const sk=new T.Mesh(new T.BoxGeometry(2.4,2.4,2.4),sparkMat);sk.visible=false;g.add(sk);o.spark=sk;o.hub=[c.k[0]>0?13.5:-13.5,6,c.k[1]>sp.lat?sp.lat+8.5:sp.lat-8.5]}
     if(c.r==='sign'){
@@ -16770,32 +16821,48 @@ function pitCrewTick(){
 
   /* --- Crew: Laufen, Arbeiten an Rad und Tank, Lollipop -------------------- */
   let want=0;
-  if(stopping)want=(t<pitDuration-.45)?1:0;
+  if(stopping)want=(t<pitDuration-.15)?1:0;
   else if(pitApproach)want=Math.hypot(car.x-R.cx,car.y-R.cy)<420?1:0;
-  R.cin+=(want-R.cin)*Math.min(1,dt*2.2);
+  R.cin+=(want-R.cin)*Math.min(1,dt*3.0);
   const k=R.cin*R.cin*(3-2*R.cin),moving=Math.abs(want-R.cin)>.04;
   for(const c of R.crew){
-    const x=c.w[0]+(c.k[0]-c.w[0])*k,z=c.w[1]+(c.k[1]-c.w[1])*k,gg=c.g;
-    gg.position.set(x,moving?Math.abs(Math.sin(now*14+c.i))*1.4:0,z);
-    const tx=c.k[0]-c.w[0],tz=c.k[1]-c.w[1];
-    let fx,fz;
-    if(moving){const s=want?1:-1;fx=tx*s;fz=tz*s}else if(k>.5){fx=0-x;fz=R.lat-z}else{fx=0;fz=-1}
+    const gg=c.g,D=c.seg&&c.pathLen;
+    let x=c.w[0],z=c.w[1],fx=D?c.seg[0].dx:0,fz=D?c.seg[0].dz:-1;
+    if(k>=1){x=c.k[0];z=c.k[1];fx=0-x;fz=R.lat-z}
+    else if(k>0&&D){
+      /* Position auf dem Wegpunkte-Pfad statt auf der Luftlinie. */
+      const d=k*c.pathLen;let s=c.seg[c.seg.length-1];
+      for(const q of c.seg){if(d<=q.acc+q.l){s=q;break}}
+      const u=Math.max(0,Math.min(1,(d-s.acc)/s.l));
+      x=s.x+s.dx*u;z=s.z+s.dz*u;fx=s.dx;fz=s.dz;
+    }
+    if(moving&&!want){fx=-fx;fz=-fz}
+    gg.position.set(x,moving?Math.abs(Math.sin(now*14+c.i))*1.0:0,z);
     gg.rotation.y=Math.atan2(-fz,fx);
-    const arms=gg.userData.arms;
+    const arms=gg.userData.arms,legs=gg.userData.legs||[];
+    const stride=Math.sin(now*11+c.i*1.7);
+    if(legs.length){
+      legs[0].rotation.z=moving?stride*.55:0;
+      legs[1].rotation.z=moving?-stride*.55:0;
+    }
+    const swing=moving?-stride*.35:0;
     if(c.r==='tire'){
-      const start=1.0+(c.i%4)*.06,busy=stopping&&t>=start&&t<=3.08;
+      const start=1.0+(c.i%4)*.06,busy=stopping&&t>=start&&t<=3.08&&!moving;
       const act=busy?Math.sin(now*30+c.i*1.7):0;
-      arms[0].rotation.z=busy?-.75+act*.16:0;arms[1].rotation.z=busy?-.75-act*.16:0;
+      arms[0].rotation.z=busy?1.05+act*.10:swing;
+      arms[1].rotation.z=busy?1.05-act*.10:-swing;
       gg.userData.body.rotation.z=busy?-.38+act*.05:0;gg.userData.body.position.y=busy?-3.2:0;
       if(c.spark){const on=busy&&(t<start+.4||t>start+1.1)&&k>.9&&Math.sin(now*37+c.i)>.05;c.spark.visible=on;if(on)c.spark.position.set(c.hub[0],c.hub[1]+PITV.lift+Math.random()*2,c.hub[2])}
     }else if(c.r==='fuel'){
-      const busy=stopping&&t>=1.18&&t<3.62;
-      arms[0].rotation.z=arms[1].rotation.z=busy?-.55:0;
+      const busy=stopping&&t>=1.18&&t<3.62&&!moving;
+      arms[0].rotation.z=busy?.95:swing;
+      arms[1].rotation.z=busy?.95:-swing;
       gg.userData.body.rotation.z=busy?-.16:0;gg.userData.body.position.y=busy?-1.4:0;
     }else if(c.r==='sign'){
       const go=stopping&&t>=4.82;
       c.sign.color.set(go?'#35d06a':'#e5392f');
-      arms[0].rotation.z=arms[1].rotation.z=(k>.5&&!go)?.7:-.2;
+      if(moving){arms[0].rotation.z=swing;arms[1].rotation.z=-swing}
+      else arms[0].rotation.z=arms[1].rotation.z=(k>.5&&!go)?.7:-.2;
     }
   }
 
@@ -22570,16 +22637,18 @@ function pitCamTick(y){
     }else return;
     const bt=pitEase(PITCAM.blend);
     const ca=car.a,fx=Math.cos(ca),fz=Math.sin(ca),rx=-Math.sin(ca),rz=Math.cos(ca);
-    const tt=inPit?Math.min(1,pitElapsed/Math.max(.1,pitDuration)):1;
-    const side=-42-8*tt,along=-8-24*tt,high=33+5*Math.sin(Math.PI*Math.min(1,tt));
+    const tt=inPit?Math.min(1,pitElapsed/Math.max(.1,pitDuration)):1,e=pitEase(tt);
+    /* Tiefe 3/4-Seitenansicht, die vom Vorderwagen langsam zum Tankstutzen
+       hinten schwenkt, statt einer hohen Totale von schräg hinten. */
+    const side=-34-5*e,along=7-25*e,high=23+2.5*Math.sin(Math.PI*tt);
     PITCAM.pos.set(car.x+fx*along+rx*side,y+high,car.y+fz*along+rz*side);
-    PITCAM.tgt.set(car.x+fx*2,y+11,car.y+fz*2);
+    PITCAM.tgt.set(car.x+fx*(1.5-7*e),y+8+PITV.lift*.45,car.y+fz*(1.5-7*e));
     cam3.getWorldDirection(PITCAM.dir);
     PITCAM.look.copy(cam3.position).addScaledVector(PITCAM.dir,220);
     PITCAM.mix.copy(PITCAM.look).lerp(PITCAM.tgt,bt);
     cam3.position.lerp(PITCAM.pos,bt);
     const normalFov=Number.isFinite(MFX.fov)&&MFX.fov>0?MFX.fov:40;
-    const fov=normalFov+(48-normalFov)*bt;
+    const fov=normalFov+(46-normalFov)*bt;
     if(Math.abs(cam3.fov-fov)>.01){cam3.fov=fov;cam3.updateProjectionMatrix()}
     cam3.lookAt(PITCAM.mix);
   }catch(e){}
