@@ -3100,7 +3100,7 @@ const RESEARCH=[
  {br:1,t:4,x:958,y:102,id:'engine2',ic:'⚙️',n:'Werksmotor-Programm',cost:28,tp:5,req:'kers|antilag',pen:'f',desc:'Schaltet den Hybrid-V6 frei, +3 % Leistung auf alle Motoren.'},
  {br:2,t:1,x:385,y:400,id:'lugnuts',ic:'🔩',n:'Titan-Radmuttern',cost:6,tp:0,req:null,desc:'+45 Abriss-Schwelle: Räder reißen bei Crashs seltener ab.'},
  {br:2,t:1,x:440,y:480,id:'skidplate',ic:'🛡️',n:'Crashbox',cost:7,tp:0,req:null,desc:'Fängt den ersten schweren Aufprall jedes Laufs ab (-80 % Schaden).'},
- {br:2,t:2,x:255,y:445,id:'fastpit',ic:'⏱️',n:'Schnellbetankung',cost:11,tp:1,req:'lugnuts',desc:'Endurance-Boxenstopp: 5,0 s → 3,6 s.'},
+ {br:2,t:2,x:255,y:445,id:'fastpit',ic:'⏱️',n:'Schnellbetankung',cost:11,tp:1,req:'lugnuts',desc:'Endurance-Boxenstopp: Die Crew tankt in den 5 s bis zu 10 L über die geplante Menge nach.'},
  {br:2,t:2,x:345,y:560,id:'chassis2',ic:'🏎️',n:'Verbundwerkstoffe',cost:12,tp:1,req:'skidplate',desc:'Schaltet das Verbund-Monocoque frei.'},
  {br:2,t:3,x:135,y:460,id:'fieldrep',ic:'🧰',n:'Mobile Feldreparatur',cost:18,tp:2,req:'fastpit',pen:'d',desc:'Endurance-Stopp stellt +30 % statt +15 % Zustand wieder her.'},
  {br:2,t:3,x:215,y:580,id:'aero2',ic:'🪽',n:'Windkanal-Programm',cost:19,tp:3,req:'chassis2',pen:'f',desc:'Schaltet die Windkanal-Aero frei.'},
@@ -3129,7 +3129,7 @@ RESEARCH.push(
  {br:1,t:3,x:1140,y:300,id:'torque_vec',ic:'🧭',n:'Drehmoment-Verteilung',cost:16,tp:2,req:'cooling|flywheel',pen:'f',desc:'+5 % Lenkpräzision, dafür +4 % Spritverbrauch.'},
  {br:1,t:5,x:1145,y:62,id:'works_engine',ic:'⚡',n:'Overboost',cost:46,tp:7,req:'engine2',sp:1,desc:'Push-to-Pass: Halte E, Shift oder den ⚡-Knopf. Der Energiespeicher gibt rund 3 s lang +55 % Beschleunigung und +7 % Topspeed (der Knopf gibt dabei auch Gas). Der Speicher lädt sich beim Fahren wieder auf, ohne Mehrverbrauch.'},
  {br:2,t:2,x:565,y:738,id:'composite_cage',ic:'🧱',n:'Verstärkter Käfig',cost:10,tp:1,req:'skidplate|lugnuts',desc:'-12 % Schaden bei Aufprallen.'},
- {br:2,t:3,x:100,y:500,id:'pit_crew',ic:'👷',n:'Boxencrew Pro',cost:16,tp:2,req:'fastpit',pen:'d',desc:'Endurance-Stopp 0,6 s schneller und +6 % Zustand zusätzlich pro Stopp.'},
+ {br:2,t:3,x:100,y:500,id:'pit_crew',ic:'👷',n:'Boxencrew Pro',cost:16,tp:2,req:'fastpit',pen:'d',desc:'Endurance-Stopp stellt bis zu +6 % Zustand zusätzlich wieder her.'},
  {br:2,t:5,x:95,y:738,id:'lightweight2',ic:'🔧',n:'Nano-Werkstatt',cost:46,tp:7,req:'aero2|drs',sp:1,desc:'Selbstheilende Karosserie: Nach 5 s ohne Aufprall repariert sich das Auto bis 90 % Zustand. Nach rund 9 s ruhiger Fahrt wird außerdem ein abgerissenes Rad per Ersatzrad-Katapult wieder montiert.'},
  {br:3,t:2,x:675,y:738,id:'fp_archive',ic:'🗄️',n:'Datenarchiv',cost:10,tp:1,req:'logger',desc:'Der Forschungstag bringt +2 zusätzliche FP.'},
  {br:3,t:3,x:1140,y:500,id:'sim_rig',ic:'🖥️',n:'Fahrsimulator',cost:20,tp:3,req:'jumpsens|pr_analytics',np:1,sp:1,desc:'Am Forschungstag kannst du statt der Testfahrt den Simulator starten. Du bekommst FP und TP, ohne zu fahren (4 TP und 11 FP plus Team- und Archiv-Boni), und Prototypen reifen aus. Zusätzlich +1 TP pro Testlauf (Fr/Sa).'},
@@ -4036,13 +4036,19 @@ let wmIsFreeWeekend=false, altEventActive=null, altStageIdx=0, altTrackKey='';
 let lastWeekendStage=null, globeOnNextWeekend=false;
 let altStageStartTime=0, pitDuration=5.0, pitElapsed=0, pitFuelStartElapsed=0, pitStartFuel=0, pitTargetFuel=100;
 let pitStageRank=1, pitOverallRank=1, pitStageTime=0, pitFuelPlan=100;
-/* Endurance-Boxenstopp: Tankdauer hängt von der getankten Menge ab (Strategie: leicht & schnell vs. sicher & voll) */
-function pitFuelRate(){return 100/Math.max(2.2,(resV('fastpit')?3.6:5.0)-0.6*resV('pit_crew'))} // Liter pro Sekunde
-function pitDurFor(from,to){return Math.max(1.2,Math.max(0,to-from)/pitFuelRate())}
+/* Der Boxenstopp dauert immer 5,0 s – Tankmenge und Crew-Upgrades ändern die
+   Standzeit nicht mehr. Schnellbetankung und Boxencrew verbessern stattdessen
+   den Service: mehr Sprit bzw. mehr Zustand pro Stopp. */
+const PIT_STOP_TIME=5.0;
+/* Schnellbetankung: Die Crew schafft in den 5 s bis zu 10 L mehr Sprit. */
+function pitFuelBonus(){return resV('fastpit')?10:0}
 
 /* ===== Endurance-Box: Zielline -> in die Box fahren -> animierter Boxenstopp -> naechste Etappe ===== */
 let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=null,pitBoxMoveAt=-1;
 const PIT_ZONE_L=44,PIT_ZONE_W=30;
+/* Toleranz hinter der Biomgrenze: In der Box und beim Rangieren an der Box
+   bleibt der neue Abschnitt stehen, erst weiter zurück kippt er um. */
+const ZONE_BACK_BAND=150;
 function pitBoxWanted(){return !!(wmActive&&wmIsFreeWeekend&&altEventActive&&(!endlessRun||altContinuousRun)&&altStageIdx<altEventActive.stages.length-1)}
 function pitBoxSpot(){const z=altContinuousRun?endlessZones[altStageIdx]:null;const bi=z?Math.max(z.s+8,z.e-7):Math.max(6,pts.length-5),p=pts[bi],lat=HW*.5;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
 /* Die Boxenanlage liegt in der privaten Three.js-Scope. Die Rennlogik spricht
@@ -4104,7 +4110,7 @@ function renderPitHud(){
     const opts=[Math.max(15,Math.round(tankCap*.5/5)*5),Math.max(15,Math.round(tankCap*.75/5)*5),tankCap].filter((v,i,a)=>a.indexOf(v)===i);
     el.innerHTML=head+
       '<div id="pitDist" style="font:700 16px system-ui,sans-serif;color:#fff;margin-bottom:8px">'+uiT('Fahre in die gelbe Box und halte an','Drive into the yellow box and stop')+'</div>'+
-      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+opts.map((v,i)=>'<button class="btn sm'+(pitFuelPlan===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 '+uiT('Leicht','Light'):(i===opts.length-1?'⛽ '+uiT('Voll','Full'):'⚖️ '+uiT('Mittel','Mid')))+'<br><small>'+v+' L · '+(altContinuousRun?uiT('5 s Stopp','5 s stop'):pitDurFor(car.fuel,Math.max(car.fuel,v)).toFixed(1)+' s')+'</small></button>').join('')+'</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+opts.map((v,i)=>'<button class="btn sm'+(pitFuelPlan===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 '+uiT('Leicht','Light'):(i===opts.length-1?'⛽ '+uiT('Voll','Full'):'⚖️ '+uiT('Mittel','Mid')))+'<br><small>'+v+' L · '+uiT('5 s Stopp','5 s stop')+'</small></button>').join('')+'</div>'+
       '<small style="display:block;margin-top:6px;color:#a9b8a8">'+uiT('Nächste Etappe','Next stage')+nxt+'</small>';
   }else{
     const remT=Math.max(0,pitDuration-pitElapsed),pRatio=Math.min(1,pitElapsed/Math.max(.1,pitDuration));
@@ -4126,8 +4132,8 @@ function enterPitBox(){
   car.vx*=.1;car.vy*=.1;car.z=0;car.vz=0;
   if(au)au.g.gain.setTargetAtTime(0.01,au.A.currentTime,0.05);
   pitStartFuel=car.fuel;
-  pitTargetFuel=Math.max(car.fuel,Math.min(getTankCapacity(),pitFuelPlan||getTankCapacity()));
-  pitDuration=altContinuousRun?5.0:pitDurFor(car.fuel,pitTargetFuel);
+  pitTargetFuel=Math.max(car.fuel,Math.min(getTankCapacity(),(pitFuelPlan||getTankCapacity())+pitFuelBonus()));
+  pitDuration=PIT_STOP_TIME;
   pitElapsed=0;pitFuelStartElapsed=0;pitGoT=0;
   car.wheels=[1,1,1,1];
   car.hp=Math.min(100,car.hp+15*(1+resV('fieldrep'))+6*resV('pit_crew'));
@@ -5706,7 +5712,7 @@ function endlessTick(dt){
      Farbe und HUD, damit Baumarten und Untergrund zusammenpassen. */
   if(altContinuousRun&&endlessZoneIx>0){
     const zc=endlessZones[endlessZoneIx];
-    if(zc&&endlessDist<zc.startDist){
+    if(zc&&endlessDist<zc.startDist-ZONE_BACK_BAND){
       endlessZoneIx--;
       const zb=endlessZones[endlessZoneIx];
       if(zb){
@@ -10492,9 +10498,9 @@ function renderPitstopCard(){
       '</small>'+
     '</div>'+
     '<div class="up" style="display:block;border-left:4px solid #5fd68a;margin:8px 0">'+
-      '<b>🧠 Tank-Strategie</b><small style="display:block;margin:3px 0 6px;color:#d3dccf">'+(altContinuousRun?'Der Boxenstopp dauert immer 5 Sekunden. Weniger Sprit macht das Auto leichter; eine volle Etappe braucht ~90 L (Gas wegnehmen spart).':'Weniger Sprit = kürzerer Stopp &amp; leichteres Auto, aber eine volle Etappe braucht ~90 L (Gas wegnehmen spart).')+' Leerer Tank = Notlauf mit 45 % Gas.</small>'+
+      '<b>🧠 Tank-Strategie</b><small style="display:block;margin:3px 0 6px;color:#d3dccf">'+uiT('Der Boxenstopp dauert immer 5 Sekunden. Weniger Sprit macht das Auto leichter; eine volle Etappe braucht ~90 L (Gas wegnehmen spart). Leerer Tank = Notlauf mit 45 % Gas.','The pit stop always takes 5 seconds. Less fuel makes the car lighter; a full stage needs ~90 L (lifting off saves fuel). Empty tank = limp mode at 45 % throttle.')+(resV('fastpit')?' '+uiT('Schnellbetankung: Die Crew tankt pro Stopp bis zu 10 L nach.','Quick refuelling: the crew tops up to 10 L extra per stop.'):'')+'</small>'+
       '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+
-      pitOptions.map((v,i)=>'<button class="btn sm'+(pitTargetFuel===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 Leicht':(i===pitOptions.length-1?'⛽ Voll':'⚖️ Mittel'))+'<br><small>'+v+' L · '+(altContinuousRun?'5 s Stopp':pitDurFor(0,v).toFixed(1)+' s ab leer')+'</small></button>').join('')+
+      pitOptions.map((v,i)=>'<button class="btn sm'+(pitTargetFuel===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 Leicht':(i===pitOptions.length-1?'⛽ Voll':'⚖️ Mittel'))+'<br><small>'+v+' L · '+uiT('5 s Stopp','5 s stop')+'</small></button>').join('')+
       '</div></div>'+
     qInfo;
   showCard(h);
@@ -10504,16 +10510,15 @@ function renderPitstopCard(){
 
 window.setPitFuel=function(v){
   if(state!=='pitstop'&&!pitApproach)return;
-  pitFuelPlan=Math.max(car.fuel,Math.min(getTankCapacity(),Number(v)||car.fuel));pitTargetFuel=pitFuelPlan;
+  pitFuelPlan=Math.max(car.fuel,Math.min(getTankCapacity(),Number(v)||car.fuel));
+  pitTargetFuel=Math.max(car.fuel,Math.min(getTankCapacity(),pitFuelPlan+pitFuelBonus()));
   if(state==='pitstop'){
     pitStartFuel=car.fuel;
-    if(altContinuousRun){
-      /* Tankziel anpassen, ohne die 5-Sekunden-Boxenanimation neu zu starten.
-         Der neue Füllstand wird über die verbleibende Zeit erreicht. */
-      pitFuelStartElapsed=pitElapsed;pitDuration=5.0;
-    }else{
-      pitElapsed=0;pitFuelStartElapsed=0;pitDuration=pitDurFor(car.fuel,pitTargetFuel);
-    }
+    /* Tankziel in den laufenden 5 s anpassen: in der Langstrecke ohne Neustart,
+       sonst wird der Stopp neu angesetzt. */
+    if(altContinuousRun)pitFuelStartElapsed=pitElapsed;
+    else{pitElapsed=0;pitFuelStartElapsed=0;}
+    pitDuration=PIT_STOP_TIME;
     renderPitstopCard();
   }else renderPitHud();
 };
@@ -10545,7 +10550,10 @@ window.startNextAltStage=async function(){
       BI=z.biome;trackType=z.stage?.tType||trackType;trackLenMod=z.stage?.tLen||trackLenMod;
       weather=z.stage?.weather??weather;tod=z.stage?.tod??tod;
       endlessZoneIx=altStageIdx;endlessNextChange=z.endDist;endlessTargetBiome=BI;
-      endlessDist=z.startDist+1;endlessMiniDist=endlessDist;endlessZoneBack=false;
+      /* Der Fortschritt startet dort, wo das Auto wirklich steht: in der Box
+         knapp vor der Biomgrenze, nicht schon im neuen Abschnitt. */
+      const backOff=ex?Math.max(0,z.s-ex.i)*STEP:0;
+      endlessDist=z.startDist-backOff+1;endlessMiniDist=endlessDist;endlessZoneBack=false;
       envWxA=envWxB=weather;envTodA=envTodB=tod;envMix=1;envMixStart=endlessDist;
       /* Jede neue Etappe startet mit ihrem vorgegebenen Wetter und ihrer Tageszeit.
          Die Endless-Zeitgeber werden relativ zur neuen Streckenposition neu gesetzt,
@@ -13335,7 +13343,7 @@ Object.assign(I18N.en,{
 "Push-to-Pass: Halte E, Shift oder den ⚡-Knopf. Der Energiespeicher gibt rund 3 s lang +55 % Beschleunigung und +7 % Topspeed (der Knopf gibt dabei auch Gas). Der Speicher lädt sich beim Fahren wieder auf, ohne Mehrverbrauch.": "Push-to-pass: hold E, Shift or the ⚡ button. The energy store gives about 3 s of +55 % acceleration and +7 % top speed (the button also applies throttle). It recharges while driving, with no extra fuel use.",
 "Verstärkter Käfig": "Reinforced cage",
 "-12 % Schaden bei Aufprallen.": "-12 % damage from impacts.",
-"Endurance-Stopp 0,6 s schneller und +6 % Zustand zusätzlich pro Stopp.": "Endurance stop 0.6 s faster and +6 % extra condition per stop.",
+"Endurance-Stopp stellt bis zu +6 % Zustand zusätzlich wieder her.": "Endurance stop restores up to +6 % extra condition.",
 "Nano-Werkstatt": "Nano workshop",
 "Selbstheilende Karosserie: Nach 5 s ohne Aufprall repariert sich das Auto bis 90 % Zustand. Nach rund 9 s ruhiger Fahrt wird außerdem ein abgerissenes Rad per Ersatzrad-Katapult wieder montiert.": "Self-healing bodywork: after 5 s without impact the car repairs itself up to 90 % condition. After about 9 s of calm driving a lost wheel is also refitted by spare wheel catapult.",
 "Der Forschungstag bringt +2 zusätzliche FP.": "The research day gives +2 extra RP.",
@@ -14079,7 +14087,7 @@ Object.assign(I18N.en,{
 "Titan-Radmuttern": "Titanium wheel nuts",
 "Crashbox": "Crash box",
 "Schnellbetankung": "Quick refuelling",
-"Endurance-Boxenstopp: 5,0 s → 3,6 s.": "Endurance pit stop: 5.0 s → 3.6 s.",
+"Endurance-Boxenstopp: Die Crew tankt in den 5 s bis zu 10 L über die geplante Menge nach.": "Endurance pit stop: the crew adds up to 10 L beyond the planned amount within the 5 s.",
 "Verbundwerkstoffe": "Composite materials",
 "Mobile Feldreparatur": "Mobile field repair",
 "Endurance-Stopp stellt +30 % statt +15 % Zustand wieder her.": "Endurance stop restores +30 % instead of +15 % condition.",
