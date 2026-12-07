@@ -10396,7 +10396,9 @@ window.startNextAltStage=async function(){
   altStageStartBusy=true;
   try{
     hidePitHud();pitApproach=null;pitSnap=null;
-    state='loading';document.body.classList.remove('play');window.showRaceBuildLoader();window.setRaceBuildProgress(5,uiT("Nächste Etappe wird vorbereitet …","Preparing next special stage …"));await window.nextRaceBuildFrame();
+    /* Der Streckenabschnitt wird während des regulären Boxenstopps vorbereitet.
+       Kein separater Ladebildschirm und kein erneuter Rennstart-Bildschirm. */
+    state='pitstop';
     altStageStartTime = raceClock();
     saveGame();
 
@@ -10407,9 +10409,7 @@ window.startNextAltStage=async function(){
     makeGrass();
     if(altTrackKey!==nextAltTrackKey||!pts.length){genTrack();altTrackKey=nextAltTrackKey;}
     else{for(const r of ramps)r.used=false;for(const n of notes)n.said=false;}
-    window.setRaceBuildProgress(12,uiT("3D-Strecke und Umgebung aufbauen …","Building 3D stage and surroundings …"));
     await window.ensureTrackWorldBuilt(true);
-    window.hideRaceBuildLoader();
 
     const p=pts[START_TRACK_INDEX];
     Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,fuel:Math.min(getTankCapacity(),pitTargetFuel),lowFuelWarn:false,limpWarn:false});
@@ -10417,17 +10417,17 @@ window.startNextAltStage=async function(){
     runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();
     idx=START_TRACK_INDEX;nextSplit=1;cutCd=0;cutTime=0;cutWarned=false;marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
     const wObj=WEATHERS[weather]||WEATHERS[0];
-    toast('🏁 Etappe '+(altStageIdx+1)+'/'+altEventActive.stages.length+' · '+BI.ic+' '+BI.n+' · '+wObj.ic+' '+wObj.n);
-    big('Etappe '+(altStageIdx+1));
-    say('Weiter gehts! Etappe '+(altStageIdx+1));
+    toast('🌍 Streckenabschnitt '+(altStageIdx+1)+'/'+altEventActive.stages.length+' · '+BI.ic+' '+BI.n+' · '+wObj.ic+' '+wObj.n);
+    big('Weiterfahrt');
+    say('Boxenstopp beendet. Die Rallye geht weiter.');
     state='play';
     renderQuestHUD();
     $('ov').classList.add('off');
     document.body.classList.add('play');
   }catch(err){
-    window.hideRaceBuildLoader();console.error('Etappenstart fehlgeschlagen',err);
+    window.hideRaceBuildLoader();console.error('Streckenabschnitt konnte nicht vorbereitet werden',err);
     state='pitstop';
-    toast('Die nächste Etappe konnte nicht vollständig geladen werden. Bitte erneut starten.');
+    toast('Der nächste Streckenabschnitt konnte nicht vorbereitet werden. Bitte erneut versuchen.');
     try{renderPitstopCard()}catch(_){ }
   }finally{altStageStartBusy=false;}
 };
@@ -10496,23 +10496,9 @@ function finish(){
     const overallRank = ev.standings.findIndex(s=>s.isPlayer)+1;
 
     if(!isLastStage){
-      const nextStage=ev.stages[altStageIdx+1];
-      const nextFuelRate=getCarStats(car.fuel,true).fuelRate;
-      const nextStageFuelNeed=84*(0.95+0.06*nextFuelRate)*(researched.fuel?0.96:1.0);
-      if(nextStage && car.fuel>=nextStageFuelNeed+3){
-        // Die 200-L-Verbundtank-Abstimmung kann eine komplette Etappe ohne Service-Stopp überbrücken.
-        altStageIdx++;
-        pitTargetFuel=car.fuel;
-        pitStartFuel=car.fuel;
-        pitDuration=0;
-        pitElapsed=0;
-        altStageStartTime=totalNow;
-        toast('⛽ Reichweite reicht: Tankstopp ausgelassen!');
-        say('Tankstopp ausgelassen');
-        window.startNextAltStage();
-        return;
-      }
-      /* Die Etappe ist gewertet. Jetzt muss der Fahrer selbst in die Box einfahren und anhalten. */
+      /* Jeder bisherige Etappenübergang ist jetzt ein verpflichtender Servicepunkt.
+         Auch mit großem Tank wird hier angehalten; danach geht es ohne Ladebildschirm
+         im selben Rennen mit dem nächsten Landschafts-/Biomeabschnitt weiter. */
       pitStageTime = stageTime;
       pitStageRank = currentPlayerRank;
       pitOverallRank = overallRank;
