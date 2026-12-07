@@ -4042,6 +4042,9 @@ let pitStageRank=1, pitOverallRank=1, pitStageTime=0, pitFuelPlan=100;
 const PIT_STOP_TIME=5.0;
 /* Schnellbetankung: Die Crew schafft in den 5 s bis zu 10 L mehr Sprit. */
 function pitFuelBonus(){return resV('fastpit')?10:0}
+/* Tatsächlich getankte Menge: geplante Liter plus Bonus, höchstens Tankkapazität.
+   Der Tankdialog zeigt damit genau das Ziel, das im Stopp wirklich eingefüllt wird. */
+function pitFillFor(v){return Math.max(0,Math.min(getTankCapacity(),(Number(v)||0)+pitFuelBonus()))}
 
 /* ===== Endurance-Box: Zielline -> in die Box fahren -> animierter Boxenstopp -> naechste Etappe ===== */
 let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=null,pitBoxMoveAt=-1;
@@ -4110,7 +4113,7 @@ function renderPitHud(){
     const opts=[Math.max(15,Math.round(tankCap*.5/5)*5),Math.max(15,Math.round(tankCap*.75/5)*5),tankCap].filter((v,i,a)=>a.indexOf(v)===i);
     el.innerHTML=head+
       '<div id="pitDist" style="font:700 16px system-ui,sans-serif;color:#fff;margin-bottom:8px">'+uiT('Fahre in die gelbe Box und halte an','Drive into the yellow box and stop')+'</div>'+
-      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+opts.map((v,i)=>'<button class="btn sm'+(pitFuelPlan===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 '+uiT('Leicht','Light'):(i===opts.length-1?'⛽ '+uiT('Voll','Full'):'⚖️ '+uiT('Mittel','Mid')))+'<br><small>'+v+' L · '+uiT('5 s Stopp','5 s stop')+'</small></button>').join('')+'</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+opts.map((v,i)=>'<button class="btn sm'+(pitFuelPlan===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 '+uiT('Leicht','Light'):(i===opts.length-1?'⛽ '+uiT('Voll','Full'):'⚖️ '+uiT('Mittel','Mid')))+'<br><small>'+pitFillFor(v)+' L · '+uiT('5 s Stopp','5 s stop')+'</small></button>').join('')+'</div>'+
       '<small style="display:block;margin-top:6px;color:#a9b8a8">'+uiT('Nächste Etappe','Next stage')+nxt+'</small>';
   }else{
     const remT=Math.max(0,pitDuration-pitElapsed),pRatio=Math.min(1,pitElapsed/Math.max(.1,pitDuration));
@@ -10490,7 +10493,7 @@ function renderPitstopCard(){
     '<div class="up" style="display:block;border-left:4px solid #4fd8ff;margin:8px 0">'+
       '<div style="display:flex;justify-content:space-between;align-items:center">'+
         '<b>⛽ Live-Tankstopp: <span id="pitTankTime" style="color:#4fd8ff">'+(remT>0?('Noch '+remT.toFixed(1)+' s'):'✅ Vollgetankt!')+'</span></b>'+
-        '<small id="pitFuelVal">'+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small>'+
+        '<small id="pitFuelVal">+'+Math.max(0,car.fuel-pitStartFuel).toFixed(1)+' L · '+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small>'+
       '</div>'+
       '<div class="stat-bar" style="height:10px;margin-top:6px"><i id="pitTankBar" style="width:'+Math.round(pRatio*100)+'%;background:#4fd8ff;transition:none"></i></div>'+
       '<small id="pitStatusMsg" style="display:block;margin-top:5px;color:#d3dccf">'+
@@ -10500,7 +10503,7 @@ function renderPitstopCard(){
     '<div class="up" style="display:block;border-left:4px solid #5fd68a;margin:8px 0">'+
       '<b>🧠 Tank-Strategie</b><small style="display:block;margin:3px 0 6px;color:#d3dccf">'+uiT('Der Boxenstopp dauert immer 5 Sekunden. Weniger Sprit macht das Auto leichter; eine volle Etappe braucht ~90 L (Gas wegnehmen spart). Leerer Tank = Notlauf mit 45 % Gas.','The pit stop always takes 5 seconds. Less fuel makes the car lighter; a full stage needs ~90 L (lifting off saves fuel). Empty tank = limp mode at 45 % throttle.')+(resV('fastpit')?' '+uiT('Schnellbetankung: Die Crew tankt pro Stopp bis zu 10 L nach.','Quick refuelling: the crew tops up to 10 L extra per stop.'):'')+'</small>'+
       '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'+
-      pitOptions.map((v,i)=>'<button class="btn sm'+(pitTargetFuel===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 Leicht':(i===pitOptions.length-1?'⛽ Voll':'⚖️ Mittel'))+'<br><small>'+v+' L · '+uiT('5 s Stopp','5 s stop')+'</small></button>').join('')+
+      pitOptions.map((v,i)=>'<button class="btn sm'+(pitTargetFuel===v?'':' sec')+'" onclick="setPitFuel('+v+')">'+(i===0?'🪶 Leicht':(i===pitOptions.length-1?'⛽ Voll':'⚖️ Mittel'))+'<br><small>'+pitFillFor(v)+' L · '+uiT('5 s Stopp','5 s stop')+'</small></button>').join('')+
       '</div></div>'+
     qInfo;
   showCard(h);
@@ -10530,7 +10533,7 @@ function updatePitstopLiveUI(){
   const tk=$('pitTankTime');
   if(tk) tk.textContent=remT>0?('Noch '+remT.toFixed(1)+' s'):uiT('Stopp abgeschlossen','Stop complete');
   const fv=$('pitFuelVal');
-  if(fv) fv.textContent=car.fuel.toFixed(1)+' / '+pitTargetFuel+' L';
+  if(fv) fv.textContent='+'+Math.max(0,car.fuel-pitStartFuel).toFixed(1)+' L · '+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L';
   const tb=$('pitTankBar');
   if(tb) tb.style.width=Math.round(pRatio*100)+'%';
 }
