@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v165 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v166 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -4045,6 +4045,47 @@ function pitFuelBonus(){return resV('fastpit')?10:0}
 /* Tatsächlich getankte Menge: geplante Liter plus Bonus, höchstens Tankkapazität.
    Der Tankdialog zeigt damit genau das Ziel, das im Stopp wirklich eingefüllt wird. */
 function pitFillFor(v){return Math.max(0,Math.min(getTankCapacity(),(Number(v)||0)+pitFuelBonus()))}
+/* Zeitplan der sichtbaren Boxenanimation (Sekunden ab Stillstand):
+   0,2–1,1 s aufbocken · 1,0–3,3 s Räder · 1,18–3,62 s tanken · 4,05–4,82 s absenken.
+   Der Tank füllt sich nur, solange der Schlauch angeschlossen ist. */
+const PIT_REFUEL_FROM=1.18,PIT_REFUEL_TO=3.62;
+function pitPhaseAt(t){
+  const v=Number.isFinite(t)?t:pitElapsed;
+  if(state!=='pitstop')return 'idle';
+  if(v<.95)return 'jack';
+  if(v<3.62)return 'service';
+  if(v<4.05)return 'release';
+  if(v<4.82)return 'lower';
+  return 'done';
+}
+function pitPhaseLabel(t){
+  switch(pitPhaseAt(t)){
+    case 'jack':return uiT('Aufbocken','Jacking up');
+    case 'service':return uiT('Reifen & Tanken','Tyres & fuel');
+    case 'release':return uiT('Schlauch lösen','Releasing hose');
+    case 'lower':return uiT('Absenken','Lowering');
+    case 'done':return uiT('Frei – los','Clear – go');
+    default:return uiT('Boxencrew','Pit crew');
+  }
+}
+function pitFuelPct(){
+  const base=Math.min(pitStartFuel,pitTargetFuel),span=Math.abs(pitTargetFuel-pitStartFuel);
+  if(span<.5)return 100;
+  return Math.round(Math.max(0,Math.min(1,(car.fuel-base)/span))*100);
+}
+/* Boxenstopp-Geräusche laufen in der Simulation, nicht im Renderer: so hört man
+   sie auch in der 2D-Ansicht, und ein ausgeblendetes 3D-Bild verschluckt sie nicht. */
+let pitAudioT=-1;
+function pitAudioTick(t){
+  if(!Number.isFinite(t)||t<0)return;
+  const fire=(at,fn)=>{if(pitAudioT<at&&t>=at){try{fn()}catch(e){}}};
+  fire(.2,()=>sndEvent('pitJack'));
+  fire(1.0,()=>sndEvent('pitGun'));
+  fire(1.18,()=>sndEvent('pitFuel'));
+  fire(2.48,()=>sndEvent('pitGun'));
+  fire(4.05,()=>sndEvent('pitJackDown'));
+  pitAudioT=t;
+}
 
 /* ===== Endurance-Box: Zielline -> in die Box fahren -> animierter Boxenstopp -> naechste Etappe ===== */
 let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=null,pitBoxMoveAt=-1;
@@ -4117,10 +4158,16 @@ function renderPitHud(){
       '<small style="display:block;margin-top:6px;color:#a9b8a8">'+uiT('Nächste Etappe','Next stage')+nxt+'</small>';
   }else{
     const remT=Math.max(0,pitDuration-pitElapsed),pRatio=Math.min(1,pitElapsed/Math.max(.1,pitDuration));
+    const fuelPct=pitFuelPct();
+    const chips=[['jack','🛠️',uiT('Aufbocken','Jack')],['service','🛞',uiT('Service','Service')],['release','🔌',uiT('Schlauch','Hose')],['lower','⬇️',uiT('Absenken','Lower')],['done','✅',uiT('Frei','Go')]];
     el.innerHTML=head+
       '<div style="display:flex;justify-content:space-between;align-items:center"><span>⏱️ '+uiT('Gesamtzeit','Total time')+' <b id="pitTotalTime">'+fmt(raceClock())+'</b></span><span id="pitTankTime" style="color:#4fd8ff;font-weight:700">'+(remT>0?(uiT('Noch ','')+remT.toFixed(1)+' s'):uiT('Stopp abgeschlossen','Stop complete'))+'</span></div>'+
-      '<div class="stat-bar" style="height:10px;margin:6px 0"><i id="pitTankBar" style="width:'+Math.round(pRatio*100)+'%;background:#4fd8ff;transition:none"></i></div>'+
-      '<div style="display:flex;justify-content:space-between;color:#d3dccf;font-weight:500"><span>🔧 '+uiT('Reifen & Check','Tyres & check')+'</span><small id="pitFuelVal">+'+Math.max(0,car.fuel-pitStartFuel).toFixed(1)+' L · '+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small></div>'+
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:7px;font:700 12px system-ui,sans-serif"><span id="pitPhase" style="color:#ffd23f">'+pitPhaseLabel()+'</span><small id="pitFuelVal">'+car.fuel.toFixed(1)+' L · '+uiT('Ziel','target')+' '+pitTargetFuel.toFixed(0)+' L</small></div>'+
+      '<div style="display:flex;justify-content:space-between;margin-top:6px;color:#a9b8a8;font:700 9px system-ui,sans-serif;letter-spacing:.06em"><span>⛽ '+uiT('BENZIN','FUEL')+'</span><span>'+fuelPct+' %</span></div>'+
+      '<div class="stat-bar" style="height:7px;margin:2px 0 0" title="'+uiT('Benzinstand','Fuel level')+'"><i id="pitFuelBar" style="width:'+fuelPct+'%;background:linear-gradient(90deg,#3fa7d6,#5fd68a);transition:width .12s linear"></i></div>'+
+      '<div style="display:flex;justify-content:space-between;margin-top:6px;color:#a9b8a8;font:700 9px system-ui,sans-serif;letter-spacing:.06em"><span>🔧 '+uiT('STOPP','STOP')+'</span><span>'+Math.round(pRatio*100)+' %</span></div>'+
+      '<div class="stat-bar" style="height:9px;margin:2px 0 0"><i id="pitTankBar" style="width:'+Math.round(pRatio*100)+'%;background:#ffd23f;transition:none"></i></div>'+
+      '<div id="pitPhases" style="display:flex;gap:4px;margin-top:6px">'+chips.map(c=>'<span data-pit-phase="'+c[0]+'" style="flex:1;padding:3px 2px;border-radius:6px;background:rgba(255,255,255,.06);color:#8fa08f;font:700 9px system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+c[1]+' '+c[2]+'</span>').join('')+'</div>'+
       '<small style="display:block;margin-top:6px;color:#a9b8a8">'+uiT('Nächste Etappe','Next stage')+nxt+' · 🔒 Parc Fermé</small>';
   }
 }
@@ -4146,6 +4193,8 @@ function enterPitBox(){
   state='pitstop';
   big('⛽ BOX');sndEvent('pit');
   say('Service-Stopp! Tankt automatisch nach.');
+  pitAudioT=-1;
+  try{if(typeof window.pitStopFxReset==='function')window.pitStopFxReset()}catch(e){}
   renderPitHud();
 }
 function pitApproachTick(dt){
@@ -9864,6 +9913,31 @@ function sndEvent(name,v){
       case 'planePass':sndNoise(1.0,'bandpass',2600,380,.14,1.5);sndTone('sawtooth',560,190,.85,.05);sndTone('sine',110,60,.7,.07);break;
       case 'planeEnd':sndNoise(.55,'lowpass',1600,260,.1,.8);sndTone('sine',150,64,.45,.11);break;
       case 'pit':for(let k=0;k<5;k++){sndNoise(.07,'bandpass',3100,2700,.07,2,.1+k*.11);sndTone('square',180,160,.05,.03,.1+k*.11)}break;
+      /* Boxenstopp-Sounds: Wagenheber (Pneumatik + Klick), Schlagschrauber,
+         Tankrauschen und das Ablassen des Hebers. */
+      case 'pitJack':
+        sndNoise(.34,'highpass',1500,4300,.095,.8);
+        sndNoise(.09,'bandpass',2500,1500,.12,2.6,.2);
+        sndTone('sine',120,60,.26,.12,.2);
+        sndNoise(.22,'lowpass',900,240,.05,.9,.48);
+        break;
+      case 'pitJackDown':
+        sndNoise(.5,'highpass',2700,650,.10,.9);
+        sndTone('sine',150,44,.32,.2,.26);
+        sndNoise(.16,'lowpass',760,170,.11,.8,.32);
+        break;
+      case 'pitGun':
+        for(let k=0;k<6;k++){
+          sndNoise(.05,'bandpass',2900+Math.random()*900,1200,.13,.9,k*.055);
+          sndTone('square',165+Math.random()*45,118,.04,.035,k*.055);
+        }
+        sndNoise(.4,'highpass',3500,5400,.03,.7);
+        break;
+      case 'pitFuel':
+        sndNoise(2.44,'bandpass',520,760,.075,1.4);
+        sndNoise(2.44,'lowpass',380,250,.05,.8);
+        for(let k=0;k<5;k++)sndTone('sine',Math.random()<.5?150:190,Math.random()<.5?128:210,.18,.012,k*.45);
+        break;
       case 'finish':[523.25,659.25,783.99,1046.5].forEach((f,i)=>{sndTone('triangle',f,f,.34,.13,i*.13);sndTone('sine',f*2,f*2,.22,.04,i*.13)});break;
     }
   }catch(e){}
@@ -10487,15 +10561,16 @@ function renderPitstopCard(){
 
   const h='<h1>⛽ Service- & Tankstopp · Etappe '+altStageIdx+'/'+ev.stages.length+'</h1>'+
     '<div style="display:flex;justify-content:space-between;align-items:center;background:rgba(0,0,0,.35);border-radius:12px;padding:10px 14px;margin:6px 0">'+
-      '<div style="text-align:left"><small style="color:#a9b8a8">⏱️ Durchlaufende Gesamtzeit</small><div id="pitTotalTime" style="font:400 28px Bungee,Impact,sans-serif;color:var(--accent)">'+fmt(raceClock())+'</div></div>'+
+      '<div style="text-align:left"><small style="color:#a9b8a8">⏱️ Durchlaufende Gesamtzeit</small><div id="pitCardTotalTime" style="font:400 28px Bungee,Impact,sans-serif;color:var(--accent)">'+fmt(raceClock())+'</div></div>'+
       '<div style="text-align:right"><small style="color:#a9b8a8">Etappe '+altStageIdx+' ('+fmt(pitStageTime)+')</small><br><b>Etappen-Platz '+pitStageRank+' · Gesamt: Platz '+pitOverallRank+'</b></div>'+
     '</div>'+
     '<div class="up" style="display:block;border-left:4px solid #4fd8ff;margin:8px 0">'+
       '<div style="display:flex;justify-content:space-between;align-items:center">'+
-        '<b>⛽ Live-Tankstopp: <span id="pitTankTime" style="color:#4fd8ff">'+(remT>0?('Noch '+remT.toFixed(1)+' s'):'✅ Vollgetankt!')+'</span></b>'+
-        '<small id="pitFuelVal">+'+Math.max(0,car.fuel-pitStartFuel).toFixed(1)+' L · '+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small>'+
+        '<b>⛽ Live-Tankstopp: <span id="pitCardTankTime" style="color:#4fd8ff">'+(remT>0?(uiT('Noch ','')+remT.toFixed(1)+' s'):uiT('✅ Vollgetankt!','✅ Fully fuelled!'))+'</span></b>'+
+        '<small id="pitCardFuelVal">+'+Math.max(0,car.fuel-pitStartFuel).toFixed(1)+' L · '+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L</small>'+
       '</div>'+
-      '<div class="stat-bar" style="height:10px;margin-top:6px"><i id="pitTankBar" style="width:'+Math.round(pRatio*100)+'%;background:#4fd8ff;transition:none"></i></div>'+
+      '<div class="stat-bar" style="height:10px;margin-top:6px"><i id="pitCardTankBar" style="width:'+Math.round(pRatio*100)+'%;background:#4fd8ff;transition:none"></i></div>'+
+      '<div class="stat-bar" style="height:7px;margin-top:4px"><i id="pitCardFuelBar" style="width:'+pitFuelPct()+'%;background:linear-gradient(90deg,#3fa7d6,#5fd68a);transition:width .12s linear"></i></div>'+
       '<small id="pitStatusMsg" style="display:block;margin-top:5px;color:#d3dccf">'+
         '⛽ Die Boxencrew arbeitet 5 Sekunden und bereitet <b>Etappe '+(altStageIdx+1)+' ('+nextS.biome.ic+' '+nextS.biome.n+' · '+wNext.ic+' '+wNext.n+')</b> vor. 🔒 Parc Fermé aktiv.'+
       '</small>'+
@@ -10519,23 +10594,41 @@ window.setPitFuel=function(v){
     pitStartFuel=car.fuel;
     /* Tankziel in den laufenden 5 s anpassen: in der Langstrecke ohne Neustart,
        sonst wird der Stopp neu angesetzt. */
-    if(altContinuousRun)pitFuelStartElapsed=pitElapsed;
-    else{pitElapsed=0;pitFuelStartElapsed=0;}
+    if(altContinuousRun)pitFuelStartElapsed=Math.min(pitElapsed,PIT_REFUEL_TO-.1);
+    else{
+      pitElapsed=0;pitFuelStartElapsed=0;pitAudioT=-1;
+      try{if(typeof window.pitStopFxReset==='function')window.pitStopFxReset()}catch(e){}
+    }
     pitDuration=PIT_STOP_TIME;
     renderPitstopCard();
   }else renderPitHud();
 };
 function updatePitstopLiveUI(){
-  const tt=$('pitTotalTime');
-  if(tt) tt.textContent=fmt(raceClock());
   const remT=Math.max(0,pitDuration-pitElapsed);
   const pRatio=Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
-  const tk=$('pitTankTime');
-  if(tk) tk.textContent=remT>0?('Noch '+remT.toFixed(1)+' s'):uiT('Stopp abgeschlossen','Stop complete');
-  const fv=$('pitFuelVal');
-  if(fv) fv.textContent='+'+Math.max(0,car.fuel-pitStartFuel).toFixed(1)+' L · '+car.fuel.toFixed(1)+' / '+pitTargetFuel+' L';
-  const tb=$('pitTankBar');
-  if(tb) tb.style.width=Math.round(pRatio*100)+'%';
+  const totalTxt=fmt(raceClock());
+  const timeTxt=remT>0?(uiT('Noch ','')+remT.toFixed(1)+' s'):uiT('Stopp abgeschlossen','Stop complete');
+  const fuelTxt=car.fuel.toFixed(1)+' L · '+uiT('Ziel','target')+' '+pitTargetFuel.toFixed(0)+' L';
+  const fuelWidth=pitFuelPct()+'%',progWidth=Math.round(pRatio*100)+'%';
+  /* HUD und (seltener) Fehler-/Questkarte koennen gleichzeitig im DOM stehen:
+     beide bekommen denselben Live-Wert, statt dass getElementById nur den ersten trifft. */
+  document.querySelectorAll('[id="pitTotalTime"],[id="pitCardTotalTime"]').forEach(el=>el.textContent=totalTxt);
+  document.querySelectorAll('[id="pitTankTime"],[id="pitCardTankTime"]').forEach(el=>el.textContent=timeTxt);
+  document.querySelectorAll('[id="pitFuelVal"],[id="pitCardFuelVal"]').forEach(el=>el.textContent=fuelTxt);
+  document.querySelectorAll('[id="pitTankBar"],[id="pitCardTankBar"]').forEach(el=>el.style.width=progWidth);
+  document.querySelectorAll('[id="pitFuelBar"],[id="pitCardFuelBar"]').forEach(el=>el.style.width=fuelWidth);
+  const phase=pitPhaseAt(),phaseEl=$('pitPhase');
+  if(phaseEl){const lbl=pitPhaseLabel();if(phaseEl.textContent!==lbl)phaseEl.textContent=lbl;}
+  const chips=document.querySelectorAll('#pitPhases [data-pit-phase]');
+  if(chips.length){
+    const active=phase==='idle'?'jack':phase;
+    const order=['jack','service','release','lower','done'],ai=order.indexOf(active);
+    for(const el of chips){
+      const i=order.indexOf(el.getAttribute('data-pit-phase')),on=ai>=0&&i===ai,done=ai>=0&&i<ai;
+      el.style.background=on?'rgba(255,210,63,.24)':done?'rgba(95,214,138,.16)':'rgba(255,255,255,.06)';
+      el.style.color=on?'#ffe9a8':done?'#9fe6a8':'#8fa08f';
+    }
+  }
 }
 
 let altStageStartBusy=false;
@@ -11248,8 +11341,12 @@ function update(dt){
     t+=dt;
     pitElapsed=Math.min(pitDuration, pitElapsed+dt);
     const pRatio=Math.min(1,pitElapsed/Math.max(0.1,pitDuration));
-    const fuelRatio=Math.min(1,Math.max(0,pitElapsed-pitFuelStartElapsed)/Math.max(0.1,pitDuration-pitFuelStartElapsed));
+    /* Getankt wird nur während der angeschlossenen Phase – sichtbar als
+       gleichmäßig steigender Balken, nicht über den ganzen Stopp verteilt. */
+    const refuelFrom=Math.max(PIT_REFUEL_FROM,pitFuelStartElapsed||0);
+    const fuelRatio=Math.max(0,Math.min(1,(pitElapsed-refuelFrom)/Math.max(0.1,PIT_REFUEL_TO-refuelFrom)));
     car.fuel=pitStartFuel+(pitTargetFuel-pitStartFuel)*fuelRatio;
+    pitAudioTick(pitElapsed);
     updatePitstopLiveUI();
     if(pitSnap){ /* Auto sanft in die Box-Mitte ziehen und geradestellen */
       const k=Math.min(1,dt*5);car.x+=(pitSnap.x-car.x)*k;car.y+=(pitSnap.y-car.y)*k;
@@ -16492,6 +16589,51 @@ function finish(i){
 
 /* ===== Endurance-Box (3D): Garage, gelbe Box, Boxencrew mit Animation ===== */
 let pitRig=null;
+/* Reine Darstellungsdaten der Boxensequenz. Die Rennlogik bleibt bei pitElapsed;
+   hier stehen nur Hubhöhe, Wagenheber, Radversatz und Schlauchposition. */
+const PITV={lift:0,wheelWork:false};
+const PIT_LIFT=6.2;
+function pitEase(v){v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
+window.pitStopFxReset=function(){
+  PITV.lift=0;PITV.wheelWork=false;
+  if(pitRig){
+    if(pitRig.jack)pitRig.jack.visible=false;
+    if(pitRig.nozzleMesh)pitRig.nozzleMesh.visible=false;
+    if(pitRig.hose)for(const m of pitRig.hose)m.visible=false;
+  }
+  for(const w of lanciaWheelPivots){
+    if(w.pitBase&&w.suspensionObject){
+      w.suspensionObject.position.x=w.pitBase.x;
+      w.suspensionObject.position.z=w.pitBase.z;
+      w.suspensionObject.visible=true;
+    }
+    w.pitSpin=0;
+  }
+};
+/* Richtung „aus der Radnabe nach außen“ und Basisposition der vier Radträger
+   einmalig aus der fertigen GLB-Hierarchie ableiten. */
+function preparePitWheelAnim(){
+  if(!lanciaWheelPivots.length||!car3)return;
+  car3.updateMatrixWorld(true);
+  const centerWorld=car3.getWorldPosition(new T.Vector3());
+  for(const w of lanciaWheelPivots){
+    const host=w.suspensionObject||w.node,parent=host&&host.parent;
+    if(!parent)continue;
+    parent.updateWorldMatrix(true,false);
+    const hubWorld=host.getWorldPosition(new T.Vector3());
+    const hubLocal=parent.worldToLocal(hubWorld.clone());
+    const centerLocal=parent.worldToLocal(centerWorld.clone());
+    const dir=new T.Vector3(hubLocal.x-centerLocal.x,0,hubLocal.z-centerLocal.z);
+    if(dir.lengthSq()<1e-6)dir.set(0,0,1);
+    dir.normalize();
+    const ws=new T.Vector3();parent.getWorldScale(ws);
+    const avg=(Math.abs(ws.x)+Math.abs(ws.y)+Math.abs(ws.z))/3||1;
+    w.pitDir=dir;
+    w.pitBase=host.position.clone();
+    w.pitTravel=Math.max(.5,15/Math.max(.001,avg));
+    w.pitSpin=0;
+  }
+}
 function pitTex(txt,bg,fg,w,h){
   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),lw=Math.round(Math.min(w,h)*.05);
   x.fillStyle=bg;x.fillRect(0,0,w,h);x.strokeStyle=fg;x.lineWidth=lw;x.strokeRect(lw,lw,w-2*lw,h-2*lw);
@@ -16526,17 +16668,29 @@ function buildPitBox(){
   const sg=new T.Mesh(new T.PlaneGeometry(150,26),new T.MeshBasicMaterial({map:pitTex('BOX','#c9302c','#ffffff',768,130)}));
   sg.position.set(0,58,zG-1);sg.rotation.y=Math.PI;g.add(sg);
   add(new T.BoxGeometry(190,8,3),lam('#9aa0a5'),0,4,HW+5);
-  /* Tankanlage, Reifenstapel, Pylonen */
-  const rigX=-56,rigZ=zG+14;
-  add(new T.BoxGeometry(10,34,10),lam('#c9302c'),rigX,17,rigZ);
-  add(new T.BoxGeometry(12,3,12),lam('#222'),rigX,35.5,rigZ);
+  /* Tankanlage hinter dem Auto, Reifenstapel und Pylonen an der Boxenseite */
+  const rigX=-58,rigZ=sp.lat+17;
+  add(new T.BoxGeometry(9,32,9),lam('#c9302c'),rigX,16,rigZ);
+  add(new T.BoxGeometry(11,3,11),lam('#222'),rigX,33.5,rigZ);
+  add(new T.CylinderGeometry(.9,.9,3,8),lam('#d9dde0'),rigX,30,rigZ-5);
   for(let k=0;k<3;k++)for(const x of[52,64])add(new T.CylinderGeometry(6,6,5,14),lam('#18191b'),x,2.5+k*5,zG+14);
   for(const [x,z] of[[-48,sp.lat-30],[48,sp.lat-30],[-48,sp.lat+30],[48,sp.lat+30]])add(new T.ConeGeometry(3,9,10),lam('#ff7a1a'),x,4.5,z);
+  /* Wagenheber auf der Kameraseite: Grundplatte, Teleskopsäule und Hubteller. */
+  const jack=new T.Group();jack.position.set(0,0,sp.lat-11.5);jack.visible=false;g.add(jack);
+  const addJ=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;jack.add(m);return m};
+  addJ(new T.BoxGeometry(13,1.6,8),lam('#23272a'),0,.8,0);
+  const jackCol=addJ(new T.CylinderGeometry(.85,.95,1,8),lam('#c9302c'),0,2,0);
+  const jackPad=addJ(new T.BoxGeometry(11,1.2,7),lam('#ffd23f'),0,5,0);
+  for(const sx of [-4.4,4.4]){const wheel=addJ(new T.CylinderGeometry(1.4,1.4,1.2,10),lam('#151719'),sx,1.4,-3.2);wheel.rotation.x=Math.PI/2}
+  addJ(new T.BoxGeometry(4,.5,.8),lam('#ffd23f'),3.6,3.4,0).rotation.z=-.8;
+  /* Zapfpistole am Ende des Schlauchs. */
+  const fuelNozzle=new T.Mesh(new T.CylinderGeometry(1.1,1.1,4.6,8),lam('#d9dde0'));
+  fuelNozzle.visible=false;fuelNozzle.rotation.x=Math.PI/2;g.add(fuelNozzle);
   /* Boxencrew */
   const crew=[],spec=[
     {r:'tire',s:'#c9302c',w:[-30,HW+16],k:[13.5,sp.lat+14]},{r:'tire',s:'#c9302c',w:[-18,HW+16],k:[-13.5,sp.lat+14]},
     {r:'tire',s:'#c9302c',w:[18,HW+16],k:[13.5,sp.lat-14]},{r:'tire',s:'#c9302c',w:[30,HW+16],k:[-13.5,sp.lat-14]},
-    {r:'fuel',s:'#e8a83c',w:[-44,HW+18],k:[-27,sp.lat+16]},{r:'sign',s:'#2e7bd6',w:[44,HW+16],k:[34,sp.lat]}
+    {r:'fuel',s:'#e8a83c',w:[-52,sp.lat+20],k:[-21,sp.lat-12]},{r:'sign',s:'#2e7bd6',w:[44,HW+16],k:[34,sp.lat]}
   ];
   const sparkMat=new T.MeshBasicMaterial({color:'#ffcf5a'});
   spec.forEach((c,i)=>{
@@ -16550,7 +16704,7 @@ function buildPitBox(){
     crew.push(o);
   });
   const hose=[];for(let i=0;i<9;i++){const m=new T.Mesh(new T.CylinderGeometry(.9,.9,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
-  pitRig={g,crew,hose,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,nozzle:new T.Vector3(rigX,32,rigZ-6)};
+  pitRig={g,crew,hose,jack,jackCol,jackPad,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,nozzle:new T.Vector3(rigX,32,rigZ-6)};
   return g;
 }
 const _pA=new T.Vector3(),_pB=new T.Vector3(),_pD=new T.Vector3(),_pUp=new T.Vector3(0,1,0);
@@ -16563,12 +16717,63 @@ function pitCrewTick(){
   }
   const R=pitRig;if(!R||!R.g.parent)return;
   const dt=Math.min(.05,frameDt),now=performance.now()*.001,st=state;
-  const stopping=st==='pitstop',p=stopping?Math.min(1,pitElapsed/Math.max(.1,pitDuration)):0;
+  const stopping=st==='pitstop';
+  const t=stopping?Math.min(pitDuration+1.2,pitElapsed):0;
+
+  /* --- Aufbocken / Absenken: Karosserie hebt sich, Räder hängen frei ------- */
+  let lift=0;
+  if(stopping){
+    if(t<.2)lift=0;
+    else if(t<1.1)lift=PIT_LIFT*pitEase((t-.2)/.9);
+    else if(t<4.05)lift=PIT_LIFT;
+    else if(t<4.82)lift=PIT_LIFT*(1-pitEase((t-4.05)/.77));
+    else lift=0;
+  }
+  PITV.lift=lift;
+  if(R.jack){
+    R.jack.visible=stopping&&t>.08&&t<4.92;
+    if(R.jack.visible){
+      const padY=4.5+lift;
+      if(R.jackPad)R.jackPad.position.y=padY;
+      if(R.jackCol){const h=Math.max(.4,padY-1.6);R.jackCol.scale.y=h;R.jackCol.position.y=1.6+h*.5}
+    }
+  }
+
+  /* --- Reifenwechsel: lösen, abnehmen, aufsetzen, festziehen --------------- */
+  if(stopping&&lanciaWheelPivots.length){
+    PITV.wheelWork=true;
+    for(let i=0;i<lanciaWheelPivots.length;i++){
+      const w=lanciaWheelPivots[i],host=w.suspensionObject;
+      if(!host||!w.pitBase||!w.pitDir)continue;
+      const t0=1.0+i*.06,tOut=t0+.36,tIn=t0+1.12,tSet=tIn+.36;
+      let off=0,vis=true,spin=0;
+      if(t>=t0&&t<tOut){off=w.pitTravel*pitEase((t-t0)/.36);spin=-1}
+      else if(t>=tOut&&t<tIn){off=w.pitTravel;vis=false}
+      else if(t>=tIn&&t<tSet)off=w.pitTravel*(1-pitEase((t-tIn)/.36));
+      else if(t>=tSet&&t<tSet+.42)spin=1;
+      host.position.x=w.pitBase.x+w.pitDir.x*off;
+      host.position.z=w.pitBase.z+w.pitDir.z*off;
+      host.visible=vis;
+      w.pitSpin=(w.pitSpin||0)+(spin?spin*dt*30:0);
+      if(!spin)w.pitSpin*=Math.exp(-dt*9);
+    }
+  }else if(!stopping&&PITV.wheelWork&&lanciaWheelPivots.length){
+    PITV.wheelWork=false;
+    for(const w of lanciaWheelPivots){
+      if(!w.pitBase||!w.suspensionObject)continue;
+      w.suspensionObject.position.x=w.pitBase.x;
+      w.suspensionObject.position.z=w.pitBase.z;
+      w.suspensionObject.visible=true;
+      w.pitSpin=0;
+    }
+  }
+
+  /* --- Crew: Laufen, Arbeiten an Rad und Tank, Lollipop -------------------- */
   let want=0;
-  if(stopping)want=(pitElapsed<pitDuration-.5)?1:0;
+  if(stopping)want=(t<pitDuration-.45)?1:0;
   else if(pitApproach)want=Math.hypot(car.x-R.cx,car.y-R.cy)<420?1:0;
   R.cin+=(want-R.cin)*Math.min(1,dt*2.2);
-  const k=R.cin*R.cin*(3-2*R.cin),moving=Math.abs(want-R.cin)>.04,working=stopping&&p>.06&&p<.93;
+  const k=R.cin*R.cin*(3-2*R.cin),moving=Math.abs(want-R.cin)>.04;
   for(const c of R.crew){
     const x=c.w[0]+(c.k[0]-c.w[0])*k,z=c.w[1]+(c.k[1]-c.w[1])*k,gg=c.g;
     gg.position.set(x,moving?Math.abs(Math.sin(now*14+c.i))*1.4:0,z);
@@ -16578,20 +16783,41 @@ function pitCrewTick(){
     gg.rotation.y=Math.atan2(-fz,fx);
     const arms=gg.userData.arms;
     if(c.r==='tire'){
-      const act=working?Math.sin(now*28+c.i*1.7):0;
-      arms[0].rotation.z=working?-.7+act*.18:0;arms[1].rotation.z=working?-.7-act*.18:0;
-      gg.userData.body.rotation.z=working?-.35+act*.05:0;gg.userData.body.position.y=working?-3:0;
-      if(c.spark){const on=working&&k>.9&&Math.sin(now*37+c.i)>.1;c.spark.visible=on;if(on)c.spark.position.set(c.hub[0],c.hub[1]+Math.random()*2,c.hub[2])}
+      const start=1.0+(c.i%4)*.06,busy=stopping&&t>=start&&t<=3.08;
+      const act=busy?Math.sin(now*30+c.i*1.7):0;
+      arms[0].rotation.z=busy?-.75+act*.16:0;arms[1].rotation.z=busy?-.75-act*.16:0;
+      gg.userData.body.rotation.z=busy?-.38+act*.05:0;gg.userData.body.position.y=busy?-3.2:0;
+      if(c.spark){const on=busy&&(t<start+.4||t>start+1.1)&&k>.9&&Math.sin(now*37+c.i)>.05;c.spark.visible=on;if(on)c.spark.position.set(c.hub[0],c.hub[1]+PITV.lift+Math.random()*2,c.hub[2])}
     }else if(c.r==='fuel'){
-      arms[0].rotation.z=arms[1].rotation.z=working?-.5:0;
+      const busy=stopping&&t>=1.18&&t<3.62;
+      arms[0].rotation.z=arms[1].rotation.z=busy?-.55:0;
+      gg.userData.body.rotation.z=busy?-.16:0;gg.userData.body.position.y=busy?-1.4:0;
     }else if(c.r==='sign'){
-      const go=stopping&&p>=.93;
+      const go=stopping&&t>=4.82;
       c.sign.color.set(go?'#35d06a':'#e5392f');
       arms[0].rotation.z=arms[1].rotation.z=(k>.5&&!go)?.7:-.2;
     }
   }
-  const show=stopping&&k>.7&&p<.96;
-  _pB.set(-16,10,R.lat+10);
+
+  /* --- Tankanlage: Schlauch andocken, Tankstutzen am Heck links ------------ */
+  let dock=0;
+  if(stopping){
+    if(t>=.95&&t<1.18)dock=pitEase((t-.95)/.23);
+    else if(t>=1.18&&t<3.62)dock=1;
+    else if(t>=3.62&&t<3.9)dock=1-pitEase((t-3.62)/.28);
+  }
+  /* Der Tankstutzen steigt mit der Karosserie: Andockpunkt folgt dem Hub. */
+  const hoseEndX=-20,hoseEndY=9+PITV.lift,hoseEndZ=R.lat-10;
+  const parkX=-26,parkY=17,parkZ=R.lat+12;
+  if(R.nozzleMesh){
+    R.nozzleMesh.visible=stopping&&dock>.03;
+    if(R.nozzleMesh.visible){
+      R.nozzleMesh.position.set(parkX+(hoseEndX-parkX)*dock,parkY+(hoseEndY-parkY)*dock,parkZ+(hoseEndZ-parkZ)*dock);
+      R.nozzleMesh.rotation.set(Math.PI/2,.35*dock,0);
+    }
+  }
+  const show=stopping&&dock>.01;
+  _pB.set(parkX+(hoseEndX-parkX)*dock,parkY+(hoseEndY-parkY)*dock,parkZ+(hoseEndZ-parkZ)*dock);
   for(let i=0;i<R.hose.length;i++){
     const m=R.hose[i];m.visible=show;if(!show)continue;
     const u0=i/R.hose.length,u1=(i+1)/R.hose.length,sag=u=>-8*Math.sin(Math.PI*u);
@@ -16599,6 +16825,8 @@ function pitCrewTick(){
     const e=R.nozzle.clone().lerp(_pB,u1);e.y+=sag(u1);
     pitSeg(m,_pA,e);
   }
+
+
   if(stopping||pitApproach||R.cin>.01){try{R.g.updateMatrixWorld(true)}catch(e){}}
 }
 
@@ -18440,7 +18668,7 @@ function carFx(){
     for(const w of lanciaWheelPivots){
       // GLB left/right pivots mirror their axle directions; compensate so
       // all four tires roll in the same world-space direction.
-      spinQ.setFromAxisAngle(localAxle,lanciaWheelSpin*w.spinSign);
+      spinQ.setFromAxisAngle(localAxle,lanciaWheelSpin*w.spinSign+(w.pitSpin||0));
       w.node.quaternion.copy(w.base).multiply(spinQ);
       // Only front wheels steer. neutralSteer removes the baked-in ~15° toe
       // angle from the source GLB; the animated input is added on top of that
@@ -18455,7 +18683,7 @@ function carFx(){
   if(lanciaModelReady&&lanciaFitGroup&&lanciaWheelPivots.length){
     const now=performance.now()*.001,pace=Math.min(1,sp/920),rough=BI.asphalt?.42:BI.ice?.62:1,air=Math.max(0,Math.min(1,(car.z||0)/135));
     const bodyBounce=(Math.sin(now*(6+pace*4))*.007+Math.sin(now*(11+pace*7)+.7)*.003)*rough*(.22+pace);
-    lanciaFitGroup.position.y=lanciaFitBaseY+bodyBounce;
+    lanciaFitGroup.position.y=lanciaFitBaseY+bodyBounce+PITV.lift;
     lanciaFitGroup.rotation.x=Math.sin(now*2.7)*.0025*rough*pace;
     lanciaFitGroup.rotation.z=Math.max(-1,Math.min(1,st))*-.013+Math.sin(now*3.4)*.0015*rough*pace;
     // Alle Upgrades sind direkte Kinder des Fit-/Karosserieträgers. Sie erben
@@ -18466,7 +18694,7 @@ function carFx(){
       const axleLoad=(w.front?1:-.62)*st*.0045*pace;
       const bump=Math.sin(now*(8+pace*7)+w.phase)*(.004+pace*.009)*rough;
       const droop=-air*.018;
-      w.suspensionObject.position.y=w.suspensionBaseY-bodyBounce+bump+axleLoad+droop;
+      w.suspensionObject.position.y=w.suspensionBaseY-bodyBounce+bump+axleLoad+droop-PITV.lift*.14;
     }
   }
   for(let wi=0;wi<WH.length;wi++){
@@ -19130,6 +19358,7 @@ function loadLanciaMainVehicle(){
         car3.scale.set(1,1,1);
         car3.add(fit);
         lanciaModelReady=true;
+        try{preparePitWheelAnim()}catch(e){console.warn('Boxenstopp-Räder',e)}
         // Falls die Garage geöffnet wurde, bevor das GLB fertig geladen war,
         // initialisiere die Vorschau sofort nach dem Modell-Load – ohne dass der
         // Nutzer erst eine andere Upgrade-Kategorie öffnen muss.
@@ -21092,7 +21321,9 @@ function render3d(){
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
     MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
-  car3.position.set(car.x,y,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
+  /* Ohne geladenes GLB traegt das Prozeduralauto den Hub; der Schatten bleibt am Boden. */
+  const pitFallbackLift=lanciaModelReady?0:PITV.lift;
+  car3.position.set(car.x,y+pitFallbackLift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
   cb+=(cav-cb)*Math.min(1,frameDt*3);MFX.cb=cb;idealCam3.set(car.x-cx*camDistance,y+chaseH*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
   // Übergabepunkt direkt in der Three.js-Kamera erfassen: cam3 ist hier lokal
   // gekapselt. So wird exakt die letzte Montage-Pose weich in die Racecam überführt.
@@ -21180,7 +21411,7 @@ function render3d(){
     cam3.setViewOffset(vw,vh,-Math.round(vw*.26),0,vw,vh);
   }
   else if(cam3.view&&cam3.view.enabled)cam3.clearViewOffset();
-  mfxCam();camOverride(y);
+  mfxCam();camOverride(y);pitCamTick(y);
   // Racecam ist beim ersten Frame nach dem Start bereits auf der Zielpose.
   updT();
   const wx=typeof weather!=='undefined'&&weather>0;updateWeatherFx();
@@ -22317,6 +22548,41 @@ function camOverride(y){
     egoDark+=(egoWant-egoDark)*Math.min(1,dt*2.2);
     cockpitUpdate(hide&&mode===1);
   }catch(e){if(!fpWarned){fpWarned=true;console.warn('Kamera-Übersteuerung fehlgeschlagen',e)}}
+}
+
+/* --- Boxenstopp-Kamera: leicht erhöhte, dynamische Seitenansicht auf Rad und
+   Tankstutzen; blendet nach dem Stopp weich in die Rennkamera zurück. --- */
+const PITCAM={on:false,blend:0,rel:0,pos:new T.Vector3(),tgt:new T.Vector3(),mix:new T.Vector3(),look:new T.Vector3(),dir:new T.Vector3()};
+function pitCamTick(y){
+  try{
+    const dt=Math.min(.05,Math.max(.001,frameDt));
+    const inPit=state==='pitstop';
+    /* Cockpit/Bumper hat nach dem Stopp Vorrang: sonst blendet die Boxenkamera
+       ueber eine bereits ausgeblendete Karosserie. Beim Etappenwechsel zuruecksetzen. */
+    if(!inPit&&(FP.mode>0||RP.active)||state==='loading'||state==='menu'){
+      PITCAM.on=false;PITCAM.blend=0;return;
+    }
+    if(inPit){PITCAM.on=true;PITCAM.rel=0;PITCAM.blend=Math.min(1,PITCAM.blend+dt/.55);}
+    else if(PITCAM.on){
+      PITCAM.rel+=dt;
+      if(PITCAM.rel>=.95){PITCAM.on=false;PITCAM.blend=0;return;}
+      PITCAM.blend=Math.max(0,1-PITCAM.rel/.95);
+    }else return;
+    const bt=pitEase(PITCAM.blend);
+    const ca=car.a,fx=Math.cos(ca),fz=Math.sin(ca),rx=-Math.sin(ca),rz=Math.cos(ca);
+    const tt=inPit?Math.min(1,pitElapsed/Math.max(.1,pitDuration)):1;
+    const side=-42-8*tt,along=-8-24*tt,high=33+5*Math.sin(Math.PI*Math.min(1,tt));
+    PITCAM.pos.set(car.x+fx*along+rx*side,y+high,car.y+fz*along+rz*side);
+    PITCAM.tgt.set(car.x+fx*2,y+11,car.y+fz*2);
+    cam3.getWorldDirection(PITCAM.dir);
+    PITCAM.look.copy(cam3.position).addScaledVector(PITCAM.dir,220);
+    PITCAM.mix.copy(PITCAM.look).lerp(PITCAM.tgt,bt);
+    cam3.position.lerp(PITCAM.pos,bt);
+    const normalFov=Number.isFinite(MFX.fov)&&MFX.fov>0?MFX.fov:40;
+    const fov=normalFov+(48-normalFov)*bt;
+    if(Math.abs(cam3.fov-fov)>.01){cam3.fov=fov;cam3.updateProjectionMatrix()}
+    cam3.lookAt(PITCAM.mix);
+  }catch(e){}
 }
 
 /* --- Aufzeichnung (30 Hz) + Highlight-Erkennung --- */
