@@ -134,6 +134,10 @@ body.cg-touch #hud #btnRow{position:relative!important;left:auto!important;right
 .w-dot.lost{background:#ff3b30;opacity:.4;transform:rotate(18deg);box-shadow:none}
 #bar{position:absolute;left:0;right:0;top:calc(var(--sat)/var(--ui));height:7px;background:rgba(0,0,0,.45)}
 #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8c00,var(--accent),#ffe066);box-shadow:0 0 12px var(--accent)}
+/* Rote Punkte markieren die Boxenstopps (Etappenenden) auf der Fortschrittsleiste. */
+#pitDots{position:absolute;left:0;right:0;top:0;height:100%;pointer-events:none}
+#pitDots span{position:absolute;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#ff2d2d;box-shadow:0 0 0 1.5px rgba(0,0,0,.6),0 0 7px rgba(255,45,45,.85)}
+body.cd-hud-off #pitDots{opacity:0!important;visibility:hidden!important}
 #notes{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;gap:7px;align-items:stretch}
 .n{background:linear-gradient(165deg,rgba(24,36,27,.92),rgba(11,18,13,.95));color:#fff;border-radius:12px;padding:5px 9px;text-align:center;min-width:52px;border:1px solid var(--glass-border);box-shadow:0 8px 20px rgba(0,0,0,.4)}
 .n.main{min-width:92px;padding:6px 12px;border:2px solid var(--c,#fff);box-shadow:0 10px 26px rgba(0,0,0,.55),0 0 16px color-mix(in srgb,var(--c,#fff) 35%,transparent)}
@@ -664,7 +668,7 @@ th{background:rgba(0,0,0,.25);color:var(--accent);font-weight:500;letter-spacing
 </script>
 <canvas id="c"></canvas>
 <div id="hud">
-  <div id="bar"><i id="prog"></i></div>
+  <div id="bar"><i id="prog"></i><span id="pitDots"></span></div>
   <div class="pill" id="pT"><small>Zeit</small><span id="vT">0:00.0</span></div>
   <div class="pill" id="pV"><small>km/h</small><span id="vV">0</span></div>
   <div class="pill" id="pG"><small>AUTO · Gang</small><span id="vG">1</span></div>
@@ -2020,8 +2024,11 @@ let endlessZoneGrid=null,endlessBgSync=null,endlessBgBlendSync=null,endlessGrass
 /* Power-Scaling: Upgrade-Stufen wirken schwächer, Grundtempo ist niedriger */
 /* v174: Das ganze Tempo-Paket liegt 50 % höher – Endgeschwindigkeit (SPD_K),
    Beschleunigung (ACC_BASE) und Rückwärtsgang (REV_MAX) skalieren gemeinsam,
-   damit sich das Auto durchgehend schneller anfühlt statt nur oben herauszuziehen. */
-const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=330, SPD_K=1.20, REV_MAX=105;
+   damit sich das Auto durchgehend schneller anfühlt statt nur oben herauszuziehen.
+   v177: Das Auto fährt 20 % langsamer – derselbe gemeinsame Faktor auf alle drei
+   Werte, damit sich das Auto durchgehend langsamer anfühlt statt nur oben herauszuziehen. */
+const CAR_SPEED_MUL=0.8;
+const LV_STEP=0.022, LV_TOP=0.016, ACC_BASE=330*CAR_SPEED_MUL, SPD_K=1.20*CAR_SPEED_MUL, REV_MAX=105*CAR_SPEED_MUL;
 /* v118: sechs echte Fahrstufen statt einer konstanten Beschleunigung.
    GEAR_TOP = Anteil am Höchsttempo, GEAR_RED = relative Zugkraft des Gangs.
    Die Drehmomentkurve hat ihr Maximum bei ~4100 U/min; darüber und darunter
@@ -4050,6 +4057,17 @@ function moveContinuousPitBox(){
     }
     if(typeof window.moveEndurancePitBox==='function')window.moveEndurancePitBox(pitBoxSpot(),false);
   }catch(e){console.warn('Boxenanlage konnte nicht versetzt werden',e)}
+}
+/* Rote Punkte in der Fortschrittsleiste: Jedes Etappenende ist im Etappenrennen
+   ein Boxenstopp; das letzte Ende ist die Ziellinie und bleibt ohne Punkt. */
+function updatePitDots(){
+  const box=document.getElementById('pitDots');if(!box)return;
+  const zones=(altContinuousRun&&endlessZones.length>1)?endlessZones:[];
+  const total=zones.length?Math.max(1,zones[zones.length-1].endDist):1;
+  const sig=zones.length?zones.slice(0,-1).map(z=>Math.round(z.endDist/total*1000)).join(','):'';
+  if(box.dataset.sig===sig)return;
+  box.dataset.sig=sig;
+  box.innerHTML=zones.length?zones.slice(0,-1).map(z=>'<span style="left:'+(z.endDist/total*100).toFixed(2)+'%"></span>').join(''):'';
 }
 function hidePitHud(){const el=document.getElementById('pitHud');if(el)el.style.display='none';pitHudOn=false}
 function renderPitHud(){
@@ -12919,6 +12937,7 @@ function draw(){
     if(altContinuousRun){const total=Math.max(1,endlessZones.length?endlessZones[endlessZones.length-1].endDist:1);pw=Math.max(0,Math.min(100,endlessDist/total*100)).toFixed(1)+'%'}else if(endlessRun){const z=endlessZones[endlessZoneIx];const base=z?z.startDist:0,span=Math.max(1,endlessNextChange-base);pw=Math.max(0,Math.min(100,(endlessDist-base)/span*100)).toFixed(1)+'%'}
     else pw=Math.min(100,idx/finIdx*100).toFixed(1)+'%';
     if(hc.pg!==pw){hc.pg=pw;$('prog').style.width=pw}}
+  updatePitDots();
   {const mc=mmCtx,B=mmB;if(mc){mc.clearRect(0,0,130,130);if(mmBg)mc.drawImage(mmBg,0,0);if(resDay)for(const g of resDay.gates){mc.fillStyle=g.done?(g.ok?'#5fd68a':'#ff4d3d'):'#b07bff';mc.beginPath();mc.arc(10+(g.x-B.x)*B.s,10+(g.y-B.y)*B.s,3.5,0,7);mc.fill()}mc.fillStyle='#ffb21f';mc.beginPath();mc.arc(10+(car.x-B.x)*B.s,10+(car.y-B.y)*B.s,5,0,7);mc.fill()}}
   updateNotes();
 }
@@ -14806,6 +14825,7 @@ function updateHudFast(){
     if(altContinuousRun){const total=Math.max(1,endlessZones.length?endlessZones[endlessZones.length-1].endDist:1);pw=Math.max(0,Math.min(100,endlessDist/total*100)).toFixed(1)+'%'}else if(endlessRun){const z=endlessZones[endlessZoneIx];const base=z?z.startDist:0,span=Math.max(1,endlessNextChange-base);pw=Math.max(0,Math.min(100,(endlessDist-base)/span*100)).toFixed(1)+'%'}
     else pw=Math.min(100,idx/finIdx*100).toFixed(1)+'%';
     if(hc.pg!==pw){hc.pg=pw;$('prog').style.width=pw}}
+  updatePitDots();
   {const mc=mmCtx,B=mmB;if(mc){mc.clearRect(0,0,130,130);if(mmBg)mc.drawImage(mmBg,0,0);if(resDay)for(const g of resDay.gates){mc.fillStyle=g.done?(g.ok?'#5fd68a':'#ff4d3d'):'#b07bff';mc.beginPath();mc.arc(10+(g.x-B.x)*B.s,10+(g.y-B.y)*B.s,3.5,0,7);mc.fill()}mc.fillStyle='#ffb21f';mc.beginPath();mc.arc(10+(car.x-B.x)*B.s,10+(car.y-B.y)*B.s,5,0,7);mc.fill()}}
   updateNotes();
 }
