@@ -2015,7 +2015,7 @@ let endlessTargetBiome=null,endlessTint=null,endlessLineTarget=0,endlessMapBlend
 let endlessTargetColors=null;
 let endlessZones=[],endlessZoneIx=0,endlessMiniAt=0,endlessMiniDist=0;
 /* Etappenrennen werden als eine einzige Endless-Geometrie mit festen Biom-Sektoren gebaut. */
-let endlessStagePlan=[],altContinuousRun=false;
+let endlessStagePlan=[],altContinuousRun=false,endlessZoneBack=false,altGroundBlend=null,altGroundBlendT=0;
 /* Endlos-Umgebung: Wetter und Tageszeit wechseln in einer eigenen, langsamen
    Schleife und werden über Strecke überblendet (siehe endlessTick/envPair). */
 let envWxA=0,envWxB=0,envTodA=0,envTodB=0,envMix=1,envMixStart=0,envWxAt=0,envTodAt=0;
@@ -4041,7 +4041,7 @@ function pitFuelRate(){return 100/Math.max(2.2,(resV('fastpit')?3.6:5.0)-0.6*res
 function pitDurFor(from,to){return Math.max(1.2,Math.max(0,to-from)/pitFuelRate())}
 
 /* ===== Endurance-Box: Zielline -> in die Box fahren -> animierter Boxenstopp -> naechste Etappe ===== */
-let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0;
+let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=null,pitBoxMoveAt=-1;
 const PIT_ZONE_L=44,PIT_ZONE_W=30;
 function pitBoxWanted(){return !!(wmActive&&wmIsFreeWeekend&&altEventActive&&(!endlessRun||altContinuousRun)&&altStageIdx<altEventActive.stages.length-1)}
 function pitBoxSpot(){const z=altContinuousRun?endlessZones[altStageIdx]:null;const bi=z?Math.max(z.s+8,z.e-7):Math.max(6,pts.length-5),p=pts[bi],lat=HW*.5;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
@@ -4068,6 +4068,21 @@ function updatePitDots(){
   if(box.dataset.sig===sig)return;
   box.dataset.sig=sig;
   box.innerHTML=zones.length?zones.slice(0,-1).map(z=>'<span style="left:'+(z.endDist/total*100).toFixed(2)+'%"></span>').join(''):'';
+}
+/* Boden und Farbe gehören zu dem Abschnitt, in dem das Auto steht. Fährt man
+   rückwärts über eine Biomgrenze, blendet der Untergrund wieder auf das alte
+   Biom um; vorwärts übernimmt weiterhin der Vorlauf aus endlessTick. */
+function altGroundBiomeTick(dt){
+  if(!altContinuousRun||!endlessTint)return;
+  if(altGroundBlend){
+    altGroundBlendT+=dt;
+    if(altGroundBlend.update(Math.min(1,altGroundBlendT/1.3))){altGroundBlend=null;altGroundBlendT=-1;endlessTint.groundBiome=BI.n;}
+    return;
+  }
+  if(!BI||endlessTint.groundBiome===BI.n)return;
+  altGroundBlendT=-1;
+  const b=typeof window.beginEnduranceMapBlend==='function'?window.beginEnduranceMapBlend(BI,altStageIdx):null;
+  if(b){altGroundBlend=b;altGroundBlendT=0;}
 }
 function hidePitHud(){const el=document.getElementById('pitHud');if(el)el.style.display='none';pitHudOn=false}
 function renderPitHud(){
@@ -4105,6 +4120,9 @@ function enterPitBox(){
   pitApproach=null;
   const sp=pitBoxSpot();
   pitSnap={x:sp.cx,y:sp.cy,a:sp.h};
+  /* Merkt sich die eigene Box: Die nächste Etappe startet genau hier, damit das
+     Auto aus der Box herausfährt statt mitten auf der Fahrbahn zu erscheinen. */
+  pitExitSpot={x:sp.cx,y:sp.cy,h:sp.h,i:sp.i};
   car.vx*=.1;car.vy*=.1;car.z=0;car.vz=0;
   if(au)au.g.gain.setTargetAtTime(0.01,au.A.currentTime,0.05);
   pitStartFuel=car.fuel;
@@ -5647,6 +5665,9 @@ function endlessTick(dt){
     const blend=altContinuousRun?ENDURANCE_BIOME_BLEND:ENDLESS_BLEND;
     const endLead=altContinuousRun?ENDURANCE_BIOME_END_LEAD:0;
     ap=Math.max(0,Math.min(1,(endlessDist-(next.startDist-endLead-blend))/blend));
+    /* Der Vorlauf gilt nur in Fahrtrichtung: hinter der Grenze bleibt der
+       Abschnitt stehen, aus dem man gerade zurückkommt. */
+    if(endlessZoneBack)ap=0;
     /* Kulisse des nächsten Bioms rechtzeitig bauen, damit an der Grenze nichts
        nachgeladen werden muss. */
     if(ap>0&&endlessBgZone!==endlessZoneIx+1){
@@ -5661,7 +5682,7 @@ function endlessTick(dt){
         endlessMapBlend=typeof window.beginEnduranceMapBlend==='function'?window.beginEnduranceMapBlend(ahead,endlessZoneIx+1):null;
         if(!endlessMapBlend)endlessMapBlendDoneZone=endlessZoneIx+1;
       }
-      if(endlessMapBlend&&endlessMapBlend.update(ap)){endlessMapBlend=null;endlessMapBlendDoneZone=endlessZoneIx+1;}
+      if(endlessMapBlend&&endlessMapBlend.update(ap)){endlessMapBlend=null;endlessMapBlendDoneZone=endlessZoneIx+1;if(endlessTint)endlessTint.groundBiome=ahead.n;}
     }
   }
   if(endlessDist>=endlessNextChange){
@@ -5670,6 +5691,7 @@ function endlessTick(dt){
       const z=endlessZones[endlessZoneIx];
       BI=z.biome;
       endlessNextChange=z.endDist;
+      endlessZoneBack=false;
       try{document.body.classList.toggle('biome-wuste',BI.n==='Wüste')}catch(e){}
       /* Grasdichte folgt dem Biom; die Zellen werden außerhalb des Sichtbereichs nachgeladen. */
       const wantGrass=!(BI.ice||BI.n==='Schnee');
@@ -5679,6 +5701,21 @@ function endlessTick(dt){
       noteKey.i=-1; /* HUD sofort auf das neue Biom umstellen */
       endlessMiniMap(true);
     }else endlessNextChange=1e9;
+  }
+  /* Rückwärts über die Biomgrenze: Der vorige Abschnitt übernimmt wieder Boden,
+     Farbe und HUD, damit Baumarten und Untergrund zusammenpassen. */
+  if(altContinuousRun&&endlessZoneIx>0){
+    const zc=endlessZones[endlessZoneIx];
+    if(zc&&endlessDist<zc.startDist){
+      endlessZoneIx--;
+      const zb=endlessZones[endlessZoneIx];
+      if(zb){
+        BI=zb.biome;endlessNextChange=zb.endDist;endlessZoneBack=true;
+        try{document.body.classList.toggle('biome-wuste',BI.n==='Wüste')}catch(e){}
+        noteKey.i=-1;endlessMiniMap(true);
+        endlessMapBlend=null;endlessMapBlendDoneZone=-1;
+      }
+    }
   }
   /* Wetter und Tageszeit laufen unabhängig von den Biomgrenzen weiter: ein
      Wechsel beginnt erst, wenn der vorige fertig überblendet ist, und zieht
@@ -5710,6 +5747,10 @@ function endlessTick(dt){
   endlessTargetBiome=ahead;
   const kf=1-Math.exp(-dt*.5);
   for(const m of endlessTint.lines)m.opacity+=(endlessLineTarget-m.opacity)*kf;
+  altGroundBiomeTick(dt);
+  /* Die Box der letzten Etappe bleibt hinter dem Auto stehen, bis es weit
+     genug weg ist; erst dann rückt die Anlage an das nächste Etappenende. */
+  if(pitBoxMoveAt>=0&&endlessDist>=pitBoxMoveAt){pitBoxMoveAt=-1;moveContinuousPitBox();}
 }
 /* Klimazonen: Ein Biomwechsel verschiebt die Temperatur höchstens um eine
    Stufe. So folgt auf Schnee kein Wüstenbiom und auf die Wüste kein Eissee. */
@@ -10145,6 +10186,7 @@ window.start=async function(){
   try{
   clearPauseState();
   altContinuousRun=false;endlessStagePlan=[];
+  pitExitSpot=null;pitBoxMoveAt=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
   endlessRun=!!endlessMode&&!wmActive&&!resDay&&!schoolActive;
   activeQuest=questOffers.find(q=>q.id===selectedQuestId)||null;
   questOffers=[];selectedQuestId=null;
@@ -10496,11 +10538,14 @@ window.startNextAltStage=async function(){
     hidePitHud();pitApproach=null;pitSnap=null;
     if(altContinuousRun){
       const z=endlessZones[altStageIdx];if(!z)throw new Error('Nächster Streckenabschnitt fehlt');
-      const p=pts[Math.min(pts.length-2,z.s+3)];
+      /* Nach dem Stopp startet das Auto in seiner Box und fährt selbst heraus. */
+      const ex=pitExitSpot;
+      const p=pts[Math.min(pts.length-2,ex?Math.max(0,ex.i):z.s+3)];
+      const startX=ex?ex.x:p.x,startY=ex?ex.y:p.y,startA=ex?ex.h:p.h;
       BI=z.biome;trackType=z.stage?.tType||trackType;trackLenMod=z.stage?.tLen||trackLenMod;
       weather=z.stage?.weather??weather;tod=z.stage?.tod??tod;
       endlessZoneIx=altStageIdx;endlessNextChange=z.endDist;endlessTargetBiome=BI;
-      endlessDist=z.startDist+3*STEP;endlessMiniDist=endlessDist;
+      endlessDist=z.startDist+1;endlessMiniDist=endlessDist;endlessZoneBack=false;
       envWxA=envWxB=weather;envTodA=envTodB=tod;envMix=1;envMixStart=endlessDist;
       /* Jede neue Etappe startet mit ihrem vorgegebenen Wetter und ihrer Tageszeit.
          Die Endless-Zeitgeber werden relativ zur neuen Streckenposition neu gesetzt,
@@ -10512,13 +10557,15 @@ window.startNextAltStage=async function(){
       if(!altContinuousRun&&endlessGrassSync&&wantGrass!==endlessGrassOn){endlessGrassOn=wantGrass;try{endlessGrassSync(wantGrass)}catch(e){}}
       if(!endlessTint){try{makeGrass()}catch(e){}}
       noteKey.i=-1;
-      Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:Math.cos(p.h)*18,vy:Math.sin(p.h)*18,z:0,vz:0,st:0,hbSlip:0,fuel:Math.min(getTankCapacity(),pitTargetFuel),lowFuelWarn:false,limpWarn:false});
-      cam.x=p.x;cam.y=p.y;idx=z.s+3;endlessMiniMap(true);altStageStartTime=raceClock();
+      Object.assign(car,{x:startX,y:startY,a:startA,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,fuel:Math.min(getTankCapacity(),pitTargetFuel),lowFuelWarn:false,limpWarn:false});
+      cam.x=startX;cam.y=startY;idx=ex?Math.max(2,ex.i):z.s+3;endlessMiniMap(true);altStageStartTime=raceClock();
       setReverseGear(false);driveReset();cutCd=0;cutTime=0;cutWarned=false;
       runMaxRatio=0;runJumps=0;runAirFlag=false;speedHoldSeconds=0;resShield=1;resBoost=0;resBuild=0;resLaunch=0;resRunReset();
       marks=[];debris=[];fx=[];pL=pR=null;lastNoteHtml='';
       state='play';document.body.classList.add('play');$('ov').classList.add('off');renderQuestHUD();
-      moveContinuousPitBox();
+      /* Die Box bleibt erst stehen, damit man sie hinter sich sieht; sie rückt
+         erst nach den ersten Metern an das nächste Etappenende. */
+      pitBoxMoveAt=endlessDist+300;
       toast('🌍 Weiterfahrt · '+BI.ic+' '+BI.n);big('Weiterfahrt');say('Box verlassen. Die Strecke geht direkt weiter.');
       altStageStartBusy=false;return;
     }
@@ -17525,7 +17572,7 @@ window.updateResearchGateModelStatus=function(g,ok){
 async function build(){
   // Shaderprogramme werden pro Biom einmal vorgewärmt und danach vom Renderer wiederverwendet.
   shadersWarm=shadersWarmBiomes.has((endlessRun?'endless':(BI&&BI.n?BI.n:'default'))+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open'));
-  endlessTint=null;endlessMapBlend=null;endlessMapBlendDoneZone=-1;
+  endlessTint=null;endlessMapBlend=null;endlessMapBlendDoneZone=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
   researchGateVisualGroup=null;
   cameraBlockers=[];
   if(world){
@@ -17567,7 +17614,7 @@ async function build(){
     world.add(sideRibbon(-(HW-3.2),2.0,.28,lineMat));
     world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3]));
   }
-  if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats};
+  if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats,groundBiome:BI.n};
   world.add(finish(FI));
   pitRig=null;pitRigPts=null;try{if(pitBoxWanted()){pitRigPts=pts;world.add(buildPitBox())}}catch(e){console.warn('Boxenanlage',e)}
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
