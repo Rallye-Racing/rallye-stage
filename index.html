@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v168 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v169 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -15686,10 +15686,12 @@ const natureReady=(async()=>{
         return t2;
       }catch(e){return tex}
     };
-    const ROT=new T.Matrix4().makeRotationX(-Math.PI/2),box=new T.Box3(),size=new T.Vector3();
+    /* Die glTF-Node-Matrizen rechnen die Sketchfab-Quelle bereits auf Y-up um;
+       eine zusätzliche X-Drehung würde die Bäume auf die Seite legen. */
+    const box=new T.Box3(),size=new T.Vector3();
     const addTpl=(o,isRock)=>{
       if(!o.geometry)return;
-      const g=o.geometry.clone();g.applyMatrix4(o.matrixWorld);g.applyMatrix4(ROT);
+      const g=o.geometry.clone();g.applyMatrix4(o.matrixWorld);
       g.computeBoundingBox();g.boundingBox.getSize(size);
       const target=isRock?1.6:5.0,k=target/Math.max(.001,size.y);g.scale(k,k,k);
       g.computeBoundingBox();g.boundingBox.getSize(size);
