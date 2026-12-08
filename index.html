@@ -16664,9 +16664,10 @@ function finish(i){
 /* ===== Endurance-Box (3D): Garage, gelbe Box, Boxencrew mit Animation ===== */
 let pitRig=null;
 /* Reine Darstellungsdaten der Boxensequenz. Die Rennlogik bleibt bei pitElapsed;
-   hier stehen nur Hubhöhe, Wagenheber, Radversatz und Schlauchposition. */
-const PITV={lift:0,wheelWork:false};
-const PIT_LIFT=6.2;
+   hier stehen nur Radversatz und Schlauchposition. */
+const PITV={wheelWork:false};
+/* Abstand der Radschrauber seitlich außerhalb der Radmitte (Welt-Einheiten). */
+const PIT_CREW_STAND=9.2;
 function pitEase(v){v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
 /* Ablauf eines einzelnen Radwechsels in Sekunden ab Beginn des Stopps:
    Schrauben lösen → Rad abziehen → altes Rad wegtragen → neues Rad heranholen
@@ -16677,9 +16678,8 @@ function pitWheelTime(i){
   return {t0,lose:t0+.38,out:t0+.66,away:t0+1.26,in0:t0+1.32,hub:t0+1.82,seat:t0+2.10,tight:t0+2.18,done:t0+2.58};
 }
 window.pitStopFxReset=function(){
-  PITV.lift=0;PITV.wheelWork=false;
+  PITV.wheelWork=false;
   if(pitRig){
-    if(pitRig.jack)pitRig.jack.visible=false;
     if(pitRig.nozzleMesh)pitRig.nozzleMesh.visible=false;
     if(pitRig.hose)for(const m of pitRig.hose)m.visible=false;
   }
@@ -16734,7 +16734,7 @@ function pitDemoEnd(){
   pitApproach=null;pitSnap=null;pitGoT=0;
   /* Räder und Wagenheber zurücksetzen: das erledigt sonst der Crew-Tick, der
      beim Entfernen der Box nicht mehr dazu kommt. */
-  try{PITV.wheelWork=false;PITV.lift=0}catch(e){}
+  try{PITV.wheelWork=false}catch(e){}
   try{if(typeof window.pitStopFxReset==='function')window.pitStopFxReset()}catch(e){}
   state='play';
   if(pitDemoRigOwn&&pitRig){try{world.remove(pitRig.g)}catch(e){};pitRig=null;pitRigPts=null}
@@ -16875,14 +16875,6 @@ function buildPitBox(){
   add(new T.CylinderGeometry(.9,.9,3,8),lam('#d9dde0'),rigX,30,rigZ-5);
   for(let k=0;k<3;k++)for(const x of[52,64])add(new T.CylinderGeometry(6,6,5,14),lam('#18191b'),x,2.5+k*5,zG+14);
   for(const [x,z] of[[-48,sp.lat-30],[48,sp.lat-30],[-48,sp.lat+30],[48,sp.lat+30]])add(new T.ConeGeometry(3,9,10),lam('#ff7a1a'),x,4.5,z);
-  /* Wagenheber auf der Kameraseite: Grundplatte, Teleskopsäule und Hubteller. */
-  const jack=new T.Group();jack.position.set(0,0,sp.lat-11.5);jack.visible=false;g.add(jack);
-  const addJ=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;jack.add(m);return m};
-  addJ(new T.BoxGeometry(13,1.6,8),lam('#23272a'),0,.8,0);
-  const jackCol=addJ(new T.CylinderGeometry(.85,.95,1,8),lam('#c9302c'),0,2,0);
-  const jackPad=addJ(new T.BoxGeometry(11,1.2,7),lam('#ffd23f'),0,5,0);
-  for(const sx of [-4.4,4.4]){const wheel=addJ(new T.CylinderGeometry(1.4,1.4,1.2,10),lam('#151719'),sx,1.4,-3.2);wheel.rotation.x=Math.PI/2}
-  addJ(new T.BoxGeometry(4,.5,.8),lam('#ffd23f'),3.6,3.4,0).rotation.z=-.8;
   /* Zapfpistole am Ende des Schlauchs. */
   const fuelNozzle=new T.Mesh(new T.CylinderGeometry(1.1,1.1,4.6,8),lam('#d9dde0'));
   fuelNozzle.visible=false;fuelNozzle.rotation.x=Math.PI/2;g.add(fuelNozzle);
@@ -16918,7 +16910,7 @@ function buildPitBox(){
     crew.push(o);
   });
   const hose=[];for(let i=0;i<9;i++){const m=new T.Mesh(new T.CylinderGeometry(.9,.9,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
-  pitRig={g,crew,hose,jack,jackCol,jackPad,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,nozzle:new T.Vector3(rigX,32,rigZ-6)};
+  pitRig={g,crew,hose,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,nozzle:new T.Vector3(rigX,32,rigZ-6)};
   return g;
 }
 const _pA=new T.Vector3(),_pB=new T.Vector3(),_pD=new T.Vector3(),_pW=new T.Vector3(),_pUp=new T.Vector3(0,1,0);
@@ -16963,25 +16955,6 @@ function pitCrewTick(){
   const stopping=st==='pitstop';
   const t=stopping?Math.min(pitDuration+1.2,pitElapsed):0;
 
-  /* --- Aufbocken / Absenken: Karosserie hebt sich, Räder hängen frei ------- */
-  let lift=0;
-  if(stopping){
-    if(t<.2)lift=0;
-    else if(t<1.1)lift=PIT_LIFT*pitEase((t-.2)/.9);
-    else if(t<4.05)lift=PIT_LIFT;
-    else if(t<4.82)lift=PIT_LIFT*(1-pitEase((t-4.05)/.77));
-    else lift=0;
-  }
-  PITV.lift=lift;
-  if(R.jack){
-    R.jack.visible=stopping&&t>.08&&t<4.92;
-    if(R.jack.visible){
-      const padY=4.5+lift;
-      if(R.jackPad)R.jackPad.position.y=padY;
-      if(R.jackCol){const h=Math.max(.4,padY-1.6);R.jackCol.scale.y=h;R.jackCol.position.y=1.6+h*.5}
-    }
-  }
-
   /* --- Reifenwechsel: Muttern lösen, altes Rad abziehen und wegtragen,
          neuen Reifen ansetzen und festschrauben ---------------------------- */
   if(stopping&&lanciaWheelPivots.length){
@@ -16992,14 +16965,14 @@ function pitCrewTick(){
       const RR=w.pitR||5.5,VY=w.pitVy||1,U=w.pitU||1;
       const tl=pitWheelTime(i);
       const natY=host.position.y;
-      /* Höhe des Rades in diesem Frame bestimmen: das Auto steht auf dem
-         Wagenheber, das Rad hängt mit der Karosserie in der Luft. */
+      /* Höhe des Rades in diesem Frame bestimmen: beim Abziehen liegt das Rad
+         auf der Fahrbahn, beim Aufsetzen hängt es an der Nabe. */
       try{host.parent.updateWorldMatrix(true,false)}catch(e){}
       host.getWorldPosition(_pW);
       const groundY=(car3&&Number.isFinite(car3.position.y))?car3.position.y:0;
       /* Abstand zur Fahrbahn, begrenzt auf die Hubhöhe – so kann eine
          ungewöhnliche Szene das Rad nicht unter den Boden ziehen. */
-      const floor=Math.max(0,Math.min(PIT_LIFT*1.3,_pW.y-groundY-RR))*VY;
+      const floor=Math.max(0,Math.min(RR*.6,_pW.y-groundY-RR))*VY;
       const pull=RR*.50*U,carry=RR*1.20*U,lift=RR*.22*VY;
       let u=0,down=0,vis=true,fu=0,fd=0,fvis=false,rate=0;
       if(t<tl.t0){
@@ -17091,9 +17064,16 @@ function pitCrewTick(){
       const carrying=near&&t>=tl.out&&t<tl.seat;
       /* Radposition in Boxenkoordinaten – beim Tragen der umgesetzte Reifen,
          sonst die Nabe am Fahrzeug. */
-      let tireX=null,tireZ=null;
+      let tireX=null,tireZ=null,standX=c.k[0],standZ=c.k[1],sideSign=c.hub[2]>R.lat?1:-1;
       if(near&&wi>=0){
         const w=lanciaWheelPivots[wi],host=w&&w.suspensionObject;
+        /* Standpunkt aus der echten Nabe ableiten: gleiche Längsposition wie das
+           Rad, seitlich klar außerhalb der Karosserie statt auf festen Werten. */
+        if(host){
+          host.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireL);
+          sideSign=_pTireL.z>R.lat?1:-1;
+          standX=_pTireL.x;standZ=_pTireL.z+sideSign*PIT_CREW_STAND;
+        }
         const src=(w&&w.pitFresh&&w.pitFresh.visible)?w.pitFresh:host;
         if(src){
           src.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireL);
@@ -17106,11 +17086,11 @@ function pitCrewTick(){
       if(tireX!=null){
         /* Blick zum Reifen; beim Abtragen tritt er einen Schritt nach außen
            und kommt mit dem neuen Reifen wieder an die Nabe zurück. */
-        const dx=tireX-c.k[0],dz=tireZ-c.k[1],d=Math.hypot(dx,dz)||.001;
+        const dx=tireX-standX,dz=tireZ-standZ,d=Math.hypot(dx,dz)||.001;
         const follow=carrying?Math.min(5,Math.max(0,d-5.8)):0;
         const outStep=carrying?Math.sin(Math.PI*Math.max(0,Math.min(1,(t-tl.out)/Math.max(.2,tl.seat-tl.out))))*3.6:0;
-        const wantX=c.k[0]+dx/d*follow;
-        const wantZ=c.k[1]+dz/d*follow+(c.hub[2]>R.lat?outStep:-outStep);
+        const wantX=standX+dx/d*follow;
+        const wantZ=standZ+dz/d*follow+sideSign*outStep;
         const easePos=Math.min(1,dt*7);
         c.offX=(c.offX||0)+(wantX-c.k[0]-(c.offX||0))*easePos;
         c.offZ=(c.offZ||0)+(wantZ-c.k[1]-(c.offZ||0))*easePos;
@@ -17170,7 +17150,7 @@ function pitCrewTick(){
       if(c.spark){
         const on=gunOn&&Math.sin(now*37+c.i)>-.15;
         c.spark.visible=on;
-        if(on)c.spark.position.set((tireX!=null?tireX:c.hub[0])+Math.random()*1.2,c.hub[1]+PITV.lift+Math.random()*2,(tireZ!=null?tireZ:c.hub[2])+Math.random()*1.2);
+        if(on)c.spark.position.set((tireX!=null?tireX:c.hub[0])+Math.random()*1.2,c.hub[1]+Math.random()*2,(tireZ!=null?tireZ:c.hub[2])+Math.random()*1.2);
       }
     }else if(c.r==='fuel'){
       const busy=stopping&&t>=1.18&&t<3.62&&!moving;
@@ -17193,7 +17173,7 @@ function pitCrewTick(){
     else if(t>=3.62&&t<3.9)dock=1-pitEase((t-3.62)/.28);
   }
   /* Der Tankstutzen steigt mit der Karosserie: Andockpunkt folgt dem Hub. */
-  const hoseEndX=-20,hoseEndY=9+PITV.lift,hoseEndZ=R.lat-10;
+  const hoseEndX=-20,hoseEndY=9,hoseEndZ=R.lat-10;
   const parkX=-26,parkY=17,parkZ=R.lat+12;
   if(R.nozzleMesh){
     R.nozzleMesh.visible=stopping&&dock>.03;
@@ -19069,7 +19049,7 @@ function carFx(){
   if(lanciaModelReady&&lanciaFitGroup&&lanciaWheelPivots.length){
     const now=performance.now()*.001,pace=Math.min(1,sp/920),rough=BI.asphalt?.42:BI.ice?.62:1,air=Math.max(0,Math.min(1,(car.z||0)/135));
     const bodyBounce=(Math.sin(now*(6+pace*4))*.007+Math.sin(now*(11+pace*7)+.7)*.003)*rough*(.22+pace);
-    lanciaFitGroup.position.y=lanciaFitBaseY+bodyBounce+PITV.lift;
+    lanciaFitGroup.position.y=lanciaFitBaseY+bodyBounce;
     lanciaFitGroup.rotation.x=Math.sin(now*2.7)*.0025*rough*pace;
     lanciaFitGroup.rotation.z=Math.max(-1,Math.min(1,st))*-.013+Math.sin(now*3.4)*.0015*rough*pace;
     // Alle Upgrades sind direkte Kinder des Fit-/Karosserieträgers. Sie erben
@@ -19080,7 +19060,7 @@ function carFx(){
       const axleLoad=(w.front?1:-.62)*st*.0045*pace;
       const bump=Math.sin(now*(8+pace*7)+w.phase)*(.004+pace*.009)*rough;
       const droop=-air*.018;
-      w.suspensionObject.position.y=w.suspensionBaseY-bodyBounce+bump+axleLoad+droop-PITV.lift*.14;
+      w.suspensionObject.position.y=w.suspensionBaseY-bodyBounce+bump+axleLoad+droop;
     }
   }
   for(let wi=0;wi<WH.length;wi++){
@@ -21707,9 +21687,7 @@ function render3d(){
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
     MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
-  /* Ohne geladenes GLB traegt das Prozeduralauto den Hub; der Schatten bleibt am Boden. */
-  const pitFallbackLift=lanciaModelReady?0:PITV.lift;
-  car3.position.set(car.x,y+pitFallbackLift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
+  car3.position.set(car.x,y,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
   cb+=(cav-cb)*Math.min(1,frameDt*3);MFX.cb=cb;idealCam3.set(car.x-cx*camDistance,y+chaseH*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
   // Übergabepunkt direkt in der Three.js-Kamera erfassen: cam3 ist hier lokal
   // gekapselt. So wird exakt die letzte Montage-Pose weich in die Racecam überführt.
@@ -22963,7 +22941,7 @@ function pitCamTick(y){
        damit die komplette Crew und das Auto im Bild bleiben. */
     const side=-64-6*e,along=6-30*e,high=31+3*Math.sin(Math.PI*tt);
     PITCAM.pos.set(car.x+fx*along+rx*side,y+high,car.y+fz*along+rz*side);
-    PITCAM.tgt.set(car.x+fx*(1.5-7*e),y+8+PITV.lift*.45,car.y+fz*(1.5-7*e));
+    PITCAM.tgt.set(car.x+fx*(1.5-7*e),y+8,car.y+fz*(1.5-7*e));
     cam3.getWorldDirection(PITCAM.dir);
     PITCAM.look.copy(cam3.position).addScaledVector(PITCAM.dir,220);
     PITCAM.mix.copy(PITCAM.look).lerp(PITCAM.tgt,bt);
