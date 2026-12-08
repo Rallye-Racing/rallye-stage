@@ -1822,7 +1822,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyB'&&!e.repeat&&state==='play'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleReverseGear();
   /* T spielt den Boxenstopp sofort vor, damit sich die Crew-Animation ohne
      langes Etappenrennen ansehen lässt. */
-  if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)pitDemoToggle();
+  if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(window.pitDemoToggle)window.pitDemoToggle()}
 });
 addEventListener('keyup',e=>keys[e.code]=0);
 // Touch-Steuerung robust halten: Pointer-Capture verhindert, dass ein gedrücktes
@@ -4139,6 +4139,10 @@ function pitAudioTick(t){
 
 /* ===== Endurance-Box: Zielline -> in die Box fahren -> animierter Boxenstopp -> naechste Etappe ===== */
 let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=null,pitBoxMoveAt=-1;
+/* Boxenstopp-Vorschau (Taste T): Der Zustand liegt hier im äußeren Scope, weil
+   update() und der Tasten-Handler ihn lesen; gesetzt wird er von den
+   Vorschau-Funktionen in der privaten Three.js-Ebene (window.pitDemoToggle). */
+let pitDemo=false,pitDemoSave=null,pitDemoRigOwn=false;
 const PIT_ZONE_L=44,PIT_ZONE_W=30;
 /* Toleranz hinter der Biomgrenze: In der Box und beim Rangieren an der Box
    bleibt der neue Abschnitt stehen, erst weiter zurück kippt er um. */
@@ -11416,7 +11420,7 @@ function update(dt){
       pitGoT+=dt; /* Mannschaft tritt zurueck, Lollipop wird gruen */
       /* Vorschau-Stopp (Taste T): danach zurück auf die Strecke statt
          Etappenwechsel, damit der Lauf unverändert weiterläuft. */
-      if(pitDemo){pitGoT=0;pitDemoEnd();return}
+      if(pitDemo){pitGoT=0;if(window.pitDemoEnd)window.pitDemoEnd();return}
       if(pitGoT>=(altContinuousRun?0:.9)){pitGoT=0;window.startNextAltStage();}
     }
     return;
@@ -16694,7 +16698,6 @@ window.pitStopFxReset=function(){
    werden muss. Der Lauf bleibt dabei unangetastet: Position, Tempo, Benzin und
    Zustand werden nach den fünf Sekunden zurückgesetzt, die Etappe läuft danach
    genau dort weiter, wo das Auto war. */
-let pitDemo=false,pitDemoSave=null,pitDemoRigOwn=false;
 function pitDemoToggle(){
   if(pitDemo){pitDemoEnd();return}
   if(state==='pitstop')return;
@@ -16738,6 +16741,9 @@ function pitDemoEnd(){
   pitDemoRigOwn=false;
   toast('Vorschau beendet');
 }
+/* Taste T und update() liegen außerhalb dieser privaten 3D-Ebene und erreichen
+   die Vorschau über diese beiden Einstiegspunkte. */
+window.pitDemoToggle=pitDemoToggle;window.pitDemoEnd=pitDemoEnd;
 /* Richtung „aus der Radnabe nach außen“ und Basisposition der vier Radträger
    einmalig aus der fertigen GLB-Hierarchie ableiten. */
 function preparePitWheelAnim(){
