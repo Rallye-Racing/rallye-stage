@@ -4229,6 +4229,10 @@ function enterPitBox(){
   const A=pitApproach;if(!A)return;
   pitApproach=null;
   const sp=pitBoxSpot();
+  /* Bodenhöhe der Box übernehmen: ohne diesen Sprung auf den Box-Punkt würde die
+     3D-Darstellung weiter die Höhe der alten Streckenstelle verwenden und das
+     Auto stünde halb im Boden. */
+  idx=sp.i;
   pitSnap={x:sp.cx,y:sp.cy,a:sp.h};
   /* Merkt sich die eigene Box: Die nächste Etappe startet genau hier, damit das
      Auto aus der Box herausfährt statt mitten auf der Fahrbahn zu erscheinen. */
@@ -16720,6 +16724,7 @@ function pitDemoToggle(){
   /* Auto in die Box stellen und den Stopp starten, ohne Etappe oder Spielstand
      anzufassen (anders als enterPitBox). */
   car.x=sp.cx;car.y=sp.cy;car.a=sp.h;car.vx=0;car.vy=0;
+  idx=sp.i;
   pitSnap={x:sp.cx,y:sp.cy,a:sp.h};
   pitApproach=null;
   pitDuration=PIT_STOP_TIME;pitElapsed=0;pitFuelStartElapsed=0;pitGoT=0;
@@ -16930,7 +16935,7 @@ function pitImpactGun(){
 }
 /* Rad, das ein Mechaniker betreut: über die nächste Nabe in Boxenkoordinaten
    bestimmt, damit Blickrichtung und Trageweg zum echten Reifen passen. */
-const _pTireW=new T.Vector3(),_pTireL=new T.Vector3();
+const _pTireW=new T.Vector3();
 function pitCrewWheel(c,R){
   let best=-1,bd=1e9;
   for(let i=0;i<lanciaWheelPivots.length;i++){
@@ -17070,17 +17075,20 @@ function pitCrewTick(){
         /* Standpunkt aus der echten Nabe ableiten: gleiche Längsposition wie das
            Rad, seitlich klar außerhalb der Karosserie statt auf festen Werten. */
         if(host){
-          host.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireL);
-          sideSign=_pTireL.z>R.lat?1:-1;
-          standX=_pTireL.x;standZ=_pTireL.z+sideSign*PIT_CREW_STAND;
+          host.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireW);
+          /* Ausreißer abfangen, damit der Standpunkt nicht ins Leere wandert. */
+          if(Math.hypot(_pTireW.x-c.hub[0],_pTireW.z-c.hub[2])<24){
+            sideSign=_pTireW.z>R.lat?1:-1;
+            standX=_pTireW.x;standZ=_pTireW.z+sideSign*PIT_CREW_STAND;
+          }
         }
         const src=(w&&w.pitFresh&&w.pitFresh.visible)?w.pitFresh:host;
         if(src){
-          src.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireL);
+          src.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireW);
           /* Ausreißer (z. B. ein noch nicht aufgebauter Reifen) abfangen,
              damit niemand quer über die Box schaut. */
-          const sane=Math.hypot(_pTireL.x-c.hub[0],_pTireL.z-c.hub[2])<24;
-          tireX=sane?_pTireL.x:c.hub[0];tireZ=sane?_pTireL.z:c.hub[2];
+          const sane=Math.hypot(_pTireW.x-c.hub[0],_pTireW.z-c.hub[2])<24;
+          tireX=sane?_pTireW.x:c.hub[0];tireZ=sane?_pTireW.z:c.hub[2];
         }else{tireX=c.hub[0];tireZ=c.hub[2]}
       }
       if(tireX!=null){
