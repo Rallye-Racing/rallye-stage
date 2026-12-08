@@ -16811,6 +16811,21 @@ function pitImpactGun(){
   g.userData.socket=sock;
   return g;
 }
+/* Rad, das ein Mechaniker betreut: über die nächste Nabe in Boxenkoordinaten
+   bestimmt, damit Blickrichtung und Trageweg zum echten Reifen passen. */
+const _pTireW=new T.Vector3(),_pTireL=new T.Vector3();
+function pitCrewWheel(c,R){
+  let best=-1,bd=1e9;
+  for(let i=0;i<lanciaWheelPivots.length;i++){
+    const host=lanciaWheelPivots[i].suspensionObject;if(!host)continue;
+    host.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireW);
+    const d=Math.hypot(_pTireW.x-c.hub[0],_pTireW.z-c.hub[2]);
+    /* Nur ein Rad in unmittelbarer Nähe akzeptieren: sonst würde der
+       Mechaniker auf ein fremdes Rad am anderen Fahrzeugende schauen. */
+    if(d<14&&d<bd){bd=d;best=i}
+  }
+  return best;
+}
 function pitSeg(m,a,b){_pD.copy(b).sub(a);const len=_pD.length()||1;m.position.copy(a).addScaledVector(_pD,.5);m.scale.set(1,len,1);m.quaternion.setFromUnitVectors(_pUp,_pD.normalize())}
 let pitRigPts=null;
 function pitCrewTick(){
@@ -16937,26 +16952,88 @@ function pitCrewTick(){
     const swing=moving?-stride*.35:0;
     if(c.r==='tire'){
       /* Die Jungs stehen am Rad, halten den Schlagschrauber an die Nabe und
-         greifen den Reifen, statt kniend davorzusitzen. */
-      const tl=pitWheelTime(c.i);
+         greifen den Reifen, statt kniend davorzusitzen. Blick und Standort
+         richten sich nach dem echten Rad: beim Abtragen und Herantragen geht
+         der Mechaniker mit dem Reifen mit, statt nur dazustehen. */
+      /* Erst das eigene Rad bestimmen: Phasen und Blick richten sich nach ihm,
+         damit Schrauber und Reifenwechsel am selben Rad passieren. */
+      if(stopping&&lanciaWheelPivots.length)c.wi=pitCrewWheel(c,R);
+      const wi=(c.wi!=null&&c.wi>=0)?c.wi:-1;
+      const tl=pitWheelTime(wi>=0?wi:c.i);
       const near=stopping&&k>.55&&!moving;
       const gunOn=near&&((t>=tl.t0-.08&&t<tl.lose+.12)||(t>=tl.tight-.08&&t<tl.done+.10));
-      const handOn=near&&t>=tl.lose&&t<tl.seat+.15;
-      const work=gunOn||handOn;
+      const pulling=near&&t>=tl.lose&&t<tl.out;
+      const carrying=near&&t>=tl.out&&t<tl.seat;
+      /* Radposition in Boxenkoordinaten – beim Tragen der umgesetzte Reifen,
+         sonst die Nabe am Fahrzeug. */
+      let tireX=null,tireZ=null;
+      if(near&&wi>=0){
+        const w=lanciaWheelPivots[wi],host=w&&w.suspensionObject;
+        const src=(w&&w.pitFresh&&w.pitFresh.visible)?w.pitFresh:host;
+        if(src){
+          src.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireL);
+          /* Ausreißer (z. B. ein noch nicht aufgebauter Reifen) abfangen,
+             damit niemand quer über die Box schaut. */
+          const sane=Math.hypot(_pTireL.x-c.hub[0],_pTireL.z-c.hub[2])<24;
+          tireX=sane?_pTireL.x:c.hub[0];tireZ=sane?_pTireL.z:c.hub[2];
+        }else{tireX=c.hub[0];tireZ=c.hub[2]}
+      }
+      if(tireX!=null){
+        /* Blick zum Reifen; beim Abtragen tritt er einen Schritt nach außen
+           und kommt mit dem neuen Reifen wieder an die Nabe zurück. */
+        const dx=tireX-c.k[0],dz=tireZ-c.k[1],d=Math.hypot(dx,dz)||.001;
+        const follow=carrying?Math.min(5,Math.max(0,d-5.8)):0;
+        const outStep=carrying?Math.sin(Math.PI*Math.max(0,Math.min(1,(t-tl.out)/Math.max(.2,tl.seat-tl.out))))*3.6:0;
+        const wantX=c.k[0]+dx/d*follow;
+        const wantZ=c.k[1]+dz/d*follow+(c.hub[2]>R.lat?outStep:-outStep);
+        const easePos=Math.min(1,dt*7);
+        c.offX=(c.offX||0)+(wantX-c.k[0]-(c.offX||0))*easePos;
+        c.offZ=(c.offZ||0)+(wantZ-c.k[1]-(c.offZ||0))*easePos;
+        gg.position.x=c.k[0]+c.offX;
+        gg.position.z=c.k[1]+c.offZ;
+        /* Weich zum Reifen drehen: kein Ruck, wenn das Rad plötzlich umspringt. */
+        if(d>2.5){
+          const wy=Math.atan2(-(tireZ-gg.position.z),tireX-gg.position.x);
+          if(c.yaw==null)c.yaw=gg.rotation.y;
+          c.yaw+=Math.atan2(Math.sin(wy-c.yaw),Math.cos(wy-c.yaw))*Math.min(1,dt*8);
+          gg.rotation.y=c.yaw;
+        }
+        /* Schrittzyklus nur, wenn er sich wirklich bewegt – sonst würde er
+           auf der Stelle marschieren. */
+        const mdx=gg.position.x-(c.prevX==null?gg.position.x:c.prevX);
+        const mdz=gg.position.z-(c.prevZ==null?gg.position.z:c.prevZ);
+        c.walking=Math.hypot(mdx,mdz)>dt*.9;
+        c.prevX=gg.position.x;c.prevZ=gg.position.z;
+      }else{c.offX=0;c.offZ=0;c.walking=false;c.prevX=null;c.prevZ=null;c.yaw=null}
+      const walking=!!c.walking;
+      const pose=gunOn?'gun':(carrying?'carry':(pulling?'pull':'idle'));
       const ease=Math.min(1,dt*13);
-      arms[0].rotation.z+=((work?1.02:swing)-arms[0].rotation.z)*ease;
-      arms[1].rotation.z+=((work?.80:-swing)-arms[1].rotation.z)*ease;
+      const armF=pose==='gun'?1.02:pose==='carry'?1.05:pose==='pull'?1.06:swing;
+      const armB=pose==='gun'?.80:pose==='carry'?1.05:pose==='pull'?1.02:-swing;
+      arms[0].rotation.z+=(armF-arms[0].rotation.z)*ease;
+      arms[1].rotation.z+=(armB-arms[1].rotation.z)*ease;
       const torso=gg.userData.body;
-      torso.rotation.z+=((work?-.13:0)-torso.rotation.z)*ease;
-      torso.position.y+=((work?-1.3:0)-torso.position.y)*ease;
+      const lean=pose==='gun'?-.13:pose==='carry'?.08:pose==='pull'?-.16:0;
+      torso.rotation.z+=(lean-torso.rotation.z)*ease;
+      torso.position.y+=((pose==='idle'?0:-1.25)-torso.position.y)*ease;
+      /* Beim Tragen wiegt sich der Oberkörper leicht mit, das nimmt der Pose
+         die Steifheit. */
+      torso.rotation.y+=(((pose==='carry')?Math.sin(now*6.2+c.i)*.10:0)-torso.rotation.y)*ease;
       if(legs.length){
-        const kneeWant=work?-.34:0,hipWant=work?.18:0;
+        const kneeWant=pose==='gun'?-.34:(pose==='idle'?0:-.28),hipWant=pose==='idle'?0:.18;
         for(const lg of legs){
           if(lg.userData&&lg.userData.knee)lg.userData.knee.rotation.z+=(kneeWant-lg.userData.knee.rotation.z)*ease;
         }
-        legs[0].rotation.z+=((moving?legs[0].rotation.z:hipWant)-legs[0].rotation.z)*ease;
-        legs[1].rotation.z+=((moving?legs[1].rotation.z:hipWant)-legs[1].rotation.z)*ease;
+        if(walking){
+          /* Schrittzyklus beim Tragen: die Beine laufen sichtbar mit. */
+          const st2=Math.sin(now*12+c.i*1.9);
+          legs[0].rotation.z=st2*.55;legs[1].rotation.z=-st2*.55;
+        }else if(!moving){
+          legs[0].rotation.z+=(hipWant-legs[0].rotation.z)*ease;
+          legs[1].rotation.z+=(hipWant-legs[1].rotation.z)*ease;
+        }
       }
+      if(walking)gg.position.y=Math.abs(Math.sin(now*12+c.i*1.9))*1.0;
       if(c.gun){
         c.gun.visible=gunOn;
         if(gunOn){
@@ -16968,7 +17045,7 @@ function pitCrewTick(){
       if(c.spark){
         const on=gunOn&&Math.sin(now*37+c.i)>-.15;
         c.spark.visible=on;
-        if(on)c.spark.position.set(c.hub[0]+Math.random()*1.2,c.hub[1]+PITV.lift+Math.random()*2,c.hub[2]+Math.random()*1.2);
+        if(on)c.spark.position.set((tireX!=null?tireX:c.hub[0])+Math.random()*1.2,c.hub[1]+PITV.lift+Math.random()*2,(tireZ!=null?tireZ:c.hub[2])+Math.random()*1.2);
       }
     }else if(c.r==='fuel'){
       const busy=stopping&&t>=1.18&&t<3.62&&!moving;
