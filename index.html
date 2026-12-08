@@ -124,7 +124,7 @@ body.cg-touch #hud #btnRow{position:relative!important;left:auto!important;right
 #hud{position:fixed;inset:0;zoom:calc(var(--ui) * var(--hud-scale,1));pointer-events:none;font-family:Bungee,Impact,"Arial Black",sans-serif;padding:0}
 .pill{position:absolute;top:14px;background:linear-gradient(160deg,rgba(26,40,30,.92),rgba(12,19,14,.94));color:var(--accent);padding:9px 15px;border-radius:14px;font-size:22px;line-height:1;min-width:86px;text-align:center;border:1px solid var(--glass-border);box-shadow:0 10px 24px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14)}
 .pill small{display:block;font:700 10px/1 "Chakra Petch",system-ui,sans-serif;text-transform:uppercase;letter-spacing:1.1px;color:#9rb8a0;color:#9ab09e;margin-bottom:5px}
-#pT{left:calc(14px + var(--sal)/var(--ui))}#pV{right:calc(14px + var(--sar)/var(--ui))}#pG{right:calc(14px + var(--sar)/var(--ui));top:76px}
+#pT{left:calc(14px + var(--sal)/var(--ui))}#pV{right:calc(14px + var(--sar)/var(--ui))}#pG{right:calc(14px + var(--sar)/var(--ui));top:76px}#pC{right:calc(14px + var(--sar)/var(--ui));top:146px}
 #pD{left:calc(14px + var(--sal)/var(--ui));top:126px;font-size:15px;padding:8px 12px;min-width:96px}
 #pF{left:calc(14px + var(--sal)/var(--ui));top:188px;font-size:15px;padding:8px 12px;min-width:96px}
 .f-bar{height:7px;background:rgba(0,0,0,.45);border-radius:6px;overflow:hidden;margin-top:5px;border:1px solid rgba(255,255,255,.08)}
@@ -672,6 +672,7 @@ th{background:rgba(0,0,0,.25);color:var(--accent);font-weight:500;letter-spacing
   <div class="pill" id="pT"><small>Zeit</small><span id="vT">0:00.0</span></div>
   <div class="pill" id="pV"><small>km/h</small><span id="vV">0</span></div>
   <div class="pill" id="pG"><small>AUTO · Gang</small><span id="vG">1</span></div>
+  <div class="pill" id="pC"><small>Uhrzeit</small><span id="vC">09:00</span></div>
   <div class="pill" id="pD">
     <small>Zustand</small>
     <span id="vD">100%</span>
@@ -723,7 +724,7 @@ let trackSlopes=null,useCustom=false,customTrack=null,slopeSm=0;
 let RD=1,VS=.6,qMul=1,frameDt=1/60,simAcc=0;
 let hudScale=1;try{hudScale=Math.max(.8,Math.min(1.3,Number(localStorage.getItem('rallyHudScale'))||1))}catch(e){}
 function applyHudScale(v){hudScale=Math.max(.8,Math.min(1.3,Number(v)||1));document.documentElement.style.setProperty('--hud-scale',hudScale.toFixed(2));try{localStorage.setItem('rallyHudScale',String(hudScale))}catch(e){}try{fitHudNotesSoon(0);fitHudNotesSoon(120)}catch(e){}}
-const HUD_PARTS=[['bar','Streckenfortschritt'],['pT','Zeit'],['pV','Geschwindigkeit'],['pG','Ganganzeige'],['pD','Fahrzeugzustand'],['pF','Tankanzeige'],['notes','Hinweise & Ansagen'],['researchHud','Forschungs-Telemetrie'],['btnRow','Tasten (Aufgeben/Pause)'],['mm','Minikarte'],['ovHud','Zusatzanzeigen']];
+const HUD_PARTS=[['bar','Streckenfortschritt'],['pT','Zeit'],['pV','Geschwindigkeit'],['pG','Ganganzeige'],['pC','Uhrzeit'],['pD','Fahrzeugzustand'],['pF','Tankanzeige'],['notes','Hinweise & Ansagen'],['researchHud','Forschungs-Telemetrie'],['btnRow','Tasten (Aufgeben/Pause)'],['mm','Minikarte'],['ovHud','Zusatzanzeigen']];
 let hudVisibility={};
 try{const saved=JSON.parse(localStorage.getItem('rallyHudVisibility')||'{}');HUD_PARTS.forEach(([id])=>hudVisibility[id]=saved[id]!==false)}catch(e){HUD_PARTS.forEach(([id])=>hudVisibility[id]=true)}
 function ensureHudTopLayout(){
@@ -735,7 +736,7 @@ function ensureHudTopLayout(){
   // Flex-Stacks: ausgeblendete Elemente hinterlassen keinen Leerraum.
   ['pT','pD','pF','researchHud'].forEach(id=>{const el=$(id);if(el)left.appendChild(el)});
   // Minimap bewusst oberhalb der übrigen rechten Anzeigen.
-  ['mm','pG','pV','btnRow','ovHud'].forEach(id=>{const el=$(id);if(el)right.appendChild(el)});
+  ['mm','pG','pC','pV','btnRow','ovHud'].forEach(id=>{const el=$(id);if(el)right.appendChild(el)});
   const notes=$('notes');if(notes)top.appendChild(notes);
   hud.appendChild(top);
   trackHudNotes();
@@ -1819,6 +1820,9 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF'&&!window.CG&&!e.ctrlKey&&!e.metaKey&&!e.altKey){try{window.toggleFullscreen()}catch(err){}}
   if(e.code==='KeyR'&&(state==='play'||state==='count'||state==='intro')&&!wmActive)window.requestStart();
   if(e.code==='KeyB'&&!e.repeat&&state==='play'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleReverseGear();
+  /* T spielt den Boxenstopp sofort vor, damit sich die Crew-Animation ohne
+     langes Etappenrennen ansehen lässt. */
+  if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)pitDemoToggle();
 });
 addEventListener('keyup',e=>keys[e.code]=0);
 // Touch-Steuerung robust halten: Pointer-Capture verhindert, dass ein gedrücktes
@@ -2000,12 +2004,58 @@ const TRACK_LENGTHS=[
 ];
 /* WM-Wochenendrennen: keine Marathon-Länge (bleibt den Endurance-Events vorbehalten). */
 const WM_TRACK_LENGTHS=TRACK_LENGTHS.filter(l=>l.id!=='marathon');
+/* Startfenster je Tageszeit: Die Uhr läuft während des Rennens weiter
+   (1 reale Minute = 1 Spielstunde); die Startzeit liegt in dem zum gewählten
+   Licht passenden Fenster. */
 const TIMES=[
- {id:0,n:'Tag',ic:'☀️',desc:'Volle Sicht'},
- {id:1,n:'Sonnenuntergang',ic:'🌇',desc:'Tiefe Sonne, lange Schatten'},
- {id:2,n:'Nacht',ic:'🌙',desc:'Keine Straßenbeleuchtung/Scheinwerfer'}
+ {id:0,n:'Tag',ic:'☀️',desc:'Volle Sicht',from:7*60,to:15*60},
+ {id:1,n:'Sonnenuntergang',ic:'🌇',desc:'Tiefe Sonne, lange Schatten',from:17*60+20,to:18*60+40},
+ {id:2,n:'Nacht',ic:'🌙',desc:'Keine Straßenbeleuchtung/Scheinwerfer',from:21*60,to:23*60+30}
 ];
 let BI=BIOMES[0], trackType='normal', trackLenMod='medium', weatherSel=-1, tod=0, todSel=-1;
+/* ---------- 24-Stunden-Uhr (ersetzt die feste Tageszeit) ----------
+   Jedes Rennen bekommt eine Startzeit; danach läuft die Uhr in Echtzeit-
+   Kopplung weiter: 1 reale Minute = 1 Spielstunde, also 1 reale Sekunde =
+   1 Spielminute. Beim Tageszeitwechsel blendet die Optik weich über. */
+const TOD_MIN_PER_SEC=1;   /* Spielminuten pro realer Sekunde */
+const TOD_FADE=8;          /* Sekunden Überblendung beim Tageszeitwechsel */
+let todMin=540, todClockOn=false, todFadeFrom=0, todFade=1, todFadeT=TOD_FADE, todHudTxt='';
+function todFromMinutes(m){
+  m=((m%1440)+1440)%1440;
+  if(m>=330&&m<1020)return 0;   /* 05:30–17:00 Tag */
+  if(m>=1020&&m<1230)return 1;  /* 17:00–20:30 Sonnenuntergang */
+  return 2;                     /* 20:30–05:30 Nacht */
+}
+function clockText(m){m=((Math.floor(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function updateTodClockHud(){
+  const txt=(TIMES[tod]?TIMES[tod].ic:'')+' '+clockText(todMin);
+  if(txt===todHudTxt)return;
+  todHudTxt=txt;
+  const el=$('vC');if(el)el.textContent=txt;
+}
+/* Startzeit des Rennens setzen: aus dem gewünschten Licht ein passendes
+   Zeitfenster wählen und die Uhr auf diesen Zeitpunkt stellen. */
+function startTodClock(fromTod){
+  const w=TIMES[fromTod]||TIMES[0];
+  todMin=w.from+Math.random()*(w.to-w.from);
+  tod=todFromMinutes(todMin);
+  todFadeFrom=tod;todFade=1;todFadeT=TOD_FADE;todClockOn=true;todHudTxt='';
+  updateTodClockHud();
+}
+/* Uhr weiterlaufen lassen. Wechselt sie in eine andere Tageszeit, wird weich
+   übergeblendet statt hart umzuschalten. */
+function todClockTick(dt){
+  if(!todClockOn)return;
+  if(state!=='play'&&state!=='count'&&state!=='intro'&&state!=='pitstop')return;
+  todMin=(todMin+dt*TOD_MIN_PER_SEC)%1440;
+  const t=todFromMinutes(todMin);
+  if(t!==tod){
+    todFadeFrom=tod;tod=t;todFade=0;todFadeT=0;
+    try{toast('🕒 '+uiT('Tageszeit: ','Time of day: ')+TIMES[tod].ic+' '+TIMES[tod].n)}catch(e){}
+  }
+  if(todFade<1){todFadeT+=dt;todFade=Math.min(1,todFadeT/TOD_FADE)}
+  updateTodClockHud();
+}
 /* Endlos-Modus (Einzelrennen): lange Einbahnstrecke mit fließendem Biomwechsel.
    Die Farbwerte werden erst beim Rennstart erzeugt, weil THREE erst später im
    Skript verfügbar ist. */
@@ -5775,24 +5825,16 @@ function endlessTick(dt){
       }
     }
   }
-  /* Wetter und Tageszeit laufen unabhängig von den Biomgrenzen weiter: ein
-     Wechsel beginnt erst, wenn der vorige fertig überblendet ist, und zieht
-     sich über ENDLESS_ENV_BLEND Meter statt an der Zonengrenze umzukippen. */
-  if(envMix>=1&&(endlessDist>=envWxAt||endlessDist>=envTodAt)){
+  /* Das Wetter läuft unabhängig von den Biomgrenzen weiter: ein Wechsel
+     beginnt erst, wenn der vorige fertig überblendet ist, und zieht sich über
+     ENDLESS_ENV_BLEND Meter statt an der Zonengrenze umzukippen. Die Tageszeit
+     kommt seit der 24-Stunden-Uhr aus todClockTick. */
+  if(envMix>=1&&endlessDist>=envWxAt){
     envWxA=weather;envTodA=tod;
-    /* Biom- und Wetterwechsel laufen ohne Meldung durch; nur die Tageszeit
-       wird weiterhin angesagt. */
-    let envMsg=null;
-    if(endlessDist>=envWxAt){
-      weather=endlessNextWeather(BI);
-      envWxAt=endlessDist+6000+Math.random()*5000;
-    }else{
-      tod=(tod+1)%TIMES.length;
-      envTodAt=endlessDist+9000+Math.random()*6000;
-      envMsg='🕒 '+uiT('Tageszeit: ','Time of day: ')+TIMES[tod].ic+' '+TIMES[tod].n;
-    }
+    weather=endlessNextWeather(BI);
     envWxB=weather;envTodB=tod;
-    if(envWxA!==envWxB||envTodA!==envTodB){envMixStart=endlessDist;envMix=0;noteKey.i=-1;if(envMsg)toast(envMsg)}
+    envWxAt=endlessDist+6000+Math.random()*5000;
+    if(envWxA!==envWxB){envMixStart=endlessDist;envMix=0;noteKey.i=-1}
   }
   if(envMix<1)envMix=Math.min(1,(endlessDist-envMixStart)/ENDLESS_ENV_BLEND);
   if(endlessDist-endlessMiniDist>260){endlessMiniDist=endlessDist;endlessMiniMap()}
@@ -5854,18 +5896,27 @@ function endlessNextWeather(b){
   return pool.length?pool[Math.floor(Math.random()*pool.length)]:choices[0];
 }
 /* ---------- Umgebung überblenden (Wetter & Tageszeit) ----------
-   Außerhalb des Endlos-Modus sind alle Werte neutral (m=1), damit die normalen
-   Rennen unverändert bleiben. */
-function envM(){return endlessRun?envMix:1}
+   Die Tageszeit wechselt jetzt über die 24-Stunden-Uhr und blendet dabei
+   weich (todFade). Im Endlos-Modus bleibt zusätzlich die Wetter-Überblendung
+   über Strecke erhalten. */
+function envWxM(){return endlessRun?envMix:1}
+function envM(){return todFade<1?todFade:(endlessRun?envMix:1)}
 function envPair(){
-  const m=envM();
-  return m>=1?{a:tod,b:tod,m:0,wa:weather>0,wb:weather>0}
-             :{a:envTodA,b:envTodB,m:envMix,wa:envWxA>0,wb:envWxB>0};
+  if(todFade<1)return {a:todFadeFrom,b:tod,m:todFade,wa:weather>0,wb:weather>0};
+  if(endlessRun&&envMix<1)return {a:envTodA,b:envTodB,m:envMix,wa:envWxA>0,wb:envWxB>0};
+  return {a:tod,b:tod,m:0,wa:weather>0,wb:weather>0};
 }
 function wxRainK(w){return w===1?1:w===4?1.7:w===5?1.4:0}
-function envRainK(){const m=envM();return m>=1?wxRainK(weather):wxRainK(envWxA)*(1-m)+wxRainK(envWxB)*m}
-function envSnowK(){const m=envM(),a=envWxA===3?1:0,b=envWxB===3?1:0;return m>=1?(weather===3?1:0):a*(1-m)+b*m}
-function envNightK(){const m=envM();if(m>=1)return tod===2?1:0;return (envTodA===2?1-m:0)+(envTodB===2?m:0)}
+function envRainK(){const m=envWxM();return m>=1?wxRainK(weather):wxRainK(envWxA)*(1-m)+wxRainK(envWxB)*m}
+function envSnowK(){const m=envWxM(),a=envWxA===3?1:0,b=envWxB===3?1:0;return m>=1?(weather===3?1:0):a*(1-m)+b*m}
+function envNightK(){const m=envM();if(m>=1)return tod===2?1:0;
+  if(todFade<1)return (todFadeFrom===2?1-m:0)+(tod===2?m:0);
+  return (envTodA===2?1-m:0)+(envTodB===2?m:0)}
+/* Gewicht einer Tageszeit (0 = Tag, 1 = Sonnenuntergang, 2 = Nacht) fürs
+   weiche Grading von Cockpitlicht, HUD-Farben und Spuren. */
+function envTodWeight(t){const m=envM();if(m>=1)return tod===t?1:0;
+  if(todFade<1)return (todFadeFrom===t?1-m:0)+(tod===t?m:0);
+  return (envTodA===t?1-m:0)+(envTodB===t?m:0)}
 /* Endlos: eine lange Einbahnstrecke ohne Ziel. Die Höhenprofile stammen aus dem
    jeweiligen Biom (flache Küste, rollender Wald, steile Alpenpässe, Dünen ...),
    laufen an den Zonengrenzen aber wieder auf Null aus. */
@@ -7772,7 +7823,7 @@ window.setEndless=function(on){
 };
 function mapsHtml(){return '<div class="sec-l">Karte</div><div class="maps"><button class="chip'+(mapSel===-1?' on':'')+'" onclick="setMap(-1)">🎲 Karte</button>'+BIOMES.map((b,i)=>'<button class="chip'+(i===mapSel?' on':'')+'" onclick="setMap('+i+')">'+b.ic+' '+b.n+'</button>').join('')+'</div>'}
 function weatherHtml(){return '<div class="sec-l">Wetter</div><div class="maps"><button class="chip'+(weatherSel===-1?' on':'')+'" onclick="setWeather(-1)">🎲 Wetter</button>'+WEATHERS.map((w,i)=>'<button class="chip'+(i===weatherSel?' on':'')+'" onclick="setWeather('+i+')">'+w.ic+' '+w.n+'</button>').join('')+'</div>'}
-function todHtml(){return '<div class="sec-l">Tageszeit</div><div class="maps"><button class="chip'+(todSel===-1?' on':'')+'" onclick="setTod(-1)">🎲 Tageszeit</button>'+TIMES.map((w,i)=>'<button class="chip'+(i===todSel?' on':'')+'" onclick="setTod('+i+')">'+w.ic+' '+w.n+'</button>').join('')+'</div>'}
+function todHtml(){return '<div class="sec-l">Startzeit</div><div class="maps"><button class="chip'+(todSel===-1?' on':'')+'" onclick="setTod(-1)">🎲 Startzeit</button>'+TIMES.map((w,i)=>'<button class="chip'+(i===todSel?' on':'')+'" onclick="setTod('+i+')">'+w.ic+' '+w.n+'</button>').join('')+'</div>'}
 function trackTypeHtml(){return '<div class="sec-l">Streckentyp</div><div class="maps">'+TRACK_TYPES.map(tr=>'<button class="chip'+(tr.id===trackType?' on':'')+'" onclick="setTrackType(\''+tr.id+'\')">'+tr.name+'</button>').join('')+'</div>'}
 function trackLenHtml(){return '<div class="sec-l">Streckenlänge</div><div class="maps">'+TRACK_LENGTHS.map(tl=>'<button class="chip'+(tl.id===trackLenMod?' on':'')+'" onclick="setTrackLen(\''+tl.id+'\')">'+tl.name+'</button>').join('')+'</div>'}
 
@@ -10322,10 +10373,12 @@ window.start=async function(){
     makeGrass();genEndlessTrack();
     BI=sObj.biome;trackType=sObj.tType||'normal';trackLenMod=sObj.tLen||'medium';weather=sObj.weather;tod=sObj.tod||0;
   }
+  /* Jedes Rennen bekommt seine eigene Startzeit auf der 24-Stunden-Uhr. */
+  startTodClock(tod);
   const wObj=WEATHERS[weather]||WEATHERS[0];
   const lObj=TRACK_LENGTHS.find(x=>x.id===trackLenMod)||TRACK_LENGTHS[1];
   const dayPrefix=wmActive?(WM_DAYS[wmDay].day+' · '):'';
-  toast(dayPrefix+BI.ic+' '+BI.n+' · '+lObj.name+' · '+wObj.ic+' '+wObj.n);
+  toast(dayPrefix+BI.ic+' '+BI.n+' · '+lObj.name+' · '+wObj.ic+' '+wObj.n+' · 🕒 '+clockText(todMin));
   const startIdx=endlessRun?0:START_TRACK_INDEX;
   const p=pts[startIdx];
   Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:0,vy:0,z:0,vz:0,st:0,hbSlip:0,
@@ -10645,6 +10698,7 @@ window.startNextAltStage=async function(){
       const startX=ex?ex.x:p.x,startY=ex?ex.y:p.y,startA=ex?ex.h:p.h;
       BI=z.biome;trackType=z.stage?.tType||trackType;trackLenMod=z.stage?.tLen||trackLenMod;
       weather=z.stage?.weather??weather;tod=z.stage?.tod??tod;
+      startTodClock(tod);   /* jede Etappe hat ihre eigene Startzeit */
       endlessZoneIx=altStageIdx;endlessNextChange=z.endDist;endlessTargetBiome=BI;
       /* Der Fortschritt startet dort, wo das Auto wirklich steht: in der Box
          knapp vor der Biomgrenze, nicht schon im neuen Abschnitt. */
@@ -10680,6 +10734,7 @@ window.startNextAltStage=async function(){
     const sObj=altEventActive.stages[altStageIdx];
     if(!sObj)throw new Error('Etappe nicht gefunden');
     BI=sObj.biome;trackType=sObj.tType;trackLenMod=sObj.tLen;weather=sObj.weather;tod=sObj.tod||0;
+    startTodClock(tod);   /* jede Etappe hat ihre eigene Startzeit */
     const nextAltTrackKey=wmStage+'_'+altEventActive.id+'_'+altStageIdx;
     makeGrass();
     if(altTrackKey!==nextAltTrackKey||!pts.length){genTrack();altTrackKey=nextAltTrackKey;}
@@ -11330,6 +11385,11 @@ function update(dt){
   pauseBtnTick();
   if(paused)return;
   if((pitApproach||pitHudOn)&&state!=='play'&&state!=='pitstop'&&state!=='loading'){pitApproach=null;pitSnap=null;hidePitHud()}
+  /* Pause, Neustart oder Menü beenden die Vorschau: Flag lösen, damit ein
+     späterer echter Stopp nicht darin hängen bleibt. */
+  if(pitDemo&&state!=='pitstop'){pitDemo=false;pitDemoSave=null;pitDemoRigOwn=false}
+  /* 24-Stunden-Uhr: läuft während Fahrt, Countdown und Boxenstopp weiter. */
+  todClockTick(dt);
   {const off=state==='intro'||state==='count';if(off!==cdHudOff){cdHudOff=off;document.body.classList.toggle('cd-hud-off',off)}}
   {const dm=state==='menu';if(dm!==mmDemoCls){mmDemoCls=dm;document.body.classList.toggle('mm-demo',dm)}}
   pollGamepad(dt);
@@ -11354,6 +11414,9 @@ function update(dt){
     }
     if(pitElapsed>=pitDuration){
       pitGoT+=dt; /* Mannschaft tritt zurueck, Lollipop wird gruen */
+      /* Vorschau-Stopp (Taste T): danach zurück auf die Strecke statt
+         Etappenwechsel, damit der Lauf unverändert weiterläuft. */
+      if(pitDemo){pitGoT=0;pitDemoEnd();return}
       if(pitGoT>=(altContinuousRun?0:.9)){pitGoT=0;window.startNextAltStage();}
     }
     return;
@@ -13038,32 +13101,39 @@ function draw(){
     }
   }
 
-  if(tod===0){
-    ctx.save();
+  /* Tageszeit-Grading folgt dem weichen Übergang der 24-Stunden-Uhr: Tag- und
+     Dämmerungsanteil werden mit ihrer Mischmenge ein-/ausgeblendet. */
+  const todWDay=envTodWeight(0),todWDusk=envTodWeight(1),todWNight=envTodWeight(2);
+  if(todWDay>0.01){
+    ctx.save();ctx.globalAlpha=todWDay;
     ctx.globalCompositeOperation='soft-light';
     ctx.fillStyle='rgba(255,177,116,0.10)';
     ctx.fillRect(0,0,W,H);
     ctx.restore();
+    ctx.save();ctx.globalAlpha=todWDay;
     const dayGlow=ctx.createLinearGradient(0,H*.18,0,H);
     dayGlow.addColorStop(0,'rgba(255,191,139,0.015)');
     dayGlow.addColorStop(.62,'rgba(255,164,105,0.055)');
     dayGlow.addColorStop(1,'rgba(124,67,76,0.095)');
     ctx.fillStyle=dayGlow;ctx.fillRect(0,0,W,H);
+    ctx.restore();
   }
 
-  if(tod===1){
-    ctx.save();
+  if(todWDusk>0.01){
+    ctx.save();ctx.globalAlpha=todWDusk;
     ctx.globalCompositeOperation='multiply';
     ctx.fillStyle='rgb(255,178,120)';
     ctx.fillRect(0,0,W,H);
     ctx.restore();
+    ctx.save();ctx.globalAlpha=todWDusk;
     const sg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*0.25,W/2,H/2,Math.max(W,H)*0.75);
     sg.addColorStop(0,'rgba(255,120,40,0.10)');
     sg.addColorStop(1,'rgba(90,25,80,0.50)');
     ctx.fillStyle=sg;
     ctx.fillRect(0,0,W,H);
+    ctx.restore();
   }
-  if(tod===2&&weather===2){ctx.fillStyle='rgba(8,10,20,0.5)';ctx.fillRect(0,0,W,H)}
+  if(todWNight>.35&&weather===2){ctx.fillStyle='rgba(8,10,20,'+(0.5*Math.min(1,(todWNight-.35)/.65)).toFixed(3)+')';ctx.fillRect(0,0,W,H)}
 
   const hc=hudCache;
   const hs=(id,v)=>{if(hc[id]!==v){hc[id]=v;$(id).textContent=v}};
@@ -16619,6 +16689,55 @@ window.pitStopFxReset=function(){
     if(w.pitFresh)w.pitFresh.visible=false;
   }
 };
+/* --- Boxenstopp-Vorschau (Taste T) ---------------------------------------- */
+/* Spielt die Crew-Sequenz sofort ab, ohne dass eine Etappe zu Ende gefahren
+   werden muss. Der Lauf bleibt dabei unangetastet: Position, Tempo, Benzin und
+   Zustand werden nach den fünf Sekunden zurückgesetzt, die Etappe läuft danach
+   genau dort weiter, wo das Auto war. */
+let pitDemo=false,pitDemoSave=null,pitDemoRigOwn=false;
+function pitDemoToggle(){
+  if(pitDemo){pitDemoEnd();return}
+  if(state==='pitstop')return;
+  if(typeof RP!=='undefined'&&RP&&RP.active)return; /* Replay offen: nicht dazwischenfunken */
+  if(state!=='play'||!world||!pts||!pts.length){
+    toast('Vorschau nur im Rennen: erst starten, dann T drücken.');return;
+  }
+  /* Am Etappenende steht der Stopp ohnehin an – dann sofort in die Box einfahren. */
+  if(pitApproach){enterPitBox();return}
+  const sp=pitBoxSpot();if(!sp)return;
+  /* In einem normalen Rennen gibt es keine Box: für die Vorschau einmalig
+     aufbauen und danach wieder aus der Welt nehmen. */
+  pitDemoRigOwn=!pitRig;
+  if(!pitRig){
+    try{pitRigPts=pts;world.add(buildPitBox())}catch(e){console.warn('Boxenanlage',e)}
+  }
+  if(!pitRig){toast('Boxenanlage konnte nicht aufgebaut werden');return}
+  try{if(typeof window.pitStopFxReset==='function')window.pitStopFxReset()}catch(e){}
+  pitDemoSave={x:car.x,y:car.y,a:car.a,vx:car.vx,vy:car.vy,fuel:car.fuel,hp:car.hp};
+  /* Auto in die Box stellen und den Stopp starten, ohne Etappe oder Spielstand
+     anzufassen (anders als enterPitBox). */
+  car.x=sp.cx;car.y=sp.cy;car.a=sp.h;car.vx=0;car.vy=0;
+  pitSnap={x:sp.cx,y:sp.cy,a:sp.h};
+  pitApproach=null;
+  pitDuration=PIT_STOP_TIME;pitElapsed=0;pitFuelStartElapsed=0;pitGoT=0;
+  pitStartFuel=car.fuel;pitTargetFuel=car.fuel;
+  pitDemo=true;state='pitstop';
+  big('⛽ BOX');toast('Boxenstopp-Vorschau · T beendet sie sofort');
+  try{sndEvent('pit')}catch(e){}
+}
+function pitDemoEnd(){
+  const s=pitDemoSave;pitDemo=false;pitDemoSave=null;
+  if(s){car.x=s.x;car.y=s.y;car.a=s.a;car.vx=s.vx;car.vy=s.vy;car.fuel=s.fuel;car.hp=s.hp}
+  pitApproach=null;pitSnap=null;pitGoT=0;
+  /* Räder und Wagenheber zurücksetzen: das erledigt sonst der Crew-Tick, der
+     beim Entfernen der Box nicht mehr dazu kommt. */
+  try{PITV.wheelWork=false;PITV.lift=0}catch(e){}
+  try{if(typeof window.pitStopFxReset==='function')window.pitStopFxReset()}catch(e){}
+  state='play';
+  if(pitDemoRigOwn&&pitRig){try{world.remove(pitRig.g)}catch(e){};pitRig=null;pitRigPts=null}
+  pitDemoRigOwn=false;
+  toast('Vorschau beendet');
+}
 /* Richtung „aus der Radnabe nach außen“ und Basisposition der vier Radträger
    einmalig aus der fertigen GLB-Hierarchie ableiten. */
 function preparePitWheelAnim(){
@@ -20707,7 +20826,7 @@ function skMarkColor(surf,drift,asphalt){
   let f=asphalt?.19:snow?.34:.29;
   if(drift)f*=.78;
   if(surf.wet)f*=.72;
-  const timeFactor=tod===2?.58:tod===1?.78:.88;
+  const timeFactor=.88-envTodWeight(1)*.10-envTodWeight(2)*.30;
   _dcA.multiplyScalar(f*timeFactor);
   return [_dcA.r,_dcA.g,_dcA.b];
 }
@@ -20728,7 +20847,7 @@ function updateSkid(){
   const fx=Math.cos(car.a),fz=Math.sin(car.a),yy=carY()+.48;
   const rearPos=skRearPos(),markColor=skMarkColor(surf,drift,asphalt);
   const baseMarkAlpha=drift?Math.min(.72,(asphalt?.38:surf.markAlpha)*1.25+.12):(asphalt?(sliding?.38:surf.markAlpha*.78):surf.markAlpha*.78);
-  const markAlpha=baseMarkAlpha*(tod===2?.82:tod===1?.9:1);
+  const markAlpha=baseMarkAlpha*(1-envTodWeight(1)*.10-envTodWeight(2)*.18);
   [-1,1].forEach((side,wi)=>{
     const w=wh[wi],rp=rearPos[side],cx=rp?rp[0]:car.x-fx*22-fz*side*13,cz=rp?rp[1]:car.y-fz*22+fx*side*13,yy=carYAt(cx,cz)+.5;
     if(w.a){
@@ -22590,8 +22709,10 @@ function cockpitUpdate(show){
   }
   CK.rpm+=(ckRpm-CK.rpm)*.25;
   const kmh=Math.round(spd*.32);
-  // Innenraumlicht: bei Nacht voll an, in der Dämmerung gedimmt.
-  const nightF=typeof tod==='number'?(tod===2?1:tod===1?.35:0):0;
+  // Innenraumlicht: bei Nacht voll an, in der Dämmerung gedimmt. Die Anteile
+  // kommen aus der 24-Stunden-Uhr und blenden beim Wechsel weich.
+  const todNightW=envTodWeight(2),todDuskW=envTodWeight(1);
+  const nightF=typeof tod==='number'?(todNightW+todDuskW*.35):0;
   if(CK.domeLight){
     CK.domeN+=(nightF-CK.domeN)*.08;
     CK.domeLight.intensity=.12+CK.domeN*2.05;
@@ -22599,7 +22720,7 @@ function cockpitUpdate(show){
   }
   // Scheinwerfer: nachts voll, in der Dämmerung gedimmt, tags aus.
   if(CK.headLights){
-    const hi=typeof tod!=='number'?0:(tod===2?85:tod===1?32:0);
+    const hi=typeof tod!=='number'?0:(todNightW*85+todDuskW*32);
     for(const l of CK.headLights)l.intensity+=(hi-l.intensity)*.2;
   }
   cockpitGauge(kmh,CK.rpm,gear);
