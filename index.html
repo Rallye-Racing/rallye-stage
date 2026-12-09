@@ -16669,7 +16669,12 @@ function finish(i){
 let pitRig=null;
 /* Reine Darstellungsdaten der Boxensequenz. Die Rennlogik bleibt bei pitElapsed;
    hier stehen nur Radversatz und Schlauchposition. */
-const PITV={wheelWork:false};
+const PITV={wheelWork:false,lift:0};
+/* Hubhöhe der beiden Wagenheber in Welt-Einheiten. Beide Heber drücken
+   gleichzeitig, damit das Fahrzeug flach bleibt. */
+const PIT_LIFT_MAX=2.2;
+/* Maße des Fahrzeugs in seiner eigenen Achse, einmalig beim Laden bestimmt. */
+let pitCarBox=null;
 /* Abstand der Radschrauber seitlich außerhalb der Radmitte (Welt-Einheiten). */
 const PIT_CREW_STAND=9.2;
 function pitEase(v){v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
@@ -16682,7 +16687,7 @@ function pitWheelTime(i){
   return {t0,lose:t0+.38,out:t0+.66,away:t0+1.26,in0:t0+1.32,hub:t0+1.82,seat:t0+2.10,tight:t0+2.18,done:t0+2.58};
 }
 window.pitStopFxReset=function(){
-  PITV.wheelWork=false;
+  PITV.wheelWork=false;PITV.lift=0;
   if(pitRig){
     if(pitRig.nozzleMesh)pitRig.nozzleMesh.visible=false;
     if(pitRig.hose)for(const m of pitRig.hose)m.visible=false;
@@ -16794,6 +16799,25 @@ function preparePitWheelAnim(){
       w.pitFresh=fresh;
     }catch(e){console.warn('Boxenstopp-Ersatzrad',e)}
   }
+  try{pitCarBox=pitCarLocalBox()}catch(e){console.warn('Boxenstopp-Maße',e)}
+}
+/* Umriss des Fahrzeugs in seiner eigenen Achse: Länge, Breite und Bodenhöhe.
+   Damit stehen die beiden Wagenheber genau am vorderen und hinteren Ende. */
+function pitCarLocalBox(){
+  if(!car3)return null;
+  car3.updateMatrixWorld(true);
+  const inv=new T.Matrix4().copy(car3.matrixWorld).invert(),m=new T.Matrix4(),tmp=new T.Box3(),box=new T.Box3();
+  car3.traverse(o=>{
+    if(!o.isMesh||!o.geometry)return;
+    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+    m.multiplyMatrices(inv,o.matrixWorld);
+    tmp.copy(o.geometry.boundingBox).applyMatrix4(m);
+    box.union(tmp);
+  });
+  if(!Number.isFinite(box.min.x)||!Number.isFinite(box.min.z))return null;
+  const alongX=(box.max.x-box.min.x)>=(box.max.z-box.min.z);
+  return {axis:alongX?'x':'z',cx:(box.min.x+box.max.x)*.5,cz:(box.min.z+box.max.z)*.5,
+    halfLen:(alongX?box.max.x-box.min.x:box.max.z-box.min.z)*.5,minY:box.min.y,maxY:box.max.y};
 }
 function pitTex(txt,bg,fg,w,h){
   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),lw=Math.round(Math.min(w,h)*.05);
@@ -16892,7 +16916,11 @@ function buildPitBox(){
     {r:'tire',s:'#c9302c',w:[18,sp.lat+22],k:[13.5,sp.lat-14],via:[[42,sp.lat+22],[42,sp.lat-14]]},
     {r:'tire',s:'#c9302c',w:[30,sp.lat+22],k:[-13.5,sp.lat-14],via:[[-34,sp.lat+22],[-34,sp.lat-14]]},
     {r:'fuel',s:'#e8a83c',w:[-52,sp.lat+20],k:[-21,sp.lat-12],via:[[-38,sp.lat+20],[-38,sp.lat-12]]},
-    {r:'sign',s:'#2e7bd6',w:[50,sp.lat+22],k:[34,sp.lat]}
+    {r:'sign',s:'#2e7bd6',w:[50,sp.lat+22],k:[34,sp.lat]},
+    /* Wagenheber vorn und hinten: die beiden laufen aus der Boxengasse an
+       die Fahrzeugenden, der Zielpunkt kommt aus den echten Fahrzeugmaßen. */
+    {r:'jack',e:'front',s:'#f0c24a',w:[-34,sp.lat+30],k:[-34,sp.lat+30]},
+    {r:'jack',e:'rear',s:'#f0c24a',w:[-24,sp.lat+30],k:[-24,sp.lat+30]}
   ];
   const sparkMat=new T.MeshBasicMaterial({color:'#ffcf5a'});
   spec.forEach((c,i)=>{
@@ -16902,7 +16930,7 @@ function buildPitBox(){
       const p=pts[j],q=pts[j+1],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz)||.001;
       seg.push({x:p[0],z:p[1],dx,dz,l,acc});acc+=l;
     }
-    const o={g:h,r:c.r,w:c.w,k:c.k,i,spark:null,sign:null,seg,pathLen:acc||1};
+    const o={g:h,r:c.r,e:c.e,w:c.w,k:c.k,i,spark:null,sign:null,seg,pathLen:acc||1};
     h.position.set(c.w[0],0,c.w[1]);
     if(c.r==='tire'){const sk=new T.Mesh(new T.BoxGeometry(2.4,2.4,2.4),sparkMat);sk.visible=false;g.add(sk);o.spark=sk;o.hub=[c.k[0]>0?13.5:-13.5,6,c.k[1]>sp.lat?sp.lat+8.5:sp.lat-8.5];
       /* Schlagschrauber in der vorderen Hand: sitzt am Handgelenk und wird
@@ -16912,10 +16940,27 @@ function buildPitBox(){
       const pole=new T.Mesh(new T.CylinderGeometry(.6,.6,26,6),lam('#ddd'));pole.position.set(5,13,0);h.add(pole);
       const dm=new T.MeshBasicMaterial({color:'#e5392f'});const disc=new T.Mesh(new T.CylinderGeometry(7,7,1,18),dm);disc.rotation.z=Math.PI/2;disc.position.set(5,28,0);h.add(disc);o.sign=dm;o.disc=disc;
     }
+    if(c.r==='jack'){const jk=pitJack();jk.visible=false;g.add(jk);o.jack=jk}
     crew.push(o);
   });
   const hose=[];for(let i=0;i<9;i++){const m=new T.Mesh(new T.CylinderGeometry(.9,.9,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
-  pitRig={g,crew,hose,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,nozzle:new T.Vector3(rigX,32,rigZ-6)};
+  pitRig={g,crew,hose,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,jackPos:null,nozzle:new T.Vector3(rigX,32,rigZ-6)};
+  return g;
+}
+/* Wagenheber im F1-Stil: flacher Rahmen, senkrechte Stange mit Polster oben
+   und ein Hebel, den der Mechaniker nach unten drückt. Die Stange wächst mit
+   der Hubhöhe, damit das Polster immer an der Karosserie anliegt. */
+function pitJack(){
+  const g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
+  const mk=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m};
+  mk(new T.BoxGeometry(11,1.8,7),lam('#c9302c'),0,.9,0);
+  mk(new T.BoxGeometry(9,1.4,5.4),lam('#2b3138'),0,2.2,0);
+  const post=mk(new T.CylinderGeometry(1.0,1.25,1,10),lam('#d9dde0'),0,1.6,0);
+  const pad=mk(new T.BoxGeometry(13,1.1,8),lam('#2b3138'),0,2.6,0);
+  const lever=mk(new T.BoxGeometry(8,.9,.9),lam('#d9dde0'),4,3.4,0);
+  lever.rotation.z=.34;
+  mk(new T.CylinderGeometry(.85,.85,3.6,8),lam('#14181d'),7.4,5.1,0).rotation.z=Math.PI/2;
+  g.userData={post,pad};
   return g;
 }
 const _pA=new T.Vector3(),_pB=new T.Vector3(),_pD=new T.Vector3(),_pW=new T.Vector3(),_pUp=new T.Vector3(0,1,0);
@@ -16955,10 +17000,35 @@ function pitCrewTick(){
   if(!pitRig&&pitRigPts!==pts&&world&&wPts===pts&&pitBoxWanted()&&(state==='play'||state==='pitstop'||state==='count'||state==='intro')){
     pitRigPts=pts;try{world.add(buildPitBox())}catch(e){console.warn('Boxenanlage',e)}
   }
-  const R=pitRig;if(!R||!R.g.parent)return;
+  const R=pitRig;if(!R||!R.g.parent){PITV.lift=0;return}
   const dt=Math.min(.05,frameDt),now=performance.now()*.001,st=state;
   const stopping=st==='pitstop';
   const t=stopping?Math.min(pitDuration+1.2,pitElapsed):0;
+
+  /* --- Wagenheber: beide Heber drücken den Wagen gleichzeitig leicht an,
+         abgesenkt wird kurz vor der Freigabe ------------------------------- */
+  const jkUp=pitEase((t-.32)/.45),jkDown=pitEase((t-3.92)/.40);
+  const liftWant=stopping?PIT_LIFT_MAX*jkUp*(1-jkDown):0;
+  PITV.lift+=(liftWant-PITV.lift)*Math.min(1,dt*10);
+
+  /* --- Standpunkte der beiden Heber aus den echten Fahrzeugmaßen ---------- */
+  if(!pitCarBox&&car3&&lanciaWheelPivots.length){try{pitCarBox=pitCarLocalBox()}catch(e){}}
+  R.jackPos=null;
+  if(pitCarBox&&car3){
+    const cb=pitCarBox,along=cb.axis==='x';
+    const cAlong=along?cb.cx:cb.cz,cLat=R.lat+(along?cb.cz:cb.cx);
+    const place=(u,v)=>along?{x:u,z:v}:{x:v,z:u};
+    /* Lokale +x des Hebers zeigt nach außen, weg vom Fahrzeug. */
+    const ends=[['front',1,along?0:-Math.PI/2],['rear',-1,along?Math.PI:Math.PI/2]];
+    const pos={},GAP_J=4.0,GAP_M=8.5,padY=.15+cb.minY+Math.max(2.2,(cb.maxY-cb.minY)*.18)+PITV.lift;
+    for(const [key,s,ry] of ends){
+      const j=place(cAlong+s*(cb.halfLen+GAP_J),cLat);
+      const m=place(cAlong+s*(cb.halfLen+GAP_M),cLat);
+      const in2=place(cAlong+s*(cb.halfLen-3),cLat);
+      pos[key]={jx:j.x,jz:j.z,mx:m.x,mz:m.z,ix:in2.x,iz:in2.z,ry,padY};
+    }
+    R.jackPos=pos;
+  }
 
   /* --- Reifenwechsel: Muttern lösen, altes Rad abziehen und wegtragen,
          neuen Reifen ansetzen und festschrauben ---------------------------- */
@@ -17033,9 +17103,20 @@ function pitCrewTick(){
   R.cin+=(want-R.cin)*Math.min(1,dt*3.0);
   const k=R.cin*R.cin*(3-2*R.cin),moving=Math.abs(want-R.cin)>.04;
   for(const c of R.crew){
-    const gg=c.g,D=c.seg&&c.pathLen;
+    const gg=c.g,D=c.seg&&c.pathLen,jackC=c.r==='jack';
     let x=c.w[0],z=c.w[1],fx=D?c.seg[0].dx:0,fz=D?c.seg[0].dz:-1;
-    if(k>=1){x=c.k[0];z=c.k[1];fx=0-x;fz=R.lat-z}
+    if(jackC){
+      /* Front- und Heckheber laufen aus der Boxengasse an die Fahrzeugenden
+         und bleiben dort, bis der Wagen wieder steht. */
+      const jt=(R.jackPos&&R.jackPos[c.e]&&(stopping||R.cin>.3))?R.jackPos[c.e]:null;
+      const tx=jt?jt.mx:c.w[0],tz=jt?jt.mz:c.w[1];
+      if(c.jx==null){c.jx=c.w[0];c.jz=c.w[1]}
+      const je=Math.min(1,dt*3.0);
+      c.jx+=(tx-c.jx)*je;c.jz+=(tz-c.jz)*je;
+      x=c.jx;z=c.jz;
+      c.jWalk=Math.hypot(tx-c.jx,tz-c.jz)>1.1;
+      fx=(jt?jt.ix:0)-x;fz=(jt?jt.iz:R.lat)-z;
+    }else if(k>=1){x=c.k[0];z=c.k[1];fx=0-x;fz=R.lat-z}
     else if(k>0&&D){
       /* Position auf dem Wegpunkte-Pfad statt auf der Luftlinie. */
       const d=k*c.pathLen;let s=c.seg[c.seg.length-1];
@@ -17043,16 +17124,17 @@ function pitCrewTick(){
       const u=Math.max(0,Math.min(1,(d-s.acc)/s.l));
       x=s.x+s.dx*u;z=s.z+s.dz*u;fx=s.dx;fz=s.dz;
     }
-    if(moving&&!want){fx=-fx;fz=-fz}
-    gg.position.set(x,moving?Math.abs(Math.sin(now*14+c.i))*1.0:0,z);
+    if(moving&&!want&&!jackC){fx=-fx;fz=-fz}
+    const mov=jackC?!!c.jWalk:moving;
+    gg.position.set(x,mov?Math.abs(Math.sin(now*14+c.i))*1.0:0,z);
     gg.rotation.y=Math.atan2(-fz,fx);
     const arms=gg.userData.arms,legs=gg.userData.legs||[];
     const stride=Math.sin(now*11+c.i*1.7);
     if(legs.length){
-      legs[0].rotation.z=moving?stride*.55:0;
-      legs[1].rotation.z=moving?-stride*.55:0;
+      legs[0].rotation.z=mov?stride*.55:0;
+      legs[1].rotation.z=mov?-stride*.55:0;
     }
-    const swing=moving?-stride*.35:0;
+    const swing=mov?-stride*.35:0;
     if(c.r==='tire'){
       /* Die Jungs stehen am Rad, halten den Schlagschrauber an die Nabe und
          greifen den Reifen, statt kniend davorzusitzen. Blick und Standort
@@ -17159,6 +17241,28 @@ function pitCrewTick(){
         const on=gunOn&&Math.sin(now*37+c.i)>-.15;
         c.spark.visible=on;
         if(on)c.spark.position.set((tireX!=null?tireX:c.hub[0])+Math.random()*1.2,c.hub[1]+Math.random()*2,(tireZ!=null?tireZ:c.hub[2])+Math.random()*1.2);
+      }
+    }else if(c.r==='jack'){
+      /* Beide Hände am Hebel: der Mann drückt in kurzen Stößen nach unten,
+         solange der Wagen oben steht. */
+      const pump=(stopping&&PITV.lift>.05)?Math.sin(now*6.5+c.i*1.3)*.10:0;
+      arms[0].rotation.z=.95+pump;arms[1].rotation.z=.95-pump;
+      gg.userData.body.rotation.z=-.13;
+      gg.userData.body.position.y=stopping?-1.1:0;
+      if(legs.length)for(const lg of legs)if(lg.userData&&lg.userData.knee)lg.userData.knee.rotation.z=-.22;
+      /* Heber erst zeigen, wenn der Mann fast am Auto steht. */
+      if(c.jack){
+        const jt=R.jackPos&&R.jackPos[c.e];
+        const show=!!(jt&&Math.hypot(jt.mx-gg.position.x,jt.mz-gg.position.z)<14);
+        c.jack.visible=show;
+        if(show){
+          c.jack.position.set(jt.jx,0,jt.jz);
+          c.jack.rotation.y=jt.ry;
+          const top=Math.max(2.2,jt.padY),base=2.2;
+          const post=c.jack.userData.post,pad=c.jack.userData.pad;
+          if(post){post.scale.y=Math.max(.05,top-base);post.position.y=base+(top-base)*.5}
+          if(pad)pad.position.y=top;
+        }
       }
     }else if(c.r==='fuel'){
       const busy=stopping&&t>=1.18&&t<3.62&&!moving;
@@ -21695,7 +21799,7 @@ function render3d(){
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
     MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
-  car3.position.set(car.x,y,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
+  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
   cb+=(cav-cb)*Math.min(1,frameDt*3);MFX.cb=cb;idealCam3.set(car.x-cx*camDistance,y+chaseH*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
   // Übergabepunkt direkt in der Three.js-Kamera erfassen: cam3 ist hier lokal
   // gekapselt. So wird exakt die letzte Montage-Pose weich in die Racecam überführt.
