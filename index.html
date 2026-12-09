@@ -17035,7 +17035,6 @@ function buildPitBox(){
     {r:'tire',s:'#c9302c',w:[18,sp.lat+22],k:[13.5,sp.lat-14],via:[[42,sp.lat+22],[42,sp.lat-14]]},
     {r:'tire',s:'#c9302c',w:[30,sp.lat+22],k:[-13.5,sp.lat-14],via:[[-34,sp.lat+22],[-34,sp.lat-14]]},
     {r:'fuel',s:'#e8a83c',w:[-52,sp.lat+20],k:[-21,sp.lat-12],via:[[-38,sp.lat+20],[-38,sp.lat-12]]},
-    {r:'sign',s:'#2e7bd6',w:[50,sp.lat+22],k:[34,sp.lat]},
     /* Wagenheber vorn und hinten: die beiden laufen aus der Boxengasse an
        die Fahrzeugenden, der Zielpunkt kommt aus den echten Fahrzeugmaßen. */
     {r:'jack',e:'front',s:'#f0c24a',w:[-34,sp.lat+30],k:[-34,sp.lat+30]},
@@ -17056,10 +17055,6 @@ function buildPitBox(){
       /* Schlagschrauber in der vorderen Hand: sitzt am Handgelenk und wird
          beim Lösen und Festziehen sichtbar. */
       const gun=pitImpactGun();gun.visible=false;h.add(gun);o.gun=gun;}
-    if(c.r==='sign'){
-      const pole=new T.Mesh(new T.CylinderGeometry(.6,.6,26,6),lam('#ddd'));pole.position.set(5,13,0);h.add(pole);
-      const dm=new T.MeshBasicMaterial({color:'#e5392f'});const disc=new T.Mesh(new T.CylinderGeometry(7,7,1,18),dm);disc.rotation.z=Math.PI/2;disc.position.set(5,28,0);h.add(disc);o.sign=dm;o.disc=disc;
-    }
     if(c.r==='jack'){const jk=pitJack();jk.visible=false;g.add(jk);o.jack=jk}
     crew.push(o);
   });
@@ -17069,20 +17064,26 @@ function buildPitBox(){
   else ensurePitWorkerTemplate();
   return g;
 }
-/* Wagenheber im F1-Stil: flacher Rahmen, senkrechte Stange mit Polster oben
-   und ein Hebel, den der Mechaniker nach unten drückt. Die Stange wächst mit
-   der Hubhöhe, damit das Polster immer an der Karosserie anliegt. */
+/* Wagenheber im F1-Stil: ein langer Hebel auf zwei kleinen Rollen. Der
+   Mechaniker drückt das äußere Ende nach unten, dabei hebt der Haken mit dem
+   Polster den Front- bzw. Heckabschluss an. Lokale +x zeigt weg vom Auto. */
 function pitJack(){
   const g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
-  const mk=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m};
-  mk(new T.BoxGeometry(11,1.8,7),lam('#c9302c'),0,.9,0);
-  mk(new T.BoxGeometry(9,1.4,5.4),lam('#2b3138'),0,2.2,0);
-  const post=mk(new T.CylinderGeometry(1.0,1.25,1,10),lam('#d9dde0'),0,1.6,0);
-  const pad=mk(new T.BoxGeometry(13,1.1,8),lam('#2b3138'),0,2.6,0);
-  const lever=mk(new T.BoxGeometry(8,.9,.9),lam('#d9dde0'),4,3.4,0);
-  lever.rotation.z=.34;
-  mk(new T.CylinderGeometry(.85,.85,3.6,8),lam('#14181d'),7.4,5.1,0).rotation.z=Math.PI/2;
-  g.userData={post,pad};
+  const mk=(geo,mat,x,y,z,par)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;(par||g).add(m);return m};
+  /* Zwei Rollen auf der Fahrbahn, Achse quer zur Hebelrichtung. */
+  for(const s of[-1,1]){
+    const w=mk(new T.CylinderGeometry(1.4,1.4,1.4,12),lam('#14181d'),0,1.35,s*2.8);
+    w.rotation.x=Math.PI/2;
+    mk(new T.CylinderGeometry(.7,.7,1.6,8),lam('#b9c2c8'),0,1.35,s*2.8).rotation.x=Math.PI/2;
+  }
+  /* Hebel um die Radachse: Polster am Auto, Griff beim Mechaniker. */
+  const hinge=new T.Group();hinge.position.set(0,1.35,0);g.add(hinge);
+  mk(new T.BoxGeometry(27,1.4,2.0),lam('#c9302c'),2.5,0,0,hinge);
+  mk(new T.CylinderGeometry(.8,.8,2.6,8),lam('#d9dde0'),-10,1.3,0,hinge);
+  const pad=mk(new T.BoxGeometry(8,1.0,6),lam('#2b3138'),-10,2.6,0,hinge);
+  const grip=mk(new T.CylinderGeometry(.9,.9,6,8),lam('#14181d'),14.6,.9,0,hinge);
+  grip.rotation.x=Math.PI/2;
+  g.userData={hinge,pad};
   return g;
 }
 const _pA=new T.Vector3(),_pB=new T.Vector3(),_pD=new T.Vector3(),_pW=new T.Vector3(),_pUp=new T.Vector3(0,1,0);
@@ -17142,12 +17143,12 @@ function pitCrewTick(){
     const place=(u,v)=>along?{x:u,z:v}:{x:v,z:u};
     /* Lokale +x des Hebers zeigt nach außen, weg vom Fahrzeug. */
     const ends=[['front',1,along?0:-Math.PI/2],['rear',-1,along?Math.PI:Math.PI/2]];
-    const pos={},GAP_J=4.0,GAP_M=8.5,padY=.15+cb.minY+Math.max(2.2,(cb.maxY-cb.minY)*.18)+PITV.lift;
+    const pos={},GAP_J=2.0,GAP_M=15.5,baseY=.15+cb.minY+Math.max(2.2,(cb.maxY-cb.minY)*.18),padY=baseY+PITV.lift;
     for(const [key,s,ry] of ends){
       const j=place(cAlong+s*(cb.halfLen+GAP_J),cLat);
       const m=place(cAlong+s*(cb.halfLen+GAP_M),cLat);
       const in2=place(cAlong+s*(cb.halfLen-3),cLat);
-      pos[key]={jx:j.x,jz:j.z,mx:m.x,mz:m.z,ix:in2.x,iz:in2.z,ry,padY};
+      pos[key]={jx:j.x,jz:j.z,mx:m.x,mz:m.z,ix:in2.x,iz:in2.z,ry,padY,baseY};
     }
     R.jackPos=pos;
   }
@@ -17399,10 +17400,11 @@ function pitCrewTick(){
         if(show){
           c.jack.position.set(jt.jx,0,jt.jz);
           c.jack.rotation.y=jt.ry;
-          const top=Math.max(2.2,jt.padY),base=2.2;
-          const post=c.jack.userData.post,pad=c.jack.userData.pad;
-          if(post){post.scale.y=Math.max(.05,top-base);post.position.y=base+(top-base)*.5}
-          if(pad)pad.position.y=top;
+          /* Hebel dreht um die Radachse: vorn geht der Griff nach unten,
+             das Polster am Auto steigt mit der Hubhöhe. */
+          const lift=Math.max(0,jt.padY-jt.baseY);
+          const hinge=c.jack.userData.hinge;
+          if(hinge)hinge.rotation.z=-Math.asin(Math.max(0,Math.min(.34,lift/10)));
         }
       }
     }else if(c.r==='fuel'){
@@ -17411,11 +17413,6 @@ function pitCrewTick(){
       if(arms[1])arms[1].rotation[ax]=dir*(busy?.95:-swing);
       const torso=gg.userData.body;
       if(torso){torso.rotation[ax]=dir*(busy?-.16:0);torso.position.y=c.bodyBaseY+(busy?-(c.legacy?1.4:.8):0);}
-    }else if(c.r==='sign'){
-      const go=stopping&&t>=4.82;
-      c.sign.color.set(go?'#35d06a':'#e5392f');
-      if(moving){if(arms[0])arms[0].rotation[ax]=dir*swing;if(arms[1])arms[1].rotation[ax]=-dir*swing}
-      else if(arms[0])arms[0].rotation[ax]=arms[1].rotation[ax]=dir*((k>.5&&!go)?.7:-.2);
     }
   }
 
