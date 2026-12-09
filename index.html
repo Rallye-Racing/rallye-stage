@@ -100,7 +100,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
-<title>Rallye Stage – Stradale Turbo 4WD · v178 · Three.js r187</title>
+<title>Rallye Stage – Stradale Turbo 4WD · v179 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 :root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
@@ -16825,6 +16825,125 @@ function pitTex(txt,bg,fg,w,h){
   x.fillStyle=fg;x.font='bold '+Math.round(Math.min(w*.5,h*.55))+'px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(txt,w/2,h/2+h*.03);
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;
 }
+/* --- Boxencrew aus dem gelieferten GLB ------------------------------------
+   Das neue Arbeiter-Modell hat keine Knochen und keine Clips. Seine starren
+   Teile werden an Hüft-, Knie-, Schulter- und Ellbogengelenken gebündelt. So
+   können Laufen, Reifenwechsel, Tanken und das Schild dieselben Bewegungen wie
+   die frühere Figur ausführen. Farben werden zu Vertexfarben gebacken; nur die
+   kleinen Aufnäher behalten ihre Textur. Das spart pro Figur viele Draw-Calls. */
+const PIT_WORKER_URL='assets/rally_driver.glb';
+const PIT_WORKER_SCALE=11.15;
+let pitWorkerTemplate=null,pitWorkerPromise=null,pitWorkerFailed=false;
+const PIT_WORKER_JOINTS={
+  body:[0,.95,0],
+  hipR:[-.1,.9,0],hipL:[.1,.9,0],
+  kneeR:[-.105,.5,.005],kneeL:[.105,.5,.005],
+  shoulderR:[-.21,1.44,0],shoulderL:[.21,1.44,0],
+  elbowR:[-.322,1.115,0],elbowL:[.322,1.115,0]
+};
+const PIT_WORKER_PART_JOINT={body:'body',hipR:'hipR',hipL:'hipL',kneeR:'kneeR',kneeL:'kneeL',upperR:'shoulderR',upperL:'shoulderL',foreR:'elbowR',foreL:'elbowL'};
+function pitWorkerPart(mesh){
+  const n=mesh.name||'';
+  const side=/_(?:R)(?:_\d+)?$/.test(n)?'R':(/_(?:L)(?:_\d+)?$/.test(n)?'L':null);
+  if(/^(?:Thigh|Pocket|PocketFlap|LegStripe)/.test(n))return side==='L'?'hipL':'hipR';
+  if(/^(?:Knee|Calf|Cuff|Boot|Sole|Lace|BootCollar)/.test(n))return side==='L'?'kneeL':'kneeR';
+  if(/^(?:Forearm|Wristband|ForearmStripe|Glove|GloveBack|Thumb)/.test(n))return side==='L'?'foreL':'foreR';
+  if(/^(?:UpperArm|ArmStripe|Elbow)/.test(n))return side==='L'?'upperL':'upperR';
+  if(/^Patch_.*_Sleeve/.test(n)){
+    const b=new T.Box3().setFromObject(mesh);
+    return (b.min.x+b.max.x)*.5<0?'upperR':'upperL';
+  }
+  return 'body';
+}
+function pitWorkerBuildTemplate(gltf,mergeGeometries){
+  const S=PIT_WORKER_SCALE,buckets={body:{},hipR:{},hipL:{},kneeR:{},kneeL:{},upperR:{},upperL:{},foreR:{},foreL:{}};
+  const colorMat=new T.MeshLambertMaterial({vertexColors:true});
+  const texMats=new Map();
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse(o=>{
+    if(!o.isMesh||!o.geometry)return;
+    const part=pitWorkerPart(o),j=PIT_WORKER_JOINTS[PIT_WORKER_PART_JOINT[part]];if(!j)return;
+    const map=o.material&&o.material.map,key=map?'m:'+map.uuid:'c';
+    const b=buckets[part][key]||(buckets[part][key]={geos:[],map});
+    let g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+    g.applyMatrix4(o.matrixWorld);
+    g.scale(S,S,S);
+    g.translate(-j[0]*S,-j[1]*S,-j[2]*S);
+    const src=g.getAttribute('position'),out=new T.BufferGeometry();
+    if(!src){g.dispose();return}
+    const pos=new Float32Array(src.count*3);
+    for(let i=0;i<src.count;i++){pos[i*3]=src.getX(i);pos[i*3+1]=src.getY(i);pos[i*3+2]=src.getZ(i)}
+    out.setAttribute('position',new T.BufferAttribute(pos,3));
+    if(map){
+      const uv=g.getAttribute('uv'),arr=new Float32Array(src.count*2);
+      if(uv)for(let i=0;i<src.count;i++){arr[i*2]=uv.getX(i);arr[i*2+1]=uv.getY(i)}
+      out.setAttribute('uv',new T.BufferAttribute(arr,2));
+    }else{
+      const c=o.material&&o.material.color||new T.Color(1,1,1),col=new Float32Array(src.count*3);
+      for(let i=0;i<src.count;i++){col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b}
+      out.setAttribute('color',new T.BufferAttribute(col,3));
+    }
+    b.geos.push(out);g.dispose();
+  });
+  const root=new T.Group();root.name='PitWorker';root.rotation.y=Math.PI/2;
+  const mk=(name,x,y,z,parent)=>{const q=new T.Group();q.name=name;q.position.set(x,y,z);parent.add(q);return q};
+  const body=mk('PitBody',0,.95*S,0,root);
+  const hipR=mk('PitHipR',-.1*S,.9*S,0,root),hipL=mk('PitHipL',.1*S,.9*S,0,root);
+  const kneeR=mk('PitKneeR',0,-.4*S,.005*S,hipR),kneeL=mk('PitKneeL',0,-.4*S,.005*S,hipL);
+  const shoulderR=mk('PitShoulderR',-.21*S,.49*S,0,body),shoulderL=mk('PitShoulderL',.21*S,.49*S,0,body);
+  const elbowR=mk('PitElbowR',-.112*S,-.325*S,0,shoulderR),elbowL=mk('PitElbowL',.112*S,-.325*S,0,shoulderL);
+  mk('PitHandR',-.067*S,-.255*S,.03*S,elbowR);mk('PitHandL',.067*S,-.255*S,.03*S,elbowL);
+  const seg={body,hipR,hipL,kneeR,kneeL,upperR:shoulderR,upperL:shoulderL,foreR:elbowR,foreL:elbowL};
+  for(const part in buckets)for(const key in buckets[part]){
+    const b=buckets[part][key];if(!b.geos.length)continue;
+    const geo=mergeGeometries(b.geos,false);if(!geo)continue;
+    geo.computeVertexNormals();
+    let mat=colorMat;
+    if(b.map){mat=texMats.get(b.map.uuid);if(!mat){mat=new T.MeshLambertMaterial({map:b.map});texMats.set(b.map.uuid,mat)}}
+    const m=new T.Mesh(geo,mat);m.castShadow=true;m.receiveShadow=true;seg[part].add(m);
+  }
+  return root;
+}
+function pitWorkerMount(c,tpl){
+  if(!c||!c.g||!tpl||c.worker)return;
+  let w=null;try{w=tpl.clone(true)}catch(e){console.warn('Boxencrew-Klon',e);return}
+  c.g.add(w);c.worker=w;c.legacy=false;
+  c.body=w.getObjectByName('PitBody');c.bodyBaseY=c.body?c.body.position.y:0;
+  c.arms=[w.getObjectByName('PitShoulderR'),w.getObjectByName('PitShoulderL')];
+  c.elbows=[w.getObjectByName('PitElbowR'),w.getObjectByName('PitElbowL')];
+  c.hands=[w.getObjectByName('PitHandR'),w.getObjectByName('PitHandL')];
+  c.legs=[w.getObjectByName('PitHipR'),w.getObjectByName('PitHipL')];
+  c.knees=[w.getObjectByName('PitKneeR'),w.getObjectByName('PitKneeL')];
+  c.g.userData={body:c.body,arms:c.arms,legs:c.legs,knees:c.knees,elbows:c.elbows,hands:c.hands};
+}
+function pitWorkerFallback(c){
+  if(!c||c.worker)return;
+  const h=pitHuman(c.suit||'#c9302c');c.g.add(h);c.worker=h;c.legacy=true;
+  c.body=h.userData.body;c.bodyBaseY=c.body?c.body.position.y:0;c.arms=h.userData.arms||[];c.legs=h.userData.legs||[];
+  c.knees=c.legs.map(l=>l.userData&&l.userData.knee).filter(Boolean);c.elbows=[];c.hands=[];
+  c.g.userData={body:c.body,arms:c.arms,legs:c.legs,knees:c.knees,elbows:c.elbows,hands:c.hands};
+  if(c.gun&&c.arms[0]){c.gun.position.set(0,-9.4,0);c.arms[0].add(c.gun)}
+}
+function ensurePitWorkerTemplate(){
+  if(pitWorkerTemplate)return Promise.resolve(pitWorkerTemplate);
+  if(pitWorkerPromise)return pitWorkerPromise;
+  if(pitWorkerFailed)return Promise.resolve(null);
+  pitWorkerPromise=Promise.all([
+    import('./vendor/three/examples/jsm/loaders/GLTFLoader.js'),
+    import('./vendor/three/examples/jsm/utils/BufferGeometryUtils.js')
+  ]).then(([lm,um])=>new lm.GLTFLoader().loadAsync(PIT_WORKER_URL).then(gltf=>{
+    pitWorkerTemplate=pitWorkerBuildTemplate(gltf,um.mergeGeometries);
+    if(pitRig)for(const c of pitRig.crew)pitWorkerMount(c,pitWorkerTemplate);
+    console.info('Boxencrew-GLB geladen.',{figuren:pitRig?pitRig.crew.length:0});
+    return pitWorkerTemplate;
+  })).catch(err=>{
+    pitWorkerFailed=true;
+    console.warn('Boxencrew-GLB nicht ladbar – prozedurale Ersatzfigur bleibt aktiv.',err);
+    if(pitRig)for(const c of pitRig.crew)pitWorkerFallback(c);
+    return null;
+  });
+  return pitWorkerPromise;
+}
 function pitHuman(suit){
   /* Meißelboxen sind zu kantig: Oberkörper, Hüften, zwei Beingruppen und
      Arme mit Handschuhen, dazu Helm mit Visier. Die Beine hängen an eigenen
@@ -16924,18 +17043,19 @@ function buildPitBox(){
   ];
   const sparkMat=new T.MeshBasicMaterial({color:'#ffcf5a'});
   spec.forEach((c,i)=>{
-    const h=pitHuman(c.s);g.add(h);
+    /* Das GLB wird asynchron geladen; der Platzhalter bleibt bis dahin leer. */
+    const h=new T.Group();g.add(h);h.userData={body:null,arms:[],legs:[],knees:[],elbows:[],hands:[]};
     const pts=[c.w,...(c.via||[]),c.k],seg=[];let acc=0;
     for(let j=0;j<pts.length-1;j++){
       const p=pts[j],q=pts[j+1],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz)||.001;
       seg.push({x:p[0],z:p[1],dx,dz,l,acc});acc+=l;
     }
-    const o={g:h,r:c.r,e:c.e,w:c.w,k:c.k,i,spark:null,sign:null,seg,pathLen:acc||1};
+    const o={g:h,r:c.r,e:c.e,w:c.w,k:c.k,i,spark:null,sign:null,seg,pathLen:acc||1,suit:c.s};
     h.position.set(c.w[0],0,c.w[1]);
     if(c.r==='tire'){const sk=new T.Mesh(new T.BoxGeometry(2.4,2.4,2.4),sparkMat);sk.visible=false;g.add(sk);o.spark=sk;o.hub=[c.k[0]>0?13.5:-13.5,6,c.k[1]>sp.lat?sp.lat+8.5:sp.lat-8.5];
       /* Schlagschrauber in der vorderen Hand: sitzt am Handgelenk und wird
          beim Lösen und Festziehen sichtbar. */
-      const gun=pitImpactGun();gun.position.set(0,-9.4,0);gun.visible=false;h.userData.arms[0].add(gun);o.gun=gun;}
+      const gun=pitImpactGun();gun.visible=false;h.add(gun);o.gun=gun;}
     if(c.r==='sign'){
       const pole=new T.Mesh(new T.CylinderGeometry(.6,.6,26,6),lam('#ddd'));pole.position.set(5,13,0);h.add(pole);
       const dm=new T.MeshBasicMaterial({color:'#e5392f'});const disc=new T.Mesh(new T.CylinderGeometry(7,7,1,18),dm);disc.rotation.z=Math.PI/2;disc.position.set(5,28,0);h.add(disc);o.sign=dm;o.disc=disc;
@@ -16945,6 +17065,8 @@ function buildPitBox(){
   });
   const hose=[];for(let i=0;i<9;i++){const m=new T.Mesh(new T.CylinderGeometry(.9,.9,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
   pitRig={g,crew,hose,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,jackPos:null,nozzle:new T.Vector3(rigX,32,rigZ-6)};
+  if(pitWorkerTemplate)for(const c of crew)pitWorkerMount(c,pitWorkerTemplate);
+  else ensurePitWorkerTemplate();
   return g;
 }
 /* Wagenheber im F1-Stil: flacher Rahmen, senkrechte Stange mit Polster oben
@@ -16980,7 +17102,7 @@ function pitImpactGun(){
 }
 /* Rad, das ein Mechaniker betreut: über die nächste Nabe in Boxenkoordinaten
    bestimmt, damit Blickrichtung und Trageweg zum echten Reifen passen. */
-const _pTireW=new T.Vector3();
+const _pTireW=new T.Vector3(),_pGun=new T.Vector3();
 function pitCrewWheel(c,R){
   let best=-1,bd=1e9;
   for(let i=0;i<lanciaWheelPivots.length;i++){
@@ -17128,11 +17250,12 @@ function pitCrewTick(){
     const mov=jackC?!!c.jWalk:moving;
     gg.position.set(x,mov?Math.abs(Math.sin(now*14+c.i))*1.0:0,z);
     gg.rotation.y=Math.atan2(-fz,fx);
-    const arms=gg.userData.arms,legs=gg.userData.legs||[];
+    const arms=gg.userData.arms||[],legs=gg.userData.legs||[],knees=gg.userData.knees||[],elbows=gg.userData.elbows||[];
+    const ax=c.legacy?'z':'x',dir=c.legacy?1:-1;
     const stride=Math.sin(now*11+c.i*1.7);
     if(legs.length){
-      legs[0].rotation.z=mov?stride*.55:0;
-      legs[1].rotation.z=mov?-stride*.55:0;
+      legs[0].rotation[ax]=mov?dir*stride*.55:0;
+      legs[1].rotation[ax]=mov?-dir*stride*.55:0;
     }
     const swing=mov?-stride*.35:0;
     if(c.r==='tire'){
@@ -17203,36 +17326,50 @@ function pitCrewTick(){
       const walking=!!c.walking;
       const pose=gunOn?'gun':(carrying?'carry':(pulling?'pull':'idle'));
       const ease=Math.min(1,dt*13);
-      const armF=pose==='gun'?1.02:pose==='carry'?1.05:pose==='pull'?1.06:swing;
-      const armB=pose==='gun'?.80:pose==='carry'?1.05:pose==='pull'?1.02:-swing;
-      arms[0].rotation.z+=(armF-arms[0].rotation.z)*ease;
-      arms[1].rotation.z+=(armB-arms[1].rotation.z)*ease;
+      /* Die neue Figur steht aufrecht und greift weiter vor als die alte;
+         deshalb sind die Winkel etwas größer. Das Vorzeichen dreht die lokale
+         X-Achse der neuen Figur auf die frühere Z-Achse. */
+      const armF=pose==='gun'?1.02:pose==='carry'?.9:pose==='pull'?1.0:swing;
+      const armB=pose==='gun'?.82:pose==='carry'?.9:pose==='pull'?.94:-swing;
+      if(arms[0])arms[0].rotation[ax]+=(dir*armF-arms[0].rotation[ax])*ease;
+      if(arms[1])arms[1].rotation[ax]+=(dir*armB-arms[1].rotation[ax])*ease;
+      const elbowWant=pose==='gun'?-.18:pose==='carry'?-.12:pose==='pull'?-.16:0;
+      for(const el of elbows)el.rotation[ax]+=(dir*elbowWant-el.rotation[ax])*ease;
       const torso=gg.userData.body;
       const lean=pose==='gun'?-.13:pose==='carry'?.08:pose==='pull'?-.16:0;
-      torso.rotation.z+=(lean-torso.rotation.z)*ease;
-      torso.position.y+=((pose==='idle'?0:-1.25)-torso.position.y)*ease;
-      /* Beim Tragen wiegt sich der Oberkörper leicht mit, das nimmt der Pose
-         die Steifheit. */
-      torso.rotation.y+=(((pose==='carry')?Math.sin(now*6.2+c.i)*.10:0)-torso.rotation.y)*ease;
+      if(torso){
+        torso.rotation[ax]+=(dir*lean-torso.rotation[ax])*ease;
+        torso.position.y+=((c.bodyBaseY+(pose==='idle'?0:-(c.legacy?1.25:.7)))-torso.position.y)*ease;
+        /* Beim Tragen wiegt sich der Oberkörper leicht mit, das nimmt der Pose
+           die Steifheit. */
+        torso.rotation.y+=(((pose==='carry')?Math.sin(now*6.2+c.i)*.10:0)-torso.rotation.y)*ease;
+      }
       if(legs.length){
         const kneeWant=pose==='gun'?-.34:(pose==='idle'?0:-.28),hipWant=pose==='idle'?0:.18;
-        for(const lg of legs){
-          if(lg.userData&&lg.userData.knee)lg.userData.knee.rotation.z+=(kneeWant-lg.userData.knee.rotation.z)*ease;
-        }
+        for(const knee of knees)knee.rotation[ax]+=(dir*kneeWant-knee.rotation[ax])*ease;
         if(walking){
           /* Schrittzyklus beim Tragen: die Beine laufen sichtbar mit. */
           const st2=Math.sin(now*12+c.i*1.9);
-          legs[0].rotation.z=st2*.55;legs[1].rotation.z=-st2*.55;
+          legs[0].rotation[ax]=dir*st2*.55;legs[1].rotation[ax]=-dir*st2*.55;
         }else if(!moving){
-          legs[0].rotation.z+=(hipWant-legs[0].rotation.z)*ease;
-          legs[1].rotation.z+=(hipWant-legs[1].rotation.z)*ease;
+          legs[0].rotation[ax]+=(dir*hipWant-legs[0].rotation[ax])*ease;
+          legs[1].rotation[ax]+=(dir*hipWant-legs[1].rotation[ax])*ease;
         }
       }
       if(walking)gg.position.y=Math.abs(Math.sin(now*12+c.i*1.9))*1.0;
       if(c.gun){
         c.gun.visible=gunOn;
         if(gunOn){
-          c.gun.rotation.z=-(arms[0].rotation.z+torso.rotation.z);
+          if(c.legacy&&arms[0]){
+            c.gun.rotation.z=-(arms[0].rotation.z+(torso?torso.rotation.z:0));
+          }else{
+            const hand=c.hands&&c.hands[0];
+            if(hand){
+              hand.getWorldPosition(_pGun);gg.worldToLocal(_pGun);
+              c.gun.position.set(_pGun.x+1.1,_pGun.y,_pGun.z);
+            }else c.gun.position.set(0,-9.4,0);
+            c.gun.rotation.set(0,0,0);
+          }
           const sock=c.gun.userData.socket;
           if(sock)sock.rotation.x+=dt*46;
         }
@@ -17246,10 +17383,14 @@ function pitCrewTick(){
       /* Beide Hände am Hebel: der Mann drückt in kurzen Stößen nach unten,
          solange der Wagen oben steht. */
       const pump=(stopping&&PITV.lift>.05)?Math.sin(now*6.5+c.i*1.3)*.10:0;
-      arms[0].rotation.z=.95+pump;arms[1].rotation.z=.95-pump;
-      gg.userData.body.rotation.z=-.13;
-      gg.userData.body.position.y=stopping?-1.1:0;
-      if(legs.length)for(const lg of legs)if(lg.userData&&lg.userData.knee)lg.userData.knee.rotation.z=-.22;
+      if(arms[0])arms[0].rotation[ax]=dir*(.95+pump);
+      if(arms[1])arms[1].rotation[ax]=dir*(.95-pump);
+      for(const knee of knees)knee.rotation[ax]=dir*(-.22);
+      const jtorso=gg.userData.body;
+      if(jtorso){
+        jtorso.rotation[ax]=dir*(-.11);
+        jtorso.position.y=c.bodyBaseY+(stopping?-(c.legacy?1.2:.7):0);
+      }
       /* Heber erst zeigen, wenn der Mann fast am Auto steht. */
       if(c.jack){
         const jt=R.jackPos&&R.jackPos[c.e];
@@ -17266,14 +17407,15 @@ function pitCrewTick(){
       }
     }else if(c.r==='fuel'){
       const busy=stopping&&t>=1.18&&t<3.62&&!moving;
-      arms[0].rotation.z=busy?.95:swing;
-      arms[1].rotation.z=busy?.95:-swing;
-      gg.userData.body.rotation.z=busy?-.16:0;gg.userData.body.position.y=busy?-1.4:0;
+      if(arms[0])arms[0].rotation[ax]=dir*(busy?.95:swing);
+      if(arms[1])arms[1].rotation[ax]=dir*(busy?.95:-swing);
+      const torso=gg.userData.body;
+      if(torso){torso.rotation[ax]=dir*(busy?-.16:0);torso.position.y=c.bodyBaseY+(busy?-(c.legacy?1.4:.8):0);}
     }else if(c.r==='sign'){
       const go=stopping&&t>=4.82;
       c.sign.color.set(go?'#35d06a':'#e5392f');
-      if(moving){arms[0].rotation.z=swing;arms[1].rotation.z=-swing}
-      else arms[0].rotation.z=arms[1].rotation.z=(k>.5&&!go)?.7:-.2;
+      if(moving){if(arms[0])arms[0].rotation[ax]=dir*swing;if(arms[1])arms[1].rotation[ax]=-dir*swing}
+      else if(arms[0])arms[0].rotation[ax]=arms[1].rotation[ax]=dir*((k>.5&&!go)?.7:-.2);
     }
   }
 
