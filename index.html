@@ -11422,10 +11422,14 @@ function update(dt){
     }
     if(pitElapsed>=pitDuration){
       pitGoT+=dt; /* Mannschaft tritt zurueck, Lollipop wird gruen */
+      /* Erst wenn die Crew wieder an der Seite steht, rollt das Auto weiter.
+         Die 2,5 s sind nur eine Sicherung, falls die Figuren fehlen. */
+      const crewBack=(typeof window.pitCrewBack!=='function')||window.pitCrewBack();
+      const go=crewBack||pitGoT>2.5;
       /* Vorschau-Stopp (Taste T): danach zurück auf die Strecke statt
          Etappenwechsel, damit der Lauf unverändert weiterläuft. */
-      if(pitDemo){pitGoT=0;if(window.pitDemoEnd)window.pitDemoEnd();return}
-      if(pitGoT>=(altContinuousRun?0:.9)){pitGoT=0;window.startNextAltStage();}
+      if(pitDemo){if(go){pitGoT=0;if(window.pitDemoEnd)window.pitDemoEnd();return}}
+      if(go&&pitGoT>=.9){pitGoT=0;window.startNextAltStage();}
     }
     return;
   }
@@ -16686,6 +16690,13 @@ function pitWheelTime(i){
   const t0=1.0+(i%4)*.05;
   return {t0,lose:t0+.38,out:t0+.66,away:t0+1.26,in0:t0+1.32,hub:t0+1.82,seat:t0+2.10,tight:t0+2.18,done:t0+2.58};
 }
+/* Meldet, ob die Boxencrew wieder an der Seite steht. Das Fahrzeug fährt erst
+   weiter, wenn die Männer vom Auto weg sind. */
+window.pitCrewBack=function(){
+  const R=pitRig;
+  if(!R||!R.g||!R.g.parent)return true;
+  return R.cin<.08;
+};
 window.pitStopFxReset=function(){
   PITV.wheelWork=false;PITV.lift=0;
   if(pitRig){
@@ -17184,14 +17195,15 @@ function pitCrewTick(){
          ungewöhnliche Szene das Rad nicht unter den Boden ziehen. */
       const floor=Math.max(0,Math.min(RR*.6,_pW.y-groundY-RR))*VY;
       const pull=RR*.50*U,carry=RR*1.20*U,lift=RR*.22*VY;
-      let u=0,down=0,vis=true,rate=0;
-      /* Neuer Reifen: wird in der Hand getragen und erst nach dem Abschrauben
-         des alten Rads an die Nabe gesetzt. Haltepunkt und Ziel werden in den
-         Raum des Radträgers umgerechnet. */
-      let fvis=false,fe=0,fmix=false,hx=0,hy=0,hz=0,ftx=0,fty=0,ftz=0;
+      let u=0,down=0,rate=0;
+      /* Neuer Reifen: wird in der Hand getragen und dann an die Nabe gesetzt.
+         Haltepunkt und Ziel werden in den Raum des Radträgers umgerechnet.
+         Ab dem Aufsetzen bleibt er an der Nabe sichtbar, damit am Rad nie
+         eine Lücke entsteht – der alte Reifen liegt neben dem Auto. */
+      let fvis=false,fe=0,hx=0,hy=0,hz=0,ftx=0,fty=0,ftz=0;
       if(w.pitFresh){
-        fvis=t<tl.seat;
-        if(fvis){
+        fvis=true;
+        if(t<tl.seat){
           const hold=holders[i];
           if(hold){
             hold.g.getWorldPosition(_pHold);
@@ -17203,12 +17215,11 @@ function pitCrewTick(){
           try{host.parent.worldToLocal(_pHold)}catch(e){}
           hx=_pHold.x;hy=_pHold.y;hz=_pHold.z;
           if(t>=tl.in0){
-            fmix=true;
-            ftx=w.pitBase.x+w.pitDir.x*carry*.38;
-            fty=natY;
-            ftz=w.pitBase.z+w.pitDir.z*carry*.38;
+            ftx=w.pitBase.x;fty=natY;ftz=w.pitBase.z;
             fe=pitEase((t-tl.in0)/Math.max(.12,tl.seat-tl.in0));
           }
+        }else{
+          hx=ftx=w.pitBase.x;hy=fty=natY;hz=ftz=w.pitBase.z;fe=1;
         }
       }
       if(t<tl.t0){
@@ -17221,17 +17232,18 @@ function pitCrewTick(){
       }else if(t<tl.away){
         const e=pitEase((t-tl.out)/(tl.away-tl.out));
         u=pull+(carry-pull)*e;down=-lift+(floor+lift)*e; // Mechaniker trägt es zur Seite
-      }else if(t<tl.in0){
-        vis=false;                                      // altes Rad ist abgelegt
-      }else if(t<tl.seat){
-        vis=false;                                      // neuer Reifen geht in einem Zug an die Nabe
       }else{
-        if(t<tl.done)rate=26;                           // Muttern festziehen
+        /* Alter Reifen bleibt sichtbar neben dem Auto liegen, solange die Crew
+           dort arbeitet. Beim Zurücktreten rollt er mit nach außen, statt
+           mitten im Stopp zu verschwinden. */
+        const outE=pitEase((t-(pitDuration-.5))/.9);
+        u=carry+5*outE;down=floor;
+        if(t>=tl.seat&&t<tl.done)rate=26;                // Muttern festziehen
       }
       host.position.x=w.pitBase.x+w.pitDir.x*u;
       host.position.z=w.pitBase.z+w.pitDir.z*u;
       host.position.y=natY-down;
-      host.visible=vis;
+      host.visible=true;
       w.pitSpin=(w.pitSpin||0)+(rate?rate*dt:0);
       if(!rate)w.pitSpin*=Math.exp(-dt*9);
       if(w.pitFresh){
@@ -17255,7 +17267,9 @@ function pitCrewTick(){
 
   /* --- Crew: Laufen, Arbeiten an Rad und Tank, Lollipop -------------------- */
   let want=0;
-  if(stopping)want=(t<pitDuration-.15)?1:0;
+  /* Ab hier tritt die Crew zurück an die Seite, damit sie vor der Freigabe
+     sichtbar vom Auto weggeht. */
+  if(stopping)want=(t<pitDuration-.45)?1:0;
   else if(pitApproach)want=Math.hypot(car.x-R.cx,car.y-R.cy)<420?1:0;
   R.cin+=(want-R.cin)*Math.min(1,dt*3.0);
   const k=R.cin*R.cin*(3-2*R.cin),moving=Math.abs(want-R.cin)>.04;
@@ -17265,14 +17279,15 @@ function pitCrewTick(){
     if(jackC){
       /* Front- und Heckheber laufen aus der Boxengasse an die Fahrzeugenden
          und bleiben dort, bis der Wagen wieder steht. */
-      const jt=(R.jackPos&&R.jackPos[c.e]&&(stopping||R.cin>.3))?R.jackPos[c.e]:null;
+      const jt=(R.jackPos&&R.jackPos[c.e]&&((stopping&&t<pitDuration-.45)||R.cin>.3))?R.jackPos[c.e]:null;
       const tx=jt?jt.mx:c.w[0],tz=jt?jt.mz:c.w[1];
       if(c.jx==null){c.jx=c.w[0];c.jz=c.w[1]}
       const je=Math.min(1,dt*3.0);
       c.jx+=(tx-c.jx)*je;c.jz+=(tz-c.jz)*je;
       x=c.jx;z=c.jz;
       c.jWalk=Math.hypot(tx-c.jx,tz-c.jz)>1.1;
-      fx=(jt?jt.ix:0)-x;fz=(jt?jt.iz:R.lat)-z;
+      /* Auf dem Rückweg zum eigenen Stellplatz schauen, nicht zum Auto. */
+      fx=(jt?jt.ix:c.w[0])-x;fz=(jt?jt.iz:c.w[1])-z;
     }else if(k>=1){x=c.k[0];z=c.k[1];fx=0-x;fz=R.lat-z}
     else if(k>0&&D){
       /* Position auf dem Wegpunkte-Pfad statt auf der Luftlinie. */
@@ -17441,19 +17456,21 @@ function pitCrewTick(){
         jtorso.rotation[ax]=dir*(-.11);
         jtorso.position.y=c.bodyBaseY+(stopping?-(c.legacy?1.2:.7):0);
       }
-      /* Heber erst zeigen, wenn der Mann fast am Auto steht. */
+      /* Heber erst zeigen, wenn der Mann fast am Auto steht. Beim Zurücktreten
+         bleibt der Heber an seinem Platz liegen, bis der Mann weit weg ist. */
       if(c.jack){
         const jt=R.jackPos&&R.jackPos[c.e];
-        const show=!!(jt&&Math.hypot(jt.mx-gg.position.x,jt.mz-gg.position.z)<14);
+        if(jt){c.jx0=jt.jx;c.jz0=jt.jz;c.jry=jt.ry;c.jlift=Math.max(0,jt.padY-jt.baseY)}
+        const dist=c.jx0==null?1e9:Math.hypot(c.jx0-gg.position.x,c.jz0-gg.position.z);
+        const show=c.jx0!=null&&dist<16;
         c.jack.visible=show;
         if(show){
-          c.jack.position.set(jt.jx,0,jt.jz);
-          c.jack.rotation.y=jt.ry;
+          c.jack.position.set(c.jx0,0,c.jz0);
+          c.jack.rotation.y=c.jry;
           /* Hebel dreht um die Radachse: der steile Griff geht nach unten,
              das Polster am Auto steigt mit der Hubhöhe. */
-          const lift=Math.max(0,jt.padY-jt.baseY);
           const hinge=c.jack.userData.hinge;
-          if(hinge)hinge.rotation.z=-Math.min(.32,lift*.135);
+          if(hinge)hinge.rotation.z=-Math.min(.32,(c.jlift||0)*.135);
         }
       }
     }else if(c.r==='fuel'){
