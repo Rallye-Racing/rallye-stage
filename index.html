@@ -17284,7 +17284,12 @@ function pitCrewTick(){
     if(moving&&!want&&!jackC){fx=-fx;fz=-fz}
     const mov=jackC?!!c.jWalk:moving;
     gg.position.set(x,mov?Math.abs(Math.sin(now*14+c.i))*1.0:0,z);
-    gg.rotation.y=Math.atan2(-fz,fx);
+    /* Blickrichtung weich nachziehen: an den Wegpunkten springt die reine
+       Laufrichtung sonst in einem Bild um 90 oder 180 Grad. */
+    const wyaw=Math.atan2(-fz,fx);
+    if(c.wyaw==null)c.wyaw=wyaw;
+    c.wyaw+=Math.max(-dt*7,Math.min(dt*7,Math.atan2(Math.sin(wyaw-c.wyaw),Math.cos(wyaw-c.wyaw))));
+    gg.rotation.y=c.wyaw;
     const arms=gg.userData.arms||[],legs=gg.userData.legs||[],knees=gg.userData.knees||[],elbows=gg.userData.elbows||[];
     const ax=c.legacy?'z':'x',dir=c.legacy?1:-1;
     const stride=Math.sin(now*11+c.i*1.7);
@@ -17300,7 +17305,13 @@ function pitCrewTick(){
          der Mechaniker mit dem Reifen mit, statt nur dazustehen. */
       /* Erst das eigene Rad bestimmen: Phasen und Blick richten sich nach ihm,
          damit Schrauber und Reifenwechsel am selben Rad passieren. */
-      if(stopping&&lanciaWheelPivots.length)c.wi=pitCrewWheel(c,R);
+      /* Das eigene Rad einmal pro Stopp festhalten: wird die Zuordnung jedes
+         Bild neu gesucht, springt der Reifen zwischen zwei Mechanikern hin und
+         her, und die Figuren drehen sich im Kreis. */
+      if(stopping&&lanciaWheelPivots.length){
+        const nw=pitCrewWheel(c,R);
+        if(nw>=0||c.wi==null)c.wi=nw;
+      }
       const wi=(c.wi!=null&&c.wi>=0)?c.wi:-1;
       const tl=pitWheelTime(wi>=0?wi:c.i);
       const near=stopping&&k>.55&&!moving;
@@ -17311,7 +17322,7 @@ function pitCrewTick(){
       const holding=near&&t<tl.in0;
       /* Radposition in Boxenkoordinaten – beim Tragen der umgesetzte Reifen,
          sonst die Nabe am Fahrzeug. */
-      let tireX=null,tireZ=null,standX=c.k[0],standZ=c.k[1],sideSign=c.hub[2]>R.lat?1:-1;
+      let tireX=null,tireZ=null,standX=c.k[0],standZ=c.k[1],sideSign=c.hub[2]>R.lat?1:-1,hubX=null,hubZ=null;
       if(near&&wi>=0){
         const w=lanciaWheelPivots[wi],host=w&&w.suspensionObject;
         /* Standpunkt aus der echten Nabe ableiten: gleiche Längsposition wie das
@@ -17321,6 +17332,7 @@ function pitCrewTick(){
           /* Ausreißer abfangen, damit der Standpunkt nicht ins Leere wandert. */
           if(Math.hypot(_pTireW.x-c.hub[0],_pTireW.z-c.hub[2])<24){
             sideSign=_pTireW.z>R.lat?1:-1;
+            hubX=_pTireW.x;hubZ=_pTireW.z;
             standX=_pTireW.x;standZ=_pTireW.z+sideSign*PIT_CREW_STAND;
           }
         }
@@ -17334,24 +17346,25 @@ function pitCrewTick(){
         }else{tireX=c.hub[0];tireZ=c.hub[2]}
       }
       if(tireX!=null){
-        /* Blick zum Reifen; beim Abtragen tritt er einen Schritt nach außen
-           und kommt mit dem neuen Reifen wieder an die Nabe zurück. */
-        const dx=tireX-standX,dz=tireZ-standZ,d=Math.hypot(dx,dz)||.001;
-        const follow=carrying?Math.min(5,Math.max(0,d-5.8)):0;
-        const outStep=carrying?Math.sin(Math.PI*Math.max(0,Math.min(1,(t-tl.out)/Math.max(.2,tl.seat-tl.out))))*3.6:0;
-        const wantX=standX+dx/d*follow;
-        const wantZ=standZ+dz/d*follow+sideSign*outStep;
+        /* Er bleibt an seinem Rad stehen: kein Seitenschritt und kein
+           Nachlaufen, das wie eine Drehung auf der Stelle aussieht. */
         const easePos=Math.min(1,dt*7);
-        c.offX=(c.offX||0)+(wantX-c.k[0]-(c.offX||0))*easePos;
-        c.offZ=(c.offZ||0)+(wantZ-c.k[1]-(c.offZ||0))*easePos;
+        c.offX=(c.offX||0)+(standX-c.k[0]-(c.offX||0))*easePos;
+        c.offZ=(c.offZ||0)+(standZ-c.k[1]-(c.offZ||0))*easePos;
         gg.position.x=c.k[0]+c.offX;
         gg.position.z=c.k[1]+c.offZ;
-        /* Weich zum Reifen drehen: kein Ruck, wenn das Rad plötzlich umspringt. */
-        if(d>2.5){
-          const wy=Math.atan2(-(tireZ-gg.position.z),tireX-gg.position.x);
+        /* Blick fest zum Rad am Fahrzeug, nicht zum Reifen in der eigenen
+           Hand – sonst dreht er sich mit dem Reifen im Kreis. Die Drehrate
+           ist begrenzt, damit keine schnelle Kehrtwende entsteht. */
+        const lookX=hubX==null?tireX:hubX,lookZ=hubZ==null?tireZ:hubZ;
+        const lx=lookX-gg.position.x,lz=lookZ-gg.position.z;
+        if(Math.hypot(lx,lz)>2.5){
+          const wy=Math.atan2(-lz,lx);
           if(c.yaw==null)c.yaw=gg.rotation.y;
-          c.yaw+=Math.atan2(Math.sin(wy-c.yaw),Math.cos(wy-c.yaw))*Math.min(1,dt*8);
+          const step=Math.atan2(Math.sin(wy-c.yaw),Math.cos(wy-c.yaw)),lim=dt*4.2;
+          c.yaw+=Math.max(-lim,Math.min(lim,step));
           gg.rotation.y=c.yaw;
+          c.wyaw=c.yaw;
         }
         /* Schrittzyklus nur, wenn er sich wirklich bewegt – sonst würde er
            auf der Stelle marschieren. */
