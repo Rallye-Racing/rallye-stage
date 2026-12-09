@@ -17064,9 +17064,12 @@ function buildPitBox(){
   else ensurePitWorkerTemplate();
   return g;
 }
-/* Wagenheber im F1-Stil: ein langer Hebel auf zwei kleinen Rollen. Der
-   Mechaniker drückt das äußere Ende nach unten, dabei hebt der Haken mit dem
-   Polster den Front- bzw. Heckabschluss an. Lokale +x zeigt weg vom Auto. */
+/* Wagenheber im F1-Stil: zwei kleine Rollen, ein kurzer Arm mit Polster unter
+   dem Fahrzeug und ein steiler Griffarm. Der Griffarm steht im Ruhezustand
+   etwa 80° zur Fahrbahn, der Griff liegt auf Armhöhe des Mechanikers. Der
+   Mechaniker drückt den Griff nach unten, dabei steigt das Polster.
+   Lokale +x zeigt weg vom Auto. */
+const JACK_ARM_ANGLE=1.396; /* 80° zur Fahrbahn */
 function pitJack(){
   const g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
   const mk=(geo,mat,x,y,z,par)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;(par||g).add(m);return m};
@@ -17076,17 +17079,21 @@ function pitJack(){
     w.rotation.x=Math.PI/2;
     mk(new T.CylinderGeometry(.7,.7,1.6,8),lam('#b9c2c8'),0,1.35,s*2.8).rotation.x=Math.PI/2;
   }
-  /* Hebel um die Radachse: Polster am Auto, Griff beim Mechaniker. */
+  /* Drehpunkt sitzt über den Rollen. */
   const hinge=new T.Group();hinge.position.set(0,1.35,0);g.add(hinge);
-  mk(new T.BoxGeometry(27,1.4,2.0),lam('#c9302c'),2.5,0,0,hinge);
-  mk(new T.CylinderGeometry(.8,.8,2.6,8),lam('#d9dde0'),-10,1.3,0,hinge);
-  const pad=mk(new T.BoxGeometry(8,1.0,6),lam('#2b3138'),-10,2.6,0,hinge);
-  const grip=mk(new T.CylinderGeometry(.9,.9,6,8),lam('#14181d'),14.6,.9,0,hinge);
+  /* Kurzer Arm zum Fahrzeug: trägt das Polster unter dem Aufbau. */
+  mk(new T.BoxGeometry(8.4,1.5,2.2),lam('#c9302c'),-4.2,1.25,0,hinge);
+  const pad=mk(new T.BoxGeometry(5.2,1.1,6),lam('#2b3138'),-8.2,2.5,0,hinge);
+  /* Griffarm: steht steil nach oben, der Griff liegt auf Armhöhe. */
+  const arm=new T.Group();arm.rotation.z=JACK_ARM_ANGLE;hinge.add(arm);
+  mk(new T.BoxGeometry(13.2,1.5,2.2),lam('#c9302c'),6.6,0,0,arm);
+  mk(new T.CylinderGeometry(.7,.7,2.4,8),lam('#d9dde0'),12.6,.9,0,arm);
+  const grip=mk(new T.CylinderGeometry(1.0,1.0,6,10),lam('#14181d'),13.4,0,0,arm);
   grip.rotation.x=Math.PI/2;
-  g.userData={hinge,pad};
+  g.userData={hinge,pad,arm};
   return g;
 }
-const _pA=new T.Vector3(),_pB=new T.Vector3(),_pD=new T.Vector3(),_pW=new T.Vector3(),_pUp=new T.Vector3(0,1,0);
+const _pA=new T.Vector3(),_pB=new T.Vector3(),_pD=new T.Vector3(),_pW=new T.Vector3(),_pHold=new T.Vector3(),_pUp=new T.Vector3(0,1,0);
 /* Schlagschrauber der Boxencrew: Gehäuse, Griff und drehende Nuss. */
 function pitImpactGun(){
   const g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
@@ -17143,7 +17150,8 @@ function pitCrewTick(){
     const place=(u,v)=>along?{x:u,z:v}:{x:v,z:u};
     /* Lokale +x des Hebers zeigt nach außen, weg vom Fahrzeug. */
     const ends=[['front',1,along?0:-Math.PI/2],['rear',-1,along?Math.PI:Math.PI/2]];
-    const pos={},GAP_J=2.0,GAP_M=15.5,baseY=.15+cb.minY+Math.max(2.2,(cb.maxY-cb.minY)*.18),padY=baseY+PITV.lift;
+    /* Der Mechaniker steht dicht am steilen Griff, nicht weit hinter dem Heber. */
+    const pos={},GAP_J=2.0,GAP_M=7.5,baseY=.15+cb.minY+Math.max(2.2,(cb.maxY-cb.minY)*.18),padY=baseY+PITV.lift;
     for(const [key,s,ry] of ends){
       const j=place(cAlong+s*(cb.halfLen+GAP_J),cLat);
       const m=place(cAlong+s*(cb.halfLen+GAP_M),cLat);
@@ -17157,6 +17165,10 @@ function pitCrewTick(){
          neuen Reifen ansetzen und festschrauben ---------------------------- */
   if(stopping&&lanciaWheelPivots.length){
     PITV.wheelWork=true;
+    /* Reifenmechaniker je Rad: sie halten den neuen Reifen schon beim
+       Anlaufen in der Hand. */
+    const holders=[];
+    for(const c of (R.crew||[]))if(c.r==='tire'){const wi=(c.wi!=null&&c.wi>=0)?c.wi:c.i;if(!holders[wi])holders[wi]=c}
     for(let i=0;i<lanciaWheelPivots.length;i++){
       const w=lanciaWheelPivots[i],host=w.suspensionObject;
       if(!host||!w.pitBase||!w.pitDir)continue;
@@ -17172,7 +17184,33 @@ function pitCrewTick(){
          ungewöhnliche Szene das Rad nicht unter den Boden ziehen. */
       const floor=Math.max(0,Math.min(RR*.6,_pW.y-groundY-RR))*VY;
       const pull=RR*.50*U,carry=RR*1.20*U,lift=RR*.22*VY;
-      let u=0,down=0,vis=true,fu=0,fd=0,fvis=false,rate=0;
+      let u=0,down=0,vis=true,rate=0;
+      /* Neuer Reifen: wird in der Hand getragen und erst nach dem Abschrauben
+         des alten Rads an die Nabe gesetzt. Haltepunkt und Ziel werden in den
+         Raum des Radträgers umgerechnet. */
+      let fvis=false,fe=0,fmix=false,hx=0,hy=0,hz=0,ftx=0,fty=0,ftz=0;
+      if(w.pitFresh){
+        fvis=t<tl.seat;
+        if(fvis){
+          const hold=holders[i];
+          if(hold){
+            hold.g.getWorldPosition(_pHold);
+            const hyaw=hold.g.rotation.y;
+            _pHold.x+=Math.cos(hyaw)*RR*1.15;
+            _pHold.z-=Math.sin(hyaw)*RR*1.15;
+          }else _pHold.set(0,0,0);
+          _pHold.y=groundY+RR*1.45;
+          try{host.parent.worldToLocal(_pHold)}catch(e){}
+          hx=_pHold.x;hy=_pHold.y;hz=_pHold.z;
+          if(t>=tl.in0){
+            fmix=true;
+            ftx=w.pitBase.x+w.pitDir.x*carry*.38;
+            fty=natY;
+            ftz=w.pitBase.z+w.pitDir.z*carry*.38;
+            fe=pitEase((t-tl.in0)/Math.max(.12,tl.seat-tl.in0));
+          }
+        }
+      }
       if(t<tl.t0){
         /* Rad sitzt fest, noch keine Arbeit am Rad */
       }else if(t<tl.lose){
@@ -17185,12 +17223,8 @@ function pitCrewTick(){
         u=pull+(carry-pull)*e;down=-lift+(floor+lift)*e; // Mechaniker trägt es zur Seite
       }else if(t<tl.in0){
         vis=false;                                      // altes Rad ist abgelegt
-      }else if(t<tl.hub){
-        const e=pitEase((t-tl.in0)/(tl.hub-tl.in0));
-        vis=false;fvis=true;fu=carry*1.30+(carry*.38-carry*1.30)*e;fd=floor*(1-e); // neuer Reifen kommt vom Stapel heran
       }else if(t<tl.seat){
-        const e=pitEase((t-tl.hub)/(tl.seat-tl.hub));
-        vis=false;fvis=true;fu=carry*.38*(1-e);fd=0;    // auf die Nabe aufsetzen
+        vis=false;                                      // neuer Reifen geht in einem Zug an die Nabe
       }else{
         if(t<tl.done)rate=26;                           // Muttern festziehen
       }
@@ -17203,7 +17237,7 @@ function pitCrewTick(){
       if(w.pitFresh){
         w.pitFresh.visible=fvis;
         if(fvis){
-          w.pitFresh.position.set(w.pitBase.x+w.pitDir.x*fu,natY-fd,w.pitBase.z+w.pitDir.z*fu);
+          w.pitFresh.position.set(hx+(ftx-hx)*fe,hy+(fty-hy)*fe,hz+(ftz-hz)*fe);
         }
       }
     }
@@ -17273,6 +17307,8 @@ function pitCrewTick(){
       const gunOn=near&&((t>=tl.t0-.08&&t<tl.lose+.12)||(t>=tl.tight-.08&&t<tl.done+.10));
       const pulling=near&&t>=tl.lose&&t<tl.out;
       const carrying=near&&t>=tl.out&&t<tl.seat;
+      /* Bis der neue Reifen an die Nabe geht, hält er ihn in der Hand. */
+      const holding=near&&t<tl.in0;
       /* Radposition in Boxenkoordinaten – beim Tragen der umgesetzte Reifen,
          sonst die Nabe am Fahrzeug. */
       let tireX=null,tireZ=null,standX=c.k[0],standZ=c.k[1],sideSign=c.hub[2]>R.lat?1:-1;
@@ -17325,7 +17361,7 @@ function pitCrewTick(){
         c.prevX=gg.position.x;c.prevZ=gg.position.z;
       }else{c.offX=0;c.offZ=0;c.walking=false;c.prevX=null;c.prevZ=null;c.yaw=null}
       const walking=!!c.walking;
-      const pose=gunOn?'gun':(carrying?'carry':(pulling?'pull':'idle'));
+      const pose=gunOn?'gun':(pulling?'pull':((carrying||holding)?'carry':'idle'));
       const ease=Math.min(1,dt*13);
       /* Die neue Figur steht aufrecht und greift weiter vor als die alte;
          deshalb sind die Winkel etwas größer. Das Vorzeichen dreht die lokale
@@ -17400,11 +17436,11 @@ function pitCrewTick(){
         if(show){
           c.jack.position.set(jt.jx,0,jt.jz);
           c.jack.rotation.y=jt.ry;
-          /* Hebel dreht um die Radachse: vorn geht der Griff nach unten,
+          /* Hebel dreht um die Radachse: der steile Griff geht nach unten,
              das Polster am Auto steigt mit der Hubhöhe. */
           const lift=Math.max(0,jt.padY-jt.baseY);
           const hinge=c.jack.userData.hinge;
-          if(hinge)hinge.rotation.z=-Math.asin(Math.max(0,Math.min(.34,lift/10)));
+          if(hinge)hinge.rotation.z=-Math.min(.32,lift*.135);
         }
       }
     }else if(c.r==='fuel'){
