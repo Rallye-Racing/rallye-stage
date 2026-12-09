@@ -16672,46 +16672,22 @@ function finish(i){
 /* ===== Endurance-Box (3D): Garage, gelbe Box, Boxencrew mit Animation ===== */
 let pitRig=null;
 /* Reine Darstellungsdaten der Boxensequenz. Die Rennlogik bleibt bei pitElapsed;
-   hier stehen nur Radversatz und Schlauchposition. */
-const PITV={wheelWork:false,lift:0};
+   hier steht nur die Hubhöhe. */
+const PITV={lift:0};
 /* Hubhöhe der beiden Wagenheber in Welt-Einheiten. Beide Heber drücken
    gleichzeitig, damit das Fahrzeug flach bleibt. */
 const PIT_LIFT_MAX=2.2;
-/* Maße des Fahrzeugs in seiner eigenen Achse, einmalig beim Laden bestimmt. */
-let pitCarBox=null;
-/* Abstand der Radschrauber seitlich außerhalb der Radmitte (Welt-Einheiten). */
-const PIT_CREW_STAND=9.2;
 function pitEase(v){v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
-/* Ablauf eines einzelnen Radwechsels in Sekunden ab Beginn des Stopps:
-   Schrauben lösen → Rad abziehen → altes Rad wegtragen → neues Rad heranholen
-   und auf die Nabe setzen → Muttern festziehen. Die vier Räder laufen leicht
-   versetzt, damit die Crew nacheinander anpackt. */
-function pitWheelTime(i){
-  const t0=1.0+(i%4)*.05;
-  return {t0,lose:t0+.38,out:t0+.66,away:t0+1.26,in0:t0+1.32,hub:t0+1.82,seat:t0+2.10,tight:t0+2.18,done:t0+2.58};
-}
-/* Meldet, ob die Boxencrew wieder an der Seite steht. Das Fahrzeug fährt erst
-   weiter, wenn die Männer vom Auto weg sind. */
+/* Meldet, ob die Boxencrew den Weg frei gemacht hat. */
 window.pitCrewBack=function(){
   const R=pitRig;
   if(!R||!R.g||!R.g.parent)return true;
-  return R.cin<.08;
+  return pitElapsed+pitGoT>=5.4;
 };
 window.pitStopFxReset=function(){
-  PITV.wheelWork=false;PITV.lift=0;
-  if(pitRig){
-    if(pitRig.nozzleMesh)pitRig.nozzleMesh.visible=false;
-    if(pitRig.hose)for(const m of pitRig.hose)m.visible=false;
-  }
-  for(const w of lanciaWheelPivots){
-    if(w.pitBase&&w.suspensionObject){
-      w.suspensionObject.position.x=w.pitBase.x;
-      w.suspensionObject.position.z=w.pitBase.z;
-      w.suspensionObject.visible=true;
-    }
-    w.pitSpin=0;
-    if(w.pitFresh)w.pitFresh.visible=false;
-  }
+  PITV.lift=0;
+  pitDropWheels(pitRig);
+  if(pitRig){pitRig.body=null;pitRig.idle=false}
 };
 /* --- Boxenstopp-Vorschau (Taste T) ---------------------------------------- */
 /* Spielt die Crew-Sequenz sofort ab, ohne dass eine Etappe zu Ende gefahren
@@ -16755,7 +16731,6 @@ function pitDemoEnd(){
   pitApproach=null;pitSnap=null;pitGoT=0;
   /* Räder und Wagenheber zurücksetzen: das erledigt sonst der Crew-Tick, der
      beim Entfernen der Box nicht mehr dazu kommt. */
-  try{PITV.wheelWork=false}catch(e){}
   try{if(typeof window.pitStopFxReset==='function')window.pitStopFxReset()}catch(e){}
   state='play';
   if(pitDemoRigOwn&&pitRig){try{world.remove(pitRig.g)}catch(e){};pitRig=null;pitRigPts=null}
@@ -16765,71 +16740,6 @@ function pitDemoEnd(){
 /* Taste T und update() liegen außerhalb dieser privaten 3D-Ebene und erreichen
    die Vorschau über diese beiden Einstiegspunkte. */
 window.pitDemoToggle=pitDemoToggle;window.pitDemoEnd=pitDemoEnd;
-/* Richtung „aus der Radnabe nach außen“ und Basisposition der vier Radträger
-   einmalig aus der fertigen GLB-Hierarchie ableiten. */
-function preparePitWheelAnim(){
-  if(!lanciaWheelPivots.length||!car3)return;
-  car3.updateMatrixWorld(true);
-  const centerWorld=car3.getWorldPosition(new T.Vector3());
-  for(const w of lanciaWheelPivots){
-    const host=w.suspensionObject||w.node,parent=host&&host.parent;
-    if(!parent)continue;
-    parent.updateWorldMatrix(true,false);
-    const hubWorld=host.getWorldPosition(new T.Vector3());
-    const hubLocal=parent.worldToLocal(hubWorld.clone());
-    const centerLocal=parent.worldToLocal(centerWorld.clone());
-    const dir=new T.Vector3(hubLocal.x-centerLocal.x,0,hubLocal.z-centerLocal.z);
-    if(dir.lengthSq()<1e-6)dir.set(0,0,1);
-    dir.normalize();
-    const ws=new T.Vector3();parent.getWorldScale(ws);
-    const avg=(Math.abs(ws.x)+Math.abs(ws.y)+Math.abs(ws.z))/3||1;
-    w.pitDir=dir;
-    w.pitBase=host.position.clone();
-    w.pitTravel=Math.max(.5,15/Math.max(.001,avg));
-    /* Lokale Einheiten pro Welteinheit: waagerecht über die bekannte
-       Bezugsstrecke, senkrecht über die Y-Achse der Elternmatrix. */
-    w.pitU=w.pitTravel/15;
-    const upW=new T.Vector3(0,1,0).applyMatrix3(new T.Matrix3().setFromMatrix4(parent.matrixWorld));
-    w.pitVy=upW.length()>1e-6?1/upW.length():1;
-    /* Reifenradius in Weltmaßen – Bezug für Abziehen, Ablage und Herantragen. */
-    const bb=new T.Box3().setFromObject(w.node,true);
-    const rw=(bb.max.y-bb.min.y)/2;
-    w.pitR=Number.isFinite(rw)?Math.max(3,Math.min(9,rw)):5.5;
-    w.pitSpin=0;
-    /* "Neuer Reifen": Klon des Rads, wird beim Wechsel hereingetragen und
-       beim Aufsetzen gegen das Original getauscht. */
-    if(w.pitFresh){try{parent.remove(w.pitFresh)}catch(e){}w.pitFresh=null}
-    try{
-      const fresh=host.clone(true);
-      fresh.name='PitFreshTire';
-      /* Vorderräder sind im GLB leicht eingeschlagen; der Klon bekommt die
-         gleiche Grundstellung, sonst springt das Rad beim Aufsetzen. */
-      if(w.front&&w.neutralSteer)fresh.rotation.y=w.neutralSteer;
-      fresh.visible=false;
-      parent.add(fresh);
-      w.pitFresh=fresh;
-    }catch(e){console.warn('Boxenstopp-Ersatzrad',e)}
-  }
-  try{pitCarBox=pitCarLocalBox()}catch(e){console.warn('Boxenstopp-Maße',e)}
-}
-/* Umriss des Fahrzeugs in seiner eigenen Achse: Länge, Breite und Bodenhöhe.
-   Damit stehen die beiden Wagenheber genau am vorderen und hinteren Ende. */
-function pitCarLocalBox(){
-  if(!car3)return null;
-  car3.updateMatrixWorld(true);
-  const inv=new T.Matrix4().copy(car3.matrixWorld).invert(),m=new T.Matrix4(),tmp=new T.Box3(),box=new T.Box3();
-  car3.traverse(o=>{
-    if(!o.isMesh||!o.geometry)return;
-    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
-    m.multiplyMatrices(inv,o.matrixWorld);
-    tmp.copy(o.geometry.boundingBox).applyMatrix4(m);
-    box.union(tmp);
-  });
-  if(!Number.isFinite(box.min.x)||!Number.isFinite(box.min.z))return null;
-  const alongX=(box.max.x-box.min.x)>=(box.max.z-box.min.z);
-  return {axis:alongX?'x':'z',cx:(box.min.x+box.max.x)*.5,cz:(box.min.z+box.max.z)*.5,
-    halfLen:(alongX?box.max.x-box.min.x:box.max.z-box.min.z)*.5,minY:box.min.y,maxY:box.max.y};
-}
 function pitTex(txt,bg,fg,w,h){
   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),lw=Math.round(Math.min(w,h)*.05);
   x.fillStyle=bg;x.fillRect(0,0,w,h);x.strokeStyle=fg;x.lineWidth=lw;x.strokeRect(lw,lw,w-2*lw,h-2*lw);
@@ -16933,7 +16843,6 @@ function pitWorkerFallback(c){
   c.body=h.userData.body;c.bodyBaseY=c.body?c.body.position.y:0;c.arms=h.userData.arms||[];c.legs=h.userData.legs||[];
   c.knees=c.legs.map(l=>l.userData&&l.userData.knee).filter(Boolean);c.elbows=[];c.hands=[];
   c.g.userData={body:c.body,arms:c.arms,legs:c.legs,knees:c.knees,elbows:c.elbows,hands:c.hands};
-  if(c.gun&&c.arms[0]){c.gun.position.set(0,-9.4,0);c.arms[0].add(c.gun)}
 }
 function ensurePitWorkerTemplate(){
   if(pitWorkerTemplate)return Promise.resolve(pitWorkerTemplate);
@@ -17036,72 +16945,73 @@ function buildPitBox(){
   for(const [x,z] of[[-48,sp.lat-30],[48,sp.lat-30],[-48,sp.lat+30],[48,sp.lat+30]])add(new T.ConeGeometry(3,9,10),lam('#ff7a1a'),x,4.5,z);
   /* Zapfpistole am Ende des Schlauchs. */
   const fuelNozzle=new T.Mesh(new T.CylinderGeometry(1.1,1.1,4.6,8),lam('#d9dde0'));
-  fuelNozzle.visible=false;fuelNozzle.rotation.x=Math.PI/2;g.add(fuelNozzle);
-  /* Boxencrew */
-  /* Laufwege: die Jungs von der rechten Boxenseite duerfen nicht quer durchs
-     Auto schneiden. Die linken Raeder und der Tank werden um Front bzw. Heck
-     herum erreicht (via-Punkte ausserhalb der Karosserie). */
-  const crew=[],spec=[
-    {r:'tire',s:'#c9302c',w:[-30,sp.lat+22],k:[13.5,sp.lat+14]},{r:'tire',s:'#c9302c',w:[-18,sp.lat+22],k:[-13.5,sp.lat+14]},
-    {r:'tire',s:'#c9302c',w:[18,sp.lat+22],k:[13.5,sp.lat-14],via:[[42,sp.lat+22],[42,sp.lat-14]]},
-    {r:'tire',s:'#c9302c',w:[30,sp.lat+22],k:[-13.5,sp.lat-14],via:[[-34,sp.lat+22],[-34,sp.lat-14]]},
-    {r:'fuel',s:'#e8a83c',w:[-52,sp.lat+20],k:[-21,sp.lat-12],via:[[-38,sp.lat+20],[-38,sp.lat-12]]},
-    /* Wagenheber vorn und hinten: die beiden laufen aus der Boxengasse an
-       die Fahrzeugenden, der Zielpunkt kommt aus den echten Fahrzeugmaßen. */
-    {r:'jack',e:'front',s:'#f0c24a',w:[-34,sp.lat+30],k:[-34,sp.lat+30]},
-    {r:'jack',e:'rear',s:'#f0c24a',w:[-24,sp.lat+30],k:[-24,sp.lat+30]}
-  ];
-  const sparkMat=new T.MeshBasicMaterial({color:'#ffcf5a'});
-  spec.forEach((c,i)=>{
+  fuelNozzle.visible=false;g.add(fuelNozzle);
+  /* Boxencrew: Positionen und Bewegungen liefert pitCrewTick. */
+  const crew=[],sparkGeo=new T.BoxGeometry(.55,.55,.55),sparkMat=new T.MeshBasicMaterial({color:'#ffd45a'});
+  const roles=[{r:'tire'},{r:'tire'},{r:'tire'},{r:'tire'},{r:'jack',e:'front'},{r:'jack',e:'rear'},{r:'fuel'},{r:'sign'}];
+  roles.forEach((c,i)=>{
     /* Das GLB wird asynchron geladen; der Platzhalter bleibt bis dahin leer. */
-    const h=new T.Group();g.add(h);h.userData={body:null,arms:[],legs:[],knees:[],elbows:[],hands:[]};
-    const pts=[c.w,...(c.via||[]),c.k],seg=[];let acc=0;
-    for(let j=0;j<pts.length-1;j++){
-      const p=pts[j],q=pts[j+1],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz)||.001;
-      seg.push({x:p[0],z:p[1],dx,dz,l,acc});acc+=l;
+    const h=new T.Group();g.add(h);h.position.set(-40+i*11,0,sp.lat+30);
+    const o={g:h,r:c.r,e:c.e,i,suit:c.r==='tire'?'#c9302c':'#e8a83c',sparks:[]};
+    if(c.r==='tire'){
+      const gun=pitImpactGun();gun.scale.setScalar(1.35);gun.visible=false;g.add(gun);o.gun=gun;
+      for(let k=0;k<7;k++){const q=new T.Mesh(sparkGeo,sparkMat);q.visible=false;g.add(q);o.sparks.push(q)}
     }
-    const o={g:h,r:c.r,e:c.e,w:c.w,k:c.k,i,spark:null,sign:null,seg,pathLen:acc||1,suit:c.s};
-    h.position.set(c.w[0],0,c.w[1]);
-    if(c.r==='tire'){const sk=new T.Mesh(new T.BoxGeometry(2.4,2.4,2.4),sparkMat);sk.visible=false;g.add(sk);o.spark=sk;o.hub=[c.k[0]>0?13.5:-13.5,6,c.k[1]>sp.lat?sp.lat+8.5:sp.lat-8.5];
-      /* Schlagschrauber in der vorderen Hand: sitzt am Handgelenk und wird
-         beim Lösen und Festziehen sichtbar. */
-      const gun=pitImpactGun();gun.visible=false;h.add(gun);o.gun=gun;}
-    if(c.r==='jack'){const jk=pitJack();jk.visible=false;g.add(jk);o.jack=jk}
+    if(c.r==='jack'){o.jack=pitJack();o.jack.visible=false;g.add(o.jack)}
+    if(c.r==='sign'){
+      o.pole=new T.Mesh(new T.CylinderGeometry(.45,.45,1,8),lam('#d9dde0'));g.add(o.pole);
+      o.sign=pitSignDisc();g.add(o.sign);
+    }
     crew.push(o);
   });
-  const hose=[];for(let i=0;i<9;i++){const m=new T.Mesh(new T.CylinderGeometry(.9,.9,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
-  pitRig={g,crew,hose,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,jackPos:null,nozzle:new T.Vector3(rigX,32,rigZ-6)};
+  const hose=[];for(let i=0;i<12;i++){const m=new T.Mesh(new T.CylinderGeometry(.7,.7,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
+  pitRig={g,crew,hose,nozzleMesh:fuelNozzle,wheels:null,body:null,idle:false,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,nozzle:new T.Vector3(rigX,30,rigZ-6)};
   if(pitWorkerTemplate)for(const c of crew)pitWorkerMount(c,pitWorkerTemplate);
   else ensurePitWorkerTemplate();
   return g;
 }
-/* Wagenheber im F1-Stil: zwei kleine Rollen, ein kurzer Arm mit Polster unter
-   dem Fahrzeug und ein steiler Griffarm. Der Griffarm steht im Ruhezustand
-   etwa 80° zur Fahrbahn, der Griff liegt auf Armhöhe des Mechanikers. Der
-   Mechaniker drückt den Griff nach unten, dabei steigt das Polster.
-   Lokale +x zeigt weg vom Auto. */
-const JACK_ARM_ANGLE=1.396; /* 80° zur Fahrbahn */
+/* Flacher Alu-Rangierwagenheber (Quick Lift) wie im Rallye-Service: zwei lange
+   Seitenwangen, große Rollen vorn, kleine Lenkrollen hinten, Hubarm mit rundem
+   Teller und eine lange Deichsel mit T-Griff. Lokale +x zeigt weg vom Auto. */
+const JACK_REST=1.05,JACK_DOWN=.52,JACK_LIFT=.34;
 function pitJack(){
   const g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
+  const alu=lam('#c3cad1'),steel=lam('#7d868e'),black=lam('#16191d'),red=lam('#d4261f');
   const mk=(geo,mat,x,y,z,par)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;(par||g).add(m);return m};
-  /* Zwei Rollen auf der Fahrbahn, Achse quer zur Hebelrichtung. */
-  for(const s of[-1,1]){
-    const w=mk(new T.CylinderGeometry(1.4,1.4,1.4,12),lam('#14181d'),0,1.35,s*2.8);
-    w.rotation.x=Math.PI/2;
-    mk(new T.CylinderGeometry(.7,.7,1.6,8),lam('#b9c2c8'),0,1.35,s*2.8).rotation.x=Math.PI/2;
+  const roll=(r,w,x,z)=>{
+    mk(new T.CylinderGeometry(r,r,w,16),black,x,r,z).rotation.x=Math.PI/2;
+    mk(new T.CylinderGeometry(r*.5,r*.5,w+.15,10),alu,x,r,z).rotation.x=Math.PI/2;
+  };
+  /* Seitenwangen mit schrägem Profil */
+  const sh=new T.Shape();
+  [[-6.6,.7],[5.8,.7],[5.8,1.7],[2.4,3.1],[-3.2,3.1],[-6.6,2.1]].forEach((q,i)=>i?sh.lineTo(q[0],q[1]):sh.moveTo(q[0],q[1]));
+  const side=new T.ExtrudeGeometry(sh,{depth:.45,bevelEnabled:false});
+  for(const z of [-2.15,1.7]){
+    mk(side,alu,0,0,z);
+    mk(new T.BoxGeometry(5.2,.5,.12),red,-.4,2.1,z<0?z-.05:z+.5);
   }
-  /* Drehpunkt sitzt über den Rollen. */
-  const hinge=new T.Group();hinge.position.set(0,1.35,0);g.add(hinge);
-  /* Kurzer Arm zum Fahrzeug: trägt das Polster unter dem Aufbau. */
-  mk(new T.BoxGeometry(8.4,1.5,2.2),lam('#c9302c'),-4.2,1.25,0,hinge);
-  const pad=mk(new T.BoxGeometry(5.2,1.1,6),lam('#2b3138'),-8.2,2.5,0,hinge);
-  /* Griffarm: steht steil nach oben, der Griff liegt auf Armhöhe. */
-  const arm=new T.Group();arm.rotation.z=JACK_ARM_ANGLE;hinge.add(arm);
-  mk(new T.BoxGeometry(13.2,1.5,2.2),lam('#c9302c'),6.6,0,0,arm);
-  mk(new T.CylinderGeometry(.7,.7,2.4,8),lam('#d9dde0'),12.6,.9,0,arm);
-  const grip=mk(new T.CylinderGeometry(1.0,1.0,6,10),lam('#14181d'),13.4,0,0,arm);
+  for(const x of [-5.4,4.8])mk(new T.BoxGeometry(.9,.5,3.5),steel,x,1.2,0);
+  for(const s of[-1,1]){
+    roll(1.15,.9,-5.2,s*2.75);
+    mk(new T.BoxGeometry(.5,1,.35),steel,5.3,1.2,s*2.25);
+    roll(.7,.65,5.5,s*2.6);
+  }
+  /* Hubarm mit Teller und Gummiauflage */
+  const hinge=new T.Group();hinge.position.set(-1,2.2,0);g.add(hinge);
+  for(const z of [-.9,.9])mk(new T.BoxGeometry(7.8,.75,.5),steel,-3.8,0,z,hinge);
+  mk(new T.CylinderGeometry(.45,.45,2.6,10),alu,0,0,0,hinge).rotation.x=Math.PI/2;
+  const pad=new T.Group();pad.position.set(-7.6,.3,0);hinge.add(pad);
+  mk(new T.CylinderGeometry(1.7,1.4,.7,18),alu,0,.25,0,pad);
+  mk(new T.CylinderGeometry(1.45,1.45,.45,18),black,0,.8,0,pad);
+  /* Deichsel mit T-Griff */
+  const arm=new T.Group();arm.position.set(1.2,2.4,0);arm.rotation.z=JACK_REST;g.add(arm);
+  mk(new T.BoxGeometry(2.2,1.1,2.6),steel,.6,0,0,arm);
+  mk(new T.CylinderGeometry(.5,.5,9.6,12),alu,5.6,0,0,arm).rotation.z=Math.PI/2;
+  mk(new T.CylinderGeometry(.68,.68,1.2,12),red,8.6,0,0,arm).rotation.z=Math.PI/2;
+  const grip=mk(new T.CylinderGeometry(.45,.45,5.8,10),alu,10.4,0,0,arm);
   grip.rotation.x=Math.PI/2;
-  g.userData={hinge,pad,arm};
+  for(const s of[-1,1])mk(new T.CylinderGeometry(.7,.7,1.9,12),black,0,s*2.15,0,grip);
+  g.userData={hinge,pad,arm,grip};
   return g;
 }
 const _pA=new T.Vector3(),_pB=new T.Vector3(),_pD=new T.Vector3(),_pW=new T.Vector3(),_pHold=new T.Vector3(),_pUp=new T.Vector3(0,1,0);
@@ -17119,398 +17029,400 @@ function pitImpactGun(){
   g.userData.socket=sock;
   return g;
 }
-/* Rad, das ein Mechaniker betreut: über die nächste Nabe in Boxenkoordinaten
-   bestimmt, damit Blickrichtung und Trageweg zum echten Reifen passen. */
-const _pTireW=new T.Vector3(),_pGun=new T.Vector3();
-function pitCrewWheel(c,R){
-  let best=-1,bd=1e9;
-  for(let i=0;i<lanciaWheelPivots.length;i++){
-    const host=lanciaWheelPivots[i].suspensionObject;if(!host)continue;
-    host.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireW);
-    const d=Math.hypot(_pTireW.x-c.hub[0],_pTireW.z-c.hub[2]);
-    /* Nur ein Rad in unmittelbarer Nähe akzeptieren: sonst würde der
-       Mechaniker auf ein fremdes Rad am anderen Fahrzeugende schauen. */
-    if(d<14&&d<bd){bd=d;best=i}
-  }
-  return best;
-}
 function pitSeg(m,a,b){_pD.copy(b).sub(a);const len=_pD.length()||1;m.position.copy(a).addScaledVector(_pD,.5);m.scale.set(1,len,1);m.quaternion.setFromUnitVectors(_pUp,_pD.normalize())}
+/* ===== Choreografie =====
+   Alles ist eine reine Funktion der Stopp-Zeit t: kein Nachziehen, kein Zittern,
+   gleiche Zeit = gleiches Bild. Hände und Füße werden per Zwei-Knochen-IK auf
+   echte Zielpunkte (Radflanken, Schrauber, Hebelgriff, Zapfpistole) gesetzt. */
+const _pv=(x,y,z)=>new T.Vector3(x,y,z);
+const pitLerp=(a,b,u)=>a+(b-a)*u;
+const pitSpan=(t,a,b)=>pitEase((t-a)/(b-a));
+/* Keyframes [[zeit,wert],...]; Werte sind Zahlen oder Vector3. */
+function pitKey(t,keys){
+  let i=0;while(i<keys.length-1&&t>=keys[i+1][0])i++;
+  const a=keys[i],b=keys[i+1];
+  if(!b||t<=a[0])return a[1];
+  const u=pitSpan(t,a[0],b[0]);
+  return a[1].isVector3?a[1].clone().lerp(b[1],u):pitLerp(a[1],b[1],u);
+}
+const _ikM=new T.Matrix4(),_ikR=new T.Matrix4();
+/* Drehung, die (restDir,restHint) auf (dir,hint) abbildet – ohne freien Drall. */
+function pitBasisQ(restDir,restHint,dir,hint,out){
+  const basis=(d,h,m)=>{
+    const x=d.clone().normalize(),y=h.clone().addScaledVector(x,-h.dot(x));
+    if(y.lengthSq()<1e-6)y.set(0,0,1).addScaledVector(x,-x.z);
+    y.normalize();return m.makeBasis(x,y,x.clone().cross(y));
+  };
+  basis(dir,hint,_ikM);basis(restDir,restHint,_ikR).transpose();
+  return out.setFromRotationMatrix(_ikM.multiply(_ikR));
+}
+/* Zwei-Knochen-IK im Raum des oberen Gelenks. a/b: Knochenvektoren in Ruhe. */
+function pitIK(upper,lower,a,b,target,pole,restHint){
+  const l1=a.length(),l2=b.length(),dir=target.clone().sub(upper.position);
+  const d=Math.max(Math.abs(l1-l2)+.05,Math.min(l1+l2-.02,dir.length()));
+  dir.normalize();
+  const ang=Math.acos(Math.max(-1,Math.min(1,(l1*l1+d*d-l2*l2)/(2*l1*d))));
+  const bend=pole.clone().addScaledVector(dir,-pole.dot(dir)).normalize();
+  const ud=dir.clone().multiplyScalar(Math.cos(ang)).addScaledVector(bend,Math.sin(ang));
+  const ld=dir.clone().multiplyScalar(d).addScaledVector(ud,-l1).normalize();
+  pitBasisQ(a,restHint,ud,pole,upper.quaternion);
+  const lq=pitBasisQ(b,restHint,ld,pole,new T.Quaternion());
+  lower.quaternion.copy(upper.quaternion).invert().multiply(lq);
+}
+/* Stellt eine Figur. p: x,z,yaw (Blick = (cos,0,-sin)), hip (Hüfthöhe), lean,
+   fr/fl = Fuß [vor,hoch], hr/hl = Handziele in Boxenkoordinaten (oder null). */
+function pitPose(c,p,gy){
+  c.g.position.set(p.x,gy,p.z);c.g.rotation.y=p.yaw;
+  if(!c.worker||c.legacy||!c.body)return;
+  const S=PIT_WORKER_SCALE,body=c.body;
+  body.position.set(0,p.hip+.05*S,0);body.rotation.set(p.lean,0,0);
+  const feet=[p.fr,p.fl],knee=[p.kr,p.kl];
+  for(let i=0;i<2;i++){
+    const sx=i?1:-1,leg=c.legs[i];
+    leg.position.set(sx*.1*S,p.hip,0);
+    pitIK(leg,c.knees[i],_pv(0,-.4*S,.005*S),_pv(0,-.5*S,-.005*S),
+      _pv(sx*.11*S,feet[i][1],feet[i][0]),knee[i]||_pv(0,0,1),_pv(0,0,1));
+  }
+  const cos=Math.cos(p.yaw),sin=Math.sin(p.yaw),inv=body.quaternion.clone().invert();
+  const hands=[p.hr,p.hl];
+  for(let i=0;i<2;i++){
+    const sx=i?1:-1;let tg;
+    if(hands[i]){
+      const dx=hands[i].x-p.x,dz=hands[i].z-p.z;
+      tg=_pv(-dx*sin-dz*cos,hands[i].y-gy,dx*cos-dz*sin).sub(body.position).applyQuaternion(inv);
+    }else{ /* locker neben dem Körper, beim Laufen mitschwingend */
+      tg=_pv(sx*.31*S,.0,(p.swing||0)*sx*.2*S+.05*S);
+    }
+    pitIK(c.arms[i],c.elbows[i],_pv(sx*.112*S,-.325*S,0),_pv(sx*.067*S,-.255*S,.03*S),
+      tg,_pv(sx*1,-.5,-.7),_pv(0,0,-1));
+  }
+}
+const PIT_HIP_STAND=.895*PIT_WORKER_SCALE,PIT_HIP_KNEEL=.5*PIT_WORKER_SCALE;
+function pitStandPose(x,z,yaw){return {x,z,yaw,hip:PIT_HIP_STAND,lean:0,fr:[0,0],fl:[0,0],hr:null,hl:null}}
+/* Laufschritt: phase aus der zurückgelegten Strecke, amt 0..1 blendet ein. */
+function pitStride(p,phase,amt){
+  if(amt<=0)return;
+  const s=Math.sin(phase),c=Math.cos(phase);
+  p.fr=[pitLerp(p.fr[0],s*3.4,amt),pitLerp(p.fr[1],Math.max(0,c)*2.2,amt)];
+  p.fl=[pitLerp(p.fl[0],-s*3.4,amt),pitLerp(p.fl[1],Math.max(0,-c)*2.2,amt)];
+  p.hip-=Math.abs(s)*.55*amt;p.lean+=.16*amt;p.swing=-s*amt;
+}
+/* Läuft zwischen zwei Punkten im Zeitfenster [a,b]. */
+function pitWalk(t,a,b,from,to){
+  const u=pitSpan(t,a,b),len=Math.hypot(to[0]-from[0],to[1]-from[1]);
+  const amt=(t>a&&t<b)?Math.min(1,Math.min(t-a,b-t)/.12):0;
+  return {x:pitLerp(from[0],to[0],u),z:pitLerp(from[1],to[1],u),phase:u*len/3.6,amt};
+}
+function pitYawTo(dx,dz){return Math.atan2(-dz,dx)}
+function pitYawMix(a,b,u){return a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*u}
+
+/* --- Räder: Die Originale bleiben unberührt am Auto und werden nur aus- und
+       eingeblendet; abgezogen und angesetzt werden Kopien im Boxenraum. ------ */
+function pitBuildWheels(R){
+  const list=[];
+  for(const w of lanciaWheelPivots){
+    const host=w.suspensionObject||w.node;if(!host)return null;
+    host.updateWorldMatrix(true,true);
+    const inv=new T.Matrix4().copy(host.matrixWorld).invert(),m=new T.Matrix4(),box=new T.Box3();
+    host.traverse(o=>{
+      if(!o.isMesh||o.isInstancedMesh||!o.geometry)return;
+      if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(m.multiplyMatrices(inv,o.matrixWorld)));
+    });
+    const mid=box.getCenter(new T.Vector3()),wb=new T.Box3().setFromObject(w.node,true),size=wb.getSize(new T.Vector3());
+    const make=()=>{
+      const g=new T.Group(),q=host.clone(true);
+      q.visible=true;q.matrixAutoUpdate=false;q.traverse(o=>o.layers.set(0));
+      g.add(q);g.visible=false;R.g.add(g);return g;
+    };
+    list.push({host,mid,r:Math.max(3,Math.min(8,size.y/2)),hw:Math.max(1.2,Math.min(3,Math.min(size.x,size.z)/2)),
+      old:make(),fresh:make(),hub:new T.Vector3(),rest:new T.Vector3()});
+  }
+  return list.length===4?list:null;
+}
+function pitDropWheels(R){
+  if(!R||!R.wheels)return;
+  for(const w of R.wheels){w.host.visible=true;R.g.remove(w.old);R.g.remove(w.fresh)}
+  R.wheels=null;
+}
+const _pInv=new T.Matrix4(),_pRel=new T.Matrix4(),_pShift=new T.Matrix4();
+/* Lage und Drehung relativ zum Auto bestimmen: so stimmen Warteplätze und die
+   Räder in den Händen auch, während das Auto noch unterwegs ist. */
+function pitSyncWheels(R){
+  for(const w of R.wheels){
+    w.host.updateWorldMatrix(true,false);
+    _pRel.copy(car3.matrixWorld).invert().multiply(w.host.matrixWorld);
+    w.rest.copy(w.mid).applyMatrix4(_pRel);w.rest.z+=R.lat;
+    _pRel.setPosition(0,0,0);
+    _pRel.multiply(_pShift.makeTranslation(-w.mid.x,-w.mid.y,-w.mid.z));
+    for(const g of [w.old,w.fresh]){g.children[0].matrix.copy(_pRel);g.children[0].matrixWorldNeedsUpdate=true}
+  }
+}
+
+/* --- Reifenmechaniker ------------------------------------------------------
+   0,0 anlaufen mit neuem Rad · 0,65 abstellen und abknien · 0,8 Mutter lösen ·
+   1,15 altes Rad ab und flach ablegen · 1,8 neues Rad ansetzen · 2,45 festziehen ·
+   3,0 Hand hoch · 3,3 altes Rad aufnehmen · 3,75 zurück. */
+function pitTireMan(c,R,w,t,gy,stopping){
+  const H=w.hub,s=H.z>R.lat?1:-1,e=H.x>0?1:-1,faceYaw=s*Math.PI/2,r=w.r;
+  t=Math.max(0,t-(c.i%4)*.035);
+  const K=[H.x,H.z+s*10.4],W=[H.x*1.55,H.z+s*21];
+  /* Wo steht er, wohin schaut er? */
+  let at={x:W[0],z:W[1],phase:0,amt:0},yaw=faceYaw;
+  if(stopping){
+    if(t<3.75){
+      at=pitWalk(t,0,.65,W,K);
+      yaw=pitYawMix(pitYawTo(K[0]-W[0],K[1]-W[1]),faceYaw,pitSpan(t,.4,.75));
+    }else{
+      at=pitWalk(t,3.75,4.6,K,W);
+      const run=pitYawTo(W[0]-K[0],W[1]-K[1]);
+      yaw=pitYawMix(pitYawMix(faceYaw,run,pitSpan(t,3.7,3.95)),faceYaw,pitSpan(t,4.5,4.85));
+    }
+  }
+  const p=pitStandPose(at.x,at.z,yaw);
+  const kneel=stopping?pitKey(t,[[0,0],[.62,0],[.88,1],[2.95,1],[3.2,0]]):0;
+  const stoop=stopping?pitKey(t,[[3.25,0],[3.45,1],[3.55,1],[3.75,0]]):0;
+  p.hip=pitLerp(pitLerp(p.hip,PIT_HIP_KNEEL,kneel),PIT_HIP_KNEEL+1.2,stoop);
+  p.lean=.30*kneel+.62*stoop+(stopping?0:.06);
+  p.fr=[-4.4*kneel,.5*kneel];p.fl=[3.6*kneel+1.2*stoop,0];
+  p.kr=_pv(0,-.5*kneel,1);
+  pitStride(p,at.phase*Math.PI,at.amt);
+
+  const fx=Math.cos(yaw),fz=-Math.sin(yaw),lx=-Math.sin(yaw),lz=-Math.cos(yaw);
+  const qFace=new T.Quaternion().setFromAxisAngle(_pUp,yaw-faceYaw);
+  const qFlat=new T.Quaternion().setFromAxisAngle(_pv(1,0,0),Math.PI/2);
+  const carry=_pv(at.x+fx*5.2,gy+p.hip+2.4,at.z+fz*5.2);
+  const out=_pv(H.x,H.y+.4,H.z+s*4.6);
+  /* Neues Rad steht hinter ihm zur Stoßstange hin, das alte liegt zur Wagenmitte. */
+  const park=_pv(H.x+e*9.5,gy+r,H.z+s*15.5);
+  const flat=_pv(H.x-e*(r+4.5),gy+w.hw,H.z+s*9);
+  const idleQ=new T.Quaternion();
+  const N=w.fresh,O=w.old;
+  let nPos=carry,nQ=qFace,oPos=H,oQ=idleQ;
+  if(stopping){
+    if(t>=.62){nPos=pitKey(t,[[.62,carry],[.92,park],[1.78,park],[2.12,out],[2.45,H]]);
+      nQ=qFace.clone().slerp(idleQ,pitSpan(t,.62,.9));}
+    if(t>=1.15){
+      oPos=pitKey(t,[[1.15,H.clone()],[1.45,out],[1.8,flat],[3.38,flat],[3.75,carry]]);
+      oQ=idleQ.clone().slerp(qFlat,pitSpan(t,1.45,1.8));
+      if(t>3.38)oQ.slerp(qFace,pitSpan(t,3.38,3.7));
+    }
+  }
+  N.visible=!stopping||t<2.45;N.position.copy(nPos);N.quaternion.copy(nQ);
+  O.visible=stopping&&t>=1.15;O.position.copy(oPos);O.quaternion.copy(oQ);
+  w.host.visible=!stopping||t<1.15||t>=2.45;
+
+  /* Hände: Radflanken links/rechts bzw. Schlagschrauber an der Nabe. */
+  const grip=(pos,side)=>_pv(pos.x+lx*side*(r*.82),pos.y,pos.z+lz*side*(r*.82));
+  const gunPos=_pv(H.x,H.y,H.z+s*(w.hw+3.9));
+  const gunR=_pv(gunPos.x-lx*.2,gunPos.y-1.4,gunPos.z+s*.7),gunL=_pv(gunPos.x+lx*.9,gunPos.y+.3,gunPos.z+s*.3);
+  const rest=(side)=>_pv(at.x+lx*side*3.4+fx*2,gy+p.hip+.4,at.z+lz*side*3.4+fz*2);
+  const hand=side=>{
+    if(!stopping)return grip(carry,side);
+    const g=side<0?gunR:gunL;
+    const up=side<0?_pv(at.x+lx*side*3.6,gy+p.hip+14,at.z+lz*side*3.6):rest(side);
+    return pitKey(t,[
+      [.7,grip(nPos,side)],[.95,g],[1.08,g],[1.17,grip(oPos,side)],[1.74,grip(oPos,side)],
+      [1.86,grip(nPos,side)],[2.38,grip(nPos,side)],[2.52,g],[2.9,g],[3.08,up],[3.22,up],[3.4,grip(oPos,side)]]);
+  };
+  p.hr=hand(-1);p.hl=hand(1);
+  pitPose(c,p,gy);
+
+  const gunning=stopping&&((t>=.9&&t<1.12)||(t>=2.48&&t<2.92));
+  const gunShown=stopping&&((t>=.78&&t<1.16)||(t>=2.42&&t<3.0));
+  if(c.gun){
+    c.gun.visible=gunShown;
+    if(gunShown){
+      c.gun.position.copy(gunPos);
+      if(gunning){c.gun.position.x+=Math.sin(t*190)*.12;c.gun.position.y+=Math.cos(t*160)*.12}
+      c.gun.rotation.set(0,faceYaw,0);
+      if(gunning)c.gun.userData.socket.rotation.x=t*70;
+    }
+  }
+  c.sparks.forEach((q,n)=>{
+    q.visible=gunning;if(!gunning)return;
+    const life=(t*7+n*.173)%1,a=n*2.4+Math.floor(t*7+n*.173)*1.7;
+    const d=1+life*5;
+    q.position.set(H.x+Math.cos(a)*d,H.y+Math.sin(a)*d-life*life*3,H.z+s*(w.hw+.4+life*2));
+    q.scale.setScalar(1-life*.8);
+  });
+}
+
+/* --- Wagenheber vorn und hinten: seitlich warten, ansetzen, pumpen, weg. --- */
+function pitJackMan(c,R,t,gy,stopping,dim){
+  const s=c.e==='front'?1:-1,ry=s>0?0:Math.PI;
+  const end=s>0?dim.body.front:dim.body.rear;
+  const J=[s*(end+5.6),R.lat],M=[s*(end+17.6),R.lat],W=[s*(end+11),R.lat+27];
+  let at={x:W[0],z:W[1],phase:0,amt:0};
+  const there=stopping&&t<4.45;
+  if(there)at=pitWalk(t,0,.45,W,M);else if(stopping)at=pitWalk(t,4.45,4.85,M,W);
+  const inward=pitYawTo(-s,0);
+  let yaw=inward;
+  if(stopping&&t<.45)yaw=pitYawMix(pitYawTo(M[0]-W[0],M[1]-W[1]),inward,pitSpan(t,.25,.45));
+  if(stopping&&t>=4.45)yaw=pitYawMix(inward,pitYawTo(W[0]-M[0],W[1]-M[1]),pitSpan(t,4.45,4.6));
+  const push=stopping?pitSpan(t,.45,.8)*(1-pitSpan(t,4.05,4.45)):0;
+  const hold=stopping?pitSpan(t,.3,.45)*(1-pitSpan(t,4.45,4.6)):0;
+  const p=pitStandPose(at.x,at.z,yaw);
+  p.hip-=2.6*push;p.lean=.45*push+.2*hold*(1-push);
+  p.fr=[-3.2*hold,0];p.fl=[2.2*hold,0];
+  pitStride(p,at.phase*Math.PI,at.amt);
+  const jk=c.jack;
+  /* Der Heber fährt mit dem Mann an und ab. */
+  const off=there||!stopping?0:at.x-M[0],offZ=there||!stopping?0:at.z-M[1];
+  const inX=there?at.x-M[0]:off,inZ=there?at.z-M[1]:offZ;
+  jk.visible=true;
+  jk.position.set(J[0]+(stopping?inX:W[0]-M[0]),gy,J[1]+(stopping?inZ:W[1]-M[1]));
+  jk.rotation.y=ry;
+  /* Deichsel nach unten, Teller nach oben – der Teller bleibt dabei waagerecht. */
+  jk.userData.arm.rotation.z=pitLerp(JACK_REST,JACK_DOWN,push);
+  jk.userData.hinge.rotation.z=-JACK_LIFT*push;
+  jk.userData.pad.rotation.z=JACK_LIFT*push;
+  jk.updateMatrixWorld(true);
+  _pInv.copy(R.g.matrixWorld).invert();
+  const gripAt=side=>jk.userData.grip.localToWorld(_pv(0,side*2.2,0)).applyMatrix4(_pInv);
+  if(hold>0){
+    const a=gripAt(-1),b=gripAt(1),leftZ=-Math.cos(yaw);
+    const right=(a.z-b.z)*leftZ<0?a:b,left=right===a?b:a;
+    p.hr=right;p.hl=left;
+  }
+  pitPose(c,p,gy);
+}
+
+/* --- Tankwart: bringt die Zapfpistole zum Stutzen und hält sie dort. ------- */
+function pitFuelMan(c,R,t,gy,stopping,dim){
+  const b=dim.body,F=_pv(b.fillX,gy+b.fillY+PITV.lift,R.lat+b.fillZ);
+  const K=[F.x-4.5,F.z+7],W=[F.x-16,R.lat+25];
+  let at={x:W[0],z:W[1],phase:0,amt:0};
+  if(stopping){at=t<3.62?pitWalk(t,.45,1.12,W,K):pitWalk(t,3.72,4.4,K,W)}
+  const face=pitYawTo(F.x-K[0],F.z-K[1]);
+  const yaw=stopping&&t>3.72&&t<4.4?pitYawTo(W[0]-K[0],W[1]-K[1]):face;
+  const p=pitStandPose(at.x,at.z,yaw);
+  const work=stopping?pitSpan(t,1.0,1.18)*(1-pitSpan(t,3.62,3.8)):0;
+  p.hip-=2.4*work;p.lean=.34*work;p.fr=[-2.6*work,0];p.fl=[2.4*work,0];
+  pitStride(p,at.phase*Math.PI,at.amt);
+  const fx=Math.cos(yaw),fz=-Math.sin(yaw);
+  const carried=_pv(at.x+fx*4.6,gy+p.hip+2,at.z+fz*4.6);
+  const dir=_pv(F.x-K[0],-2.5,F.z-K[1]).normalize();
+  const docked=F.clone().addScaledVector(dir,-2.2);
+  const noz=carried.clone().lerp(docked,work);
+  const lx=-Math.sin(yaw),lz=-Math.cos(yaw);
+  p.hr=_pv(noz.x-fx*1.4-lx*.9,noz.y-.4,noz.z-fz*1.4-lz*.9);
+  p.hl=_pv(noz.x+fx*.4+lx*1.1,noz.y-.8,noz.z+fz*.4+lz*1.1);
+  pitPose(c,p,gy);
+  const n=R.nozzleMesh;n.visible=true;n.position.copy(noz);
+  n.quaternion.setFromUnitVectors(_pUp,_pv(fx,0,fz).lerp(dir,work).normalize());
+  const a=R.nozzle,sag=u=>-9*Math.sin(Math.PI*u);
+  for(let i=0;i<R.hose.length;i++){
+    const u0=i/R.hose.length,u1=(i+1)/R.hose.length;
+    _pA.copy(a).lerp(noz,u0);_pA.y=Math.max(gy+1,_pA.y+sag(u0));
+    _pB.copy(a).lerp(noz,u1);_pB.y=Math.max(gy+1,_pB.y+sag(u1));
+    R.hose[i].visible=true;pitSeg(R.hose[i],_pA,_pB);
+  }
+}
+
+/* --- Schildmann (Lollipop): rot, solange gearbeitet wird, dann grün. ------- */
+function pitSignMan(c,R,t,gy,stopping,dim){
+  const M=[dim.body.front+7,R.lat+16],W=[dim.body.front+17,R.lat+28];
+  let at={x:W[0],z:W[1],phase:0,amt:0};
+  if(stopping)at=t<4.9?pitWalk(t,0,.55,W,M):pitWalk(t,4.9,5.5,M,[M[0]+4,M[1]+8]);
+  const yaw=pitYawTo(-1,-.75);
+  const p=pitStandPose(at.x,at.z,yaw);
+  pitStride(p,at.phase*Math.PI,at.amt);
+  const go=stopping&&t>=4.85,lift=stopping?pitSpan(t,4.85,5.15):0;
+  const grip=_pv(at.x-2.6,gy+p.hip+3.5+5*lift,at.z-2.8);
+  p.hr=_pv(grip.x,grip.y-1.2,grip.z);p.hl=_pv(grip.x+.4,grip.y+1.8,grip.z+.4);
+  pitPose(c,p,gy);
+  /* Vor dem Auto hängt das Schild über der Haube, nach der Freigabe steht es hoch. */
+  const tip=_pv(dim.body.front-2,gy+22,R.lat+3).lerp(_pv(at.x-1,gy+34,at.z-1),stopping?lift:1);
+  if(!stopping)tip.set(at.x-1,gy+30,at.z-1);
+  pitSeg(c.pole,grip.clone().add(_pv(0,-2,0)),tip);
+  c.sign.position.copy(tip);
+  c.sign.userData.stop.visible=!go;c.sign.userData.go.visible=go;
+}
+function pitSignDisc(){
+  const g=new T.Group();
+  const face=(txt,bg)=>{
+    const f=new T.Group(),map=pitTex(txt.length>3?'':txt,bg,'#ffffff',256,256);
+    if(txt.length>3){const x=map.image.getContext('2d');x.font='bold 84px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#ffffff';x.fillText(txt,128,132);map.needsUpdate=true}
+    const m=new T.MeshBasicMaterial({map,side:T.FrontSide});
+    for(const back of [0,Math.PI]){const q=new T.Mesh(new T.CircleGeometry(5.4,24),m);q.rotation.y=back;q.position.z=back?-.15:.15;f.add(q)}
+    g.add(f);return f;
+  };
+  g.userData.stop=face('STOP','#d4261f');g.userData.go=face('GO','#1f9d4a');
+  g.rotation.y=2.55;
+  return g;
+}
+
+/* Echte Karosseriemaße per Strahltest: Stoßstangen für die Heber, Seitenwand
+   für den Tankstutzen. Die Bounding-Box wäre durch Flügel und Anbauteile zu groß. */
+const _pRay=new T.Raycaster();
+function pitProbeCar(R,gy){
+  const hit=(from,dir,fallback)=>{
+    const o=from.clone().applyMatrix4(R.g.matrixWorld),d=dir.clone().transformDirection(R.g.matrixWorld);
+    _pRay.set(o,d);_pRay.camera=cam3;
+    for(const h of _pRay.intersectObject(car3,true)){
+      let v=h.object.isMesh;for(let q=h.object;q&&v;q=q.parent)v=q.visible;
+      if(v)return h.point.applyMatrix4(_pInv.copy(R.g.matrixWorld).invert());
+    }
+    return fallback;
+  };
+  const rear=R.wheels.reduce((a,w)=>w.hub.x<a.hub.x?w:a),y=gy+PITV.lift;
+  const fx=rear.hub.x-rear.r-.8,fy=2*rear.r+.5;
+  const side=hit(_pv(fx,y+fy,R.lat+40),_pv(0,0,-1),_pv(fx,0,R.lat+9));
+  const end=s=>{
+    let best=0;
+    for(const h of [3.5,5,6.5])for(const z of [-3,0,3]){
+      const q=hit(_pv(s*60,y+h,R.lat+z),_pv(-s,0,0),null);if(q)best=Math.max(best,s*q.x);
+    }
+    return best>10?best:22;
+  };
+  return {front:end(1),rear:end(-1),fillX:fx,fillY:fy,fillZ:side.z-R.lat};
+}
 let pitRigPts=null;
 function pitCrewTick(){
   /* Falls die Welt gebaut wurde, bevor feststand, dass dies eine Endurance-Etappe ist: Box nachtragen. */
   if(!pitRig&&pitRigPts!==pts&&world&&wPts===pts&&pitBoxWanted()&&(state==='play'||state==='pitstop'||state==='count'||state==='intro')){
     pitRigPts=pts;try{world.add(buildPitBox())}catch(e){console.warn('Boxenanlage',e)}
   }
-  const R=pitRig;if(!R||!R.g.parent){PITV.lift=0;return}
-  const dt=Math.min(.05,frameDt),now=performance.now()*.001,st=state;
-  const stopping=st==='pitstop';
-  const t=stopping?Math.min(pitDuration+1.2,pitElapsed):0;
-
-  /* --- Wagenheber: beide Heber drücken den Wagen gleichzeitig leicht an,
-         abgesenkt wird kurz vor der Freigabe ------------------------------- */
-  const jkUp=pitEase((t-.32)/.45),jkDown=pitEase((t-3.92)/.40);
-  const liftWant=stopping?PIT_LIFT_MAX*jkUp*(1-jkDown):0;
-  PITV.lift+=(liftWant-PITV.lift)*Math.min(1,dt*10);
-
-  /* --- Standpunkte der beiden Heber aus den echten Fahrzeugmaßen ---------- */
-  if(!pitCarBox&&car3&&lanciaWheelPivots.length){try{pitCarBox=pitCarLocalBox()}catch(e){}}
-  R.jackPos=null;
-  if(pitCarBox&&car3){
-    const cb=pitCarBox,along=cb.axis==='x';
-    const cAlong=along?cb.cx:cb.cz,cLat=R.lat+(along?cb.cz:cb.cx);
-    const place=(u,v)=>along?{x:u,z:v}:{x:v,z:u};
-    /* Lokale +x des Hebers zeigt nach außen, weg vom Fahrzeug. */
-    const ends=[['front',1,along?0:-Math.PI/2],['rear',-1,along?Math.PI:Math.PI/2]];
-    /* Der Mechaniker steht dicht am steilen Griff, nicht weit hinter dem Heber. */
-    const pos={},GAP_J=2.0,GAP_M=7.5,baseY=.15+cb.minY+Math.max(2.2,(cb.maxY-cb.minY)*.18),padY=baseY+PITV.lift;
-    for(const [key,s,ry] of ends){
-      const j=place(cAlong+s*(cb.halfLen+GAP_J),cLat);
-      const m=place(cAlong+s*(cb.halfLen+GAP_M),cLat);
-      const in2=place(cAlong+s*(cb.halfLen-3),cLat);
-      pos[key]={jx:j.x,jz:j.z,mx:m.x,mz:m.z,ix:in2.x,iz:in2.z,ry,padY,baseY};
-    }
-    R.jackPos=pos;
+  const R=pitRig;
+  if(!R||!R.g.parent){
+    PITV.lift=0;
+    for(const w of lanciaWheelPivots)if(w.suspensionObject)w.suspensionObject.visible=true;
+    return;
   }
-
-  /* --- Reifenwechsel: Muttern lösen, altes Rad abziehen und wegtragen,
-         neuen Reifen ansetzen und festschrauben ---------------------------- */
-  if(stopping&&lanciaWheelPivots.length){
-    PITV.wheelWork=true;
-    /* Reifenmechaniker je Rad: sie halten den neuen Reifen schon beim
-       Anlaufen in der Hand. */
-    const holders=[];
-    for(const c of (R.crew||[]))if(c.r==='tire'){const wi=(c.wi!=null&&c.wi>=0)?c.wi:c.i;if(!holders[wi])holders[wi]=c}
-    for(let i=0;i<lanciaWheelPivots.length;i++){
-      const w=lanciaWheelPivots[i],host=w.suspensionObject;
-      if(!host||!w.pitBase||!w.pitDir)continue;
-      const RR=w.pitR||5.5,VY=w.pitVy||1,U=w.pitU||1;
-      const tl=pitWheelTime(i);
-      const natY=host.position.y;
-      /* Höhe des Rades in diesem Frame bestimmen: beim Abziehen liegt das Rad
-         auf der Fahrbahn, beim Aufsetzen hängt es an der Nabe. */
-      try{host.parent.updateWorldMatrix(true,false)}catch(e){}
-      host.getWorldPosition(_pW);
-      const groundY=(car3&&Number.isFinite(car3.position.y))?car3.position.y:0;
-      /* Abstand zur Fahrbahn, begrenzt auf die Hubhöhe – so kann eine
-         ungewöhnliche Szene das Rad nicht unter den Boden ziehen. */
-      const floor=Math.max(0,Math.min(RR*.6,_pW.y-groundY-RR))*VY;
-      const pull=RR*.50*U,carry=RR*1.20*U,lift=RR*.22*VY;
-      let u=0,down=0,rate=0;
-      /* Neuer Reifen: wird in der Hand getragen und dann an die Nabe gesetzt.
-         Haltepunkt und Ziel werden in den Raum des Radträgers umgerechnet.
-         Ab dem Aufsetzen bleibt er an der Nabe sichtbar, damit am Rad nie
-         eine Lücke entsteht – der alte Reifen liegt neben dem Auto. */
-      let fvis=false,fe=0,hx=0,hy=0,hz=0,ftx=0,fty=0,ftz=0;
-      if(w.pitFresh){
-        fvis=true;
-        if(t<tl.seat){
-          const hold=holders[i];
-          if(hold){
-            hold.g.getWorldPosition(_pHold);
-            const hyaw=hold.g.rotation.y;
-            _pHold.x+=Math.cos(hyaw)*RR*1.15;
-            _pHold.z-=Math.sin(hyaw)*RR*1.15;
-          }else _pHold.set(0,0,0);
-          _pHold.y=groundY+RR*1.45;
-          try{host.parent.worldToLocal(_pHold)}catch(e){}
-          hx=_pHold.x;hy=_pHold.y;hz=_pHold.z;
-          if(t>=tl.in0){
-            ftx=w.pitBase.x;fty=natY;ftz=w.pitBase.z;
-            fe=pitEase((t-tl.in0)/Math.max(.12,tl.seat-tl.in0));
-          }
-        }else{
-          hx=ftx=w.pitBase.x;hy=fty=natY;hz=ftz=w.pitBase.z;fe=1;
-        }
-      }
-      if(t<tl.t0){
-        /* Rad sitzt fest, noch keine Arbeit am Rad */
-      }else if(t<tl.lose){
-        rate=-30;                                       // Muttern lösen, Rad dreht rückwärts
-      }else if(t<tl.out){
-        const e=pitEase((t-tl.lose)/(tl.out-tl.lose));
-        u=pull*e;down=-lift*e;                          // Rad aus der Nabe ziehen und anheben
-      }else if(t<tl.away){
-        const e=pitEase((t-tl.out)/(tl.away-tl.out));
-        u=pull+(carry-pull)*e;down=-lift+(floor+lift)*e; // Mechaniker trägt es zur Seite
-      }else{
-        /* Alter Reifen bleibt sichtbar neben dem Auto liegen, solange die Crew
-           dort arbeitet. Beim Zurücktreten rollt er mit nach außen, statt
-           mitten im Stopp zu verschwinden. */
-        const outE=pitEase((t-(pitDuration-.5))/.9);
-        u=carry+5*outE;down=floor;
-        if(t>=tl.seat&&t<tl.done)rate=26;                // Muttern festziehen
-      }
-      host.position.x=w.pitBase.x+w.pitDir.x*u;
-      host.position.z=w.pitBase.z+w.pitDir.z*u;
-      host.position.y=natY-down;
-      host.visible=true;
-      w.pitSpin=(w.pitSpin||0)+(rate?rate*dt:0);
-      if(!rate)w.pitSpin*=Math.exp(-dt*9);
-      if(w.pitFresh){
-        w.pitFresh.visible=fvis;
-        if(fvis){
-          w.pitFresh.position.set(hx+(ftx-hx)*fe,hy+(fty-hy)*fe,hz+(ftz-hz)*fe);
-        }
-      }
-    }
-  }else if(!stopping&&PITV.wheelWork&&lanciaWheelPivots.length){
-    PITV.wheelWork=false;
-    for(const w of lanciaWheelPivots){
-      if(!w.pitBase||!w.suspensionObject)continue;
-      w.suspensionObject.position.x=w.pitBase.x;
-      w.suspensionObject.position.z=w.pitBase.z;
-      w.suspensionObject.visible=true;
-      w.pitSpin=0;
-      if(w.pitFresh)w.pitFresh.visible=false;
-    }
-  }
-
-  /* --- Crew: Laufen, Arbeiten an Rad und Tank, Lollipop -------------------- */
-  let want=0;
-  /* Ab hier tritt die Crew zurück an die Seite, damit sie vor der Freigabe
-     sichtbar vom Auto weggeht. */
-  if(stopping)want=(t<pitDuration-.45)?1:0;
-  else if(pitApproach)want=Math.hypot(car.x-R.cx,car.y-R.cy)<420?1:0;
-  R.cin+=(want-R.cin)*Math.min(1,dt*3.0);
-  const k=R.cin*R.cin*(3-2*R.cin),moving=Math.abs(want-R.cin)>.04;
-  for(const c of R.crew){
-    const gg=c.g,D=c.seg&&c.pathLen,jackC=c.r==='jack';
-    let x=c.w[0],z=c.w[1],fx=D?c.seg[0].dx:0,fz=D?c.seg[0].dz:-1;
-    if(jackC){
-      /* Front- und Heckheber laufen aus der Boxengasse an die Fahrzeugenden
-         und bleiben dort, bis der Wagen wieder steht. */
-      const jt=(R.jackPos&&R.jackPos[c.e]&&((stopping&&t<pitDuration-.45)||R.cin>.3))?R.jackPos[c.e]:null;
-      const tx=jt?jt.mx:c.w[0],tz=jt?jt.mz:c.w[1];
-      if(c.jx==null){c.jx=c.w[0];c.jz=c.w[1]}
-      const je=Math.min(1,dt*3.0);
-      c.jx+=(tx-c.jx)*je;c.jz+=(tz-c.jz)*je;
-      x=c.jx;z=c.jz;
-      c.jWalk=Math.hypot(tx-c.jx,tz-c.jz)>1.1;
-      /* Auf dem Rückweg zum eigenen Stellplatz schauen, nicht zum Auto. */
-      fx=(jt?jt.ix:c.w[0])-x;fz=(jt?jt.iz:c.w[1])-z;
-    }else if(k>=1){x=c.k[0];z=c.k[1];fx=0-x;fz=R.lat-z}
-    else if(k>0&&D){
-      /* Position auf dem Wegpunkte-Pfad statt auf der Luftlinie. */
-      const d=k*c.pathLen;let s=c.seg[c.seg.length-1];
-      for(const q of c.seg){if(d<=q.acc+q.l){s=q;break}}
-      const u=Math.max(0,Math.min(1,(d-s.acc)/s.l));
-      x=s.x+s.dx*u;z=s.z+s.dz*u;fx=s.dx;fz=s.dz;
-    }
-    if(moving&&!want&&!jackC){fx=-fx;fz=-fz}
-    const mov=jackC?!!c.jWalk:moving;
-    gg.position.set(x,mov?Math.abs(Math.sin(now*14+c.i))*1.0:0,z);
-    /* Blickrichtung weich nachziehen: an den Wegpunkten springt die reine
-       Laufrichtung sonst in einem Bild um 90 oder 180 Grad. */
-    const wyaw=Math.atan2(-fz,fx);
-    if(c.wyaw==null)c.wyaw=wyaw;
-    c.wyaw+=Math.max(-dt*7,Math.min(dt*7,Math.atan2(Math.sin(wyaw-c.wyaw),Math.cos(wyaw-c.wyaw))));
-    gg.rotation.y=c.wyaw;
-    const arms=gg.userData.arms||[],legs=gg.userData.legs||[],knees=gg.userData.knees||[],elbows=gg.userData.elbows||[];
-    const ax=c.legacy?'z':'x',dir=c.legacy?1:-1;
-    const stride=Math.sin(now*11+c.i*1.7);
-    if(legs.length){
-      legs[0].rotation[ax]=mov?dir*stride*.55:0;
-      legs[1].rotation[ax]=mov?-dir*stride*.55:0;
-    }
-    const swing=mov?-stride*.35:0;
-    if(c.r==='tire'){
-      /* Die Jungs stehen am Rad, halten den Schlagschrauber an die Nabe und
-         greifen den Reifen, statt kniend davorzusitzen. Blick und Standort
-         richten sich nach dem echten Rad: beim Abtragen und Herantragen geht
-         der Mechaniker mit dem Reifen mit, statt nur dazustehen. */
-      /* Erst das eigene Rad bestimmen: Phasen und Blick richten sich nach ihm,
-         damit Schrauber und Reifenwechsel am selben Rad passieren. */
-      /* Das eigene Rad einmal pro Stopp festhalten: wird die Zuordnung jedes
-         Bild neu gesucht, springt der Reifen zwischen zwei Mechanikern hin und
-         her, und die Figuren drehen sich im Kreis. */
-      if(stopping&&lanciaWheelPivots.length){
-        const nw=pitCrewWheel(c,R);
-        if(nw>=0||c.wi==null)c.wi=nw;
-      }
-      const wi=(c.wi!=null&&c.wi>=0)?c.wi:-1;
-      const tl=pitWheelTime(wi>=0?wi:c.i);
-      const near=stopping&&k>.55&&!moving;
-      const gunOn=near&&((t>=tl.t0-.08&&t<tl.lose+.12)||(t>=tl.tight-.08&&t<tl.done+.10));
-      const pulling=near&&t>=tl.lose&&t<tl.out;
-      const carrying=near&&t>=tl.out&&t<tl.seat;
-      /* Bis der neue Reifen an die Nabe geht, hält er ihn in der Hand. */
-      const holding=near&&t<tl.in0;
-      /* Radposition in Boxenkoordinaten – beim Tragen der umgesetzte Reifen,
-         sonst die Nabe am Fahrzeug. */
-      let tireX=null,tireZ=null,standX=c.k[0],standZ=c.k[1],sideSign=c.hub[2]>R.lat?1:-1,hubX=null,hubZ=null;
-      if(near&&wi>=0){
-        const w=lanciaWheelPivots[wi],host=w&&w.suspensionObject;
-        /* Standpunkt aus der echten Nabe ableiten: gleiche Längsposition wie das
-           Rad, seitlich klar außerhalb der Karosserie statt auf festen Werten. */
-        if(host){
-          host.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireW);
-          /* Ausreißer abfangen, damit der Standpunkt nicht ins Leere wandert. */
-          if(Math.hypot(_pTireW.x-c.hub[0],_pTireW.z-c.hub[2])<24){
-            sideSign=_pTireW.z>R.lat?1:-1;
-            hubX=_pTireW.x;hubZ=_pTireW.z;
-            standX=_pTireW.x;standZ=_pTireW.z+sideSign*PIT_CREW_STAND;
-          }
-        }
-        const src=(w&&w.pitFresh&&w.pitFresh.visible)?w.pitFresh:host;
-        if(src){
-          src.getWorldPosition(_pTireW);R.g.worldToLocal(_pTireW);
-          /* Ausreißer (z. B. ein noch nicht aufgebauter Reifen) abfangen,
-             damit niemand quer über die Box schaut. */
-          const sane=Math.hypot(_pTireW.x-c.hub[0],_pTireW.z-c.hub[2])<24;
-          tireX=sane?_pTireW.x:c.hub[0];tireZ=sane?_pTireW.z:c.hub[2];
-        }else{tireX=c.hub[0];tireZ=c.hub[2]}
-      }
-      if(tireX!=null){
-        /* Er bleibt an seinem Rad stehen: kein Seitenschritt und kein
-           Nachlaufen, das wie eine Drehung auf der Stelle aussieht. */
-        const easePos=Math.min(1,dt*7);
-        c.offX=(c.offX||0)+(standX-c.k[0]-(c.offX||0))*easePos;
-        c.offZ=(c.offZ||0)+(standZ-c.k[1]-(c.offZ||0))*easePos;
-        gg.position.x=c.k[0]+c.offX;
-        gg.position.z=c.k[1]+c.offZ;
-        /* Blick fest zum Rad am Fahrzeug, nicht zum Reifen in der eigenen
-           Hand – sonst dreht er sich mit dem Reifen im Kreis. Die Drehrate
-           ist begrenzt, damit keine schnelle Kehrtwende entsteht. */
-        const lookX=hubX==null?tireX:hubX,lookZ=hubZ==null?tireZ:hubZ;
-        const lx=lookX-gg.position.x,lz=lookZ-gg.position.z;
-        if(Math.hypot(lx,lz)>2.5){
-          const wy=Math.atan2(-lz,lx);
-          if(c.yaw==null)c.yaw=gg.rotation.y;
-          const step=Math.atan2(Math.sin(wy-c.yaw),Math.cos(wy-c.yaw)),lim=dt*4.2;
-          c.yaw+=Math.max(-lim,Math.min(lim,step));
-          gg.rotation.y=c.yaw;
-          c.wyaw=c.yaw;
-        }
-        /* Schrittzyklus nur, wenn er sich wirklich bewegt – sonst würde er
-           auf der Stelle marschieren. */
-        const mdx=gg.position.x-(c.prevX==null?gg.position.x:c.prevX);
-        const mdz=gg.position.z-(c.prevZ==null?gg.position.z:c.prevZ);
-        c.walking=Math.hypot(mdx,mdz)>dt*.9;
-        c.prevX=gg.position.x;c.prevZ=gg.position.z;
-      }else{c.offX=0;c.offZ=0;c.walking=false;c.prevX=null;c.prevZ=null;c.yaw=null}
-      const walking=!!c.walking;
-      const pose=gunOn?'gun':(pulling?'pull':((carrying||holding)?'carry':'idle'));
-      const ease=Math.min(1,dt*13);
-      /* Die neue Figur steht aufrecht und greift weiter vor als die alte;
-         deshalb sind die Winkel etwas größer. Das Vorzeichen dreht die lokale
-         X-Achse der neuen Figur auf die frühere Z-Achse. */
-      const armF=pose==='gun'?1.02:pose==='carry'?.9:pose==='pull'?1.0:swing;
-      const armB=pose==='gun'?.82:pose==='carry'?.9:pose==='pull'?.94:-swing;
-      if(arms[0])arms[0].rotation[ax]+=(dir*armF-arms[0].rotation[ax])*ease;
-      if(arms[1])arms[1].rotation[ax]+=(dir*armB-arms[1].rotation[ax])*ease;
-      const elbowWant=pose==='gun'?-.18:pose==='carry'?-.12:pose==='pull'?-.16:0;
-      for(const el of elbows)el.rotation[ax]+=(dir*elbowWant-el.rotation[ax])*ease;
-      const torso=gg.userData.body;
-      const lean=pose==='gun'?-.13:pose==='carry'?.08:pose==='pull'?-.16:0;
-      if(torso){
-        torso.rotation[ax]+=(dir*lean-torso.rotation[ax])*ease;
-        torso.position.y+=((c.bodyBaseY+(pose==='idle'?0:-(c.legacy?1.25:.7)))-torso.position.y)*ease;
-        /* Beim Tragen wiegt sich der Oberkörper leicht mit, das nimmt der Pose
-           die Steifheit. */
-        torso.rotation.y+=(((pose==='carry')?Math.sin(now*6.2+c.i)*.10:0)-torso.rotation.y)*ease;
-      }
-      if(legs.length){
-        const kneeWant=pose==='gun'?-.34:(pose==='idle'?0:-.28),hipWant=pose==='idle'?0:.18;
-        for(const knee of knees)knee.rotation[ax]+=(dir*kneeWant-knee.rotation[ax])*ease;
-        if(walking){
-          /* Schrittzyklus beim Tragen: die Beine laufen sichtbar mit. */
-          const st2=Math.sin(now*12+c.i*1.9);
-          legs[0].rotation[ax]=dir*st2*.55;legs[1].rotation[ax]=-dir*st2*.55;
-        }else if(!moving){
-          legs[0].rotation[ax]+=(dir*hipWant-legs[0].rotation[ax])*ease;
-          legs[1].rotation[ax]+=(dir*hipWant-legs[1].rotation[ax])*ease;
-        }
-      }
-      if(walking)gg.position.y=Math.abs(Math.sin(now*12+c.i*1.9))*1.0;
-      if(c.gun){
-        c.gun.visible=gunOn;
-        if(gunOn){
-          if(c.legacy&&arms[0]){
-            c.gun.rotation.z=-(arms[0].rotation.z+(torso?torso.rotation.z:0));
-          }else{
-            const hand=c.hands&&c.hands[0];
-            if(hand){
-              hand.getWorldPosition(_pGun);gg.worldToLocal(_pGun);
-              c.gun.position.set(_pGun.x+1.1,_pGun.y,_pGun.z);
-            }else c.gun.position.set(0,-9.4,0);
-            c.gun.rotation.set(0,0,0);
-          }
-          const sock=c.gun.userData.socket;
-          if(sock)sock.rotation.x+=dt*46;
-        }
-      }
-      if(c.spark){
-        const on=gunOn&&Math.sin(now*37+c.i)>-.15;
-        c.spark.visible=on;
-        if(on)c.spark.position.set((tireX!=null?tireX:c.hub[0])+Math.random()*1.2,c.hub[1]+Math.random()*2,(tireZ!=null?tireZ:c.hub[2])+Math.random()*1.2);
-      }
-    }else if(c.r==='jack'){
-      /* Beide Hände am Hebel: der Mann drückt in kurzen Stößen nach unten,
-         solange der Wagen oben steht. */
-      const pump=(stopping&&PITV.lift>.05)?Math.sin(now*6.5+c.i*1.3)*.10:0;
-      if(arms[0])arms[0].rotation[ax]=dir*(.95+pump);
-      if(arms[1])arms[1].rotation[ax]=dir*(.95-pump);
-      for(const knee of knees)knee.rotation[ax]=dir*(-.22);
-      const jtorso=gg.userData.body;
-      if(jtorso){
-        jtorso.rotation[ax]=dir*(-.11);
-        jtorso.position.y=c.bodyBaseY+(stopping?-(c.legacy?1.2:.7):0);
-      }
-      /* Heber erst zeigen, wenn der Mann fast am Auto steht. Beim Zurücktreten
-         bleibt der Heber an seinem Platz liegen, bis der Mann weit weg ist. */
-      if(c.jack){
-        const jt=R.jackPos&&R.jackPos[c.e];
-        if(jt){c.jx0=jt.jx;c.jz0=jt.jz;c.jry=jt.ry;c.jlift=Math.max(0,jt.padY-jt.baseY)}
-        const dist=c.jx0==null?1e9:Math.hypot(c.jx0-gg.position.x,c.jz0-gg.position.z);
-        const show=c.jx0!=null&&dist<16;
-        c.jack.visible=show;
-        if(show){
-          c.jack.position.set(c.jx0,0,c.jz0);
-          c.jack.rotation.y=c.jry;
-          /* Hebel dreht um die Radachse: der steile Griff geht nach unten,
-             das Polster am Auto steigt mit der Hubhöhe. */
-          const hinge=c.jack.userData.hinge;
-          if(hinge)hinge.rotation.z=-Math.min(.32,(c.jlift||0)*.135);
-        }
-      }
-    }else if(c.r==='fuel'){
-      const busy=stopping&&t>=1.18&&t<3.62&&!moving;
-      if(arms[0])arms[0].rotation[ax]=dir*(busy?.95:swing);
-      if(arms[1])arms[1].rotation[ax]=dir*(busy?.95:-swing);
-      const torso=gg.userData.body;
-      if(torso){torso.rotation[ax]=dir*(busy?-.16:0);torso.position.y=c.bodyBaseY+(busy?-(c.legacy?1.4:.8):0);}
-    }
-  }
-
-  /* --- Tankanlage: Schlauch andocken, Tankstutzen am Heck links ------------ */
-  let dock=0;
+  const stopping=state==='pitstop';
+  /* Wartende Crew steht still: einmal stellen reicht, danach keine Rechenzeit. */
+  if(!stopping&&R.idle)return;
+  /* Nach Ablauf der 5 s läuft die Szene mit pitGoT weiter (Freigabe, Schild). */
+  const t=stopping?pitElapsed+pitGoT:0;
+  PITV.lift=stopping?PIT_LIFT_MAX*pitSpan(t,.45,.8)*(1-pitSpan(t,4.05,4.45)):0;
+  if(!car3||!lanciaModelReady||lanciaWheelPivots.length!==4)return;
+  R.g.updateMatrixWorld(true);
+  car3.updateMatrixWorld(true);
+  if(!R.wheels){try{R.wheels=pitBuildWheels(R)}catch(e){console.warn('Boxenstopp-Räder',e)}}
+  if(!R.wheels)return;
+  pitSyncWheels(R);
+  const dim={body:null};
+  let gy=0;
   if(stopping){
-    if(t>=.95&&t<1.18)dock=pitEase((t-.95)/.23);
-    else if(t>=1.18&&t<3.62)dock=1;
-    else if(t>=3.62&&t<3.9)dock=1-pitEase((t-3.62)/.28);
+    gy=car3.position.y-PITV.lift-R.g.position.y;
+    _pInv.copy(R.g.matrixWorld).invert();
+    for(const w of R.wheels)w.hub.copy(w.mid).applyMatrix4(w.host.matrixWorld).applyMatrix4(_pInv);
+    /* Erst messen, wenn das Auto in der Box ausgerichtet ist, dann einmal pro Stopp. */
+    if(!R.body&&pitElapsed>.4)R.body=pitProbeCar(R,gy);
+  }else{
+    for(const w of R.wheels){w.hub.copy(w.rest);w.host.visible=true}
   }
-  /* Der Tankstutzen steigt mit der Karosserie: Andockpunkt folgt dem Hub. */
-  const hoseEndX=-20,hoseEndY=9,hoseEndZ=R.lat-10;
-  const parkX=-26,parkY=17,parkZ=R.lat+12;
-  if(R.nozzleMesh){
-    R.nozzleMesh.visible=stopping&&dock>.03;
-    if(R.nozzleMesh.visible){
-      R.nozzleMesh.position.set(parkX+(hoseEndX-parkX)*dock,parkY+(hoseEndY-parkY)*dock,parkZ+(hoseEndZ-parkZ)*dock);
-      R.nozzleMesh.rotation.set(Math.PI/2,.35*dock,0);
-    }
+  dim.body=R.body||{front:22,rear:22,fillX:-20,fillY:11,fillZ:9};
+  let tire=0;
+  for(const c of R.crew){
+    if(c.r==='tire'){const w=R.wheels[tire++];pitTireMan(c,R,w,t,gy,stopping)}
+    else if(c.r==='jack')pitJackMan(c,R,t,gy,stopping,dim);
+    else if(c.r==='fuel')pitFuelMan(c,R,t,gy,stopping,dim);
+    else pitSignMan(c,R,t,gy,stopping,dim);
   }
-  const show=stopping&&dock>.01;
-  _pB.set(parkX+(hoseEndX-parkX)*dock,parkY+(hoseEndY-parkY)*dock,parkZ+(hoseEndZ-parkZ)*dock);
-  for(let i=0;i<R.hose.length;i++){
-    const m=R.hose[i];m.visible=show;if(!show)continue;
-    const u0=i/R.hose.length,u1=(i+1)/R.hose.length,sag=u=>-8*Math.sin(Math.PI*u);
-    _pA.copy(R.nozzle).lerp(_pB,u0);_pA.y+=sag(u0);
-    const e=R.nozzle.clone().lerp(_pB,u1);e.y+=sag(u1);
-    pitSeg(m,_pA,e);
-  }
-
-
-  if(stopping||pitApproach||R.cin>.01){try{R.g.updateMatrixWorld(true)}catch(e){}}
+  R.g.updateMatrixWorld(true);
+  R.idle=!stopping&&R.crew.every(c=>c.worker);
 }
 
 
@@ -18282,7 +18194,7 @@ window.moveEndurancePitBox=function(sp,hide){
      Mittelpunkt muss mitwandern, sonst bleibt die Box am ersten Ort unsichtbar. */
   const c=GRPC.find(v=>v.g===pitRig.g);
   if(c){c.x=sp.px;c.z=sp.py;c.hid=false}
-  pitRig.cx=sp.cx;pitRig.cy=sp.cy;pitRig.h=sp.h;pitRig.lat=sp.lat;pitRig.cin=0;
+  pitRig.cx=sp.cx;pitRig.cy=sp.cy;pitRig.h=sp.h;pitRig.lat=sp.lat;pitRig.idle=false;
   pitRigPts=pts;
   try{R.shadowMap.needsUpdate=true}catch(e){}
   return true;
@@ -20041,7 +19953,6 @@ function loadLanciaMainVehicle(){
         car3.scale.set(1,1,1);
         car3.add(fit);
         lanciaModelReady=true;
-        try{preparePitWheelAnim()}catch(e){console.warn('Boxenstopp-Räder',e)}
         // Falls die Garage geöffnet wurde, bevor das GLB fertig geladen war,
         // initialisiere die Vorschau sofort nach dem Modell-Load – ohne dass der
         // Nutzer erst eine andere Upgrade-Kategorie öffnen muss.
@@ -23256,15 +23167,15 @@ function pitCamTick(y){
     const tt=inPit?Math.min(1,pitElapsed/Math.max(.1,pitDuration)):1,e=pitEase(tt);
     /* Weite 3/4-Seitenansicht: deutlich weiter weg als die frühere Nahaufnahme,
        damit die komplette Crew und das Auto im Bild bleiben. */
-    const side=-64-6*e,along=6-30*e,high=31+3*Math.sin(Math.PI*tt);
+    const side=-60-8*e,along=46-22*e,high=50-4*e;
     PITCAM.pos.set(car.x+fx*along+rx*side,y+high,car.y+fz*along+rz*side);
-    PITCAM.tgt.set(car.x+fx*(1.5-7*e),y+8,car.y+fz*(1.5-7*e));
+    PITCAM.tgt.set(car.x+rx*3,y+6,car.y+rz*3);
     cam3.getWorldDirection(PITCAM.dir);
     PITCAM.look.copy(cam3.position).addScaledVector(PITCAM.dir,220);
     PITCAM.mix.copy(PITCAM.look).lerp(PITCAM.tgt,bt);
     cam3.position.lerp(PITCAM.pos,bt);
     const normalFov=Number.isFinite(MFX.fov)&&MFX.fov>0?MFX.fov:40;
-    const fov=normalFov+(54-normalFov)*bt;
+    const fov=normalFov+(48-normalFov)*bt;
     if(Math.abs(cam3.fov-fov)>.01){cam3.fov=fov;cam3.updateProjectionMatrix()}
     cam3.lookAt(PITCAM.mix);
   }catch(e){}
