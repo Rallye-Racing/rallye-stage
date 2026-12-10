@@ -16105,18 +16105,37 @@ function treeGeo(fc,style='pine'){
       pads.forEach((v,i)=>leaf(v[0],v[1],v[2],v[3],v[4],v[5],[leafDark,leafMid,leafLight][i%3],1));
       for(let j=0;j<6;j++){const a=j*2.399;leaf(Math.cos(a)*.42,4.08+(j%3)*.42,Math.sin(a)*.42,.17,.18,.18,j%2?leafLight:leafMid,0)}
     }else{
-      // Nadelbaum: lockere, versetzte Astetagen statt gestapelter Kegel.
-      trunk(5.35,.16,wood);
-      for(let tier=0;tier<5;tier++){
-        const y=1.05+tier*.83,span=1.20-tier*.17;
-        for(let j=0;j<5;j++){
-          const a=j*Math.PI*2/5+tier*.39,dx=Math.cos(a)*span,dz=Math.sin(a)*span;
-          limb(0,y,0,dx,-.16,dz,.082,woodLight);
-          leaf(dx*.88,y-.05,dz*.88,.31-tier*.025,.25-tier*.015,.30-tier*.02,j%2?leafMid:leafDark,0);
+      // Kiefer/Pinie: hoher, freier Stamm und eine geschlossene, kegelige Krone.
+      // Die Krone besteht aus überlappenden Nadelästen: breit am Stamm, spitz nach
+      // außen, leicht hängend. So entsteht eine Pinien-Silhouette ohne einzelne
+      // Punkte auf den Astspitzen.
+      const woodPine=new T.Color('#5a4130'),woodPineL=new T.Color('#856444');
+      trunk(6.15,.185,woodPine);
+      for(let j=0;j<3;j++){const a=j*2.1+.4;limb(0,.35,0,Math.cos(a)*.44,.30,Math.sin(a)*.44,.10,woodPineL)}
+      // Der Stamm läuft sichtbar bis in die Krone weiter.
+      add(new T.CylinderGeometry(.055,.145,2.5,5),4.95,woodPineL,2.5,0);
+      const dirQ=(dx,dy,dz)=>new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(dx,dy,dz).normalize());
+      const bough=(y,ang,len,rad,drop,c)=>{
+        const dx=Math.cos(ang),dz=Math.sin(ang),g=new T.ConeGeometry(rad,len,5,1);
+        g.translate(0,len*.5,0);   // breite Seite am Stamm, Spitze außen
+        g.scale(1,1,.5);           // flach gedrückt -> hängender Nadelast
+        g.applyQuaternion(dirQ(dx,-drop,dz));
+        g.translate(dx*rad*.3,y,dz*rad*.3);
+        parts.push([g,0,c,1,0]);
+      };
+      const tiers=7;
+      for(let tier=0;tier<tiers;tier++){
+        const u=tier/(tiers-1),y=1.95+u*3.70;
+        const len=1.62*(1-u*.76),rad=.54*(1-u*.55);
+        cone(0,y-.10,0,len*.52+.06,len*.55,tier%2?leafMid:leafDark,6); // dichter Kern der Etage
+        for(let j=0;j<6;j++){
+          const a=j*Math.PI/3+tier*.5;
+          bough(y,a,len*(.90+(j%3)*.06),rad,.17+(j%2)*.06,j%2?leafMid:leafDark);
         }
       }
-      leaf(0,4.95,0,.24,.48,.24,leafLight,0);
-      leaf(0,4.36,0,.38,.52,.38,leafMid,0);
+      // Spitze: kurze Äste, die steil nach oben zeigen, plus eine feine Spitze.
+      for(let j=0;j<4;j++)bough(5.60,j*1.571+.55,.62,.24,-1.45,j%2?leafLight:leafMid);
+      cone(0,5.90,0,.24,1.05,leafLight,6);
     }
   }else if(style==='pine'||style==='spruce'){
     const dark=fc.clone().offsetHSL(-.015,.02,-.055),light=fc.clone().offsetHSL(.015,.02,.075),mid=fc;
@@ -16487,11 +16506,11 @@ function stdTrees(list,b,fc){
 function stdDeco(fc,kd){
   const C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
   const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col(rockHexOf(BI));
-  const decoBushes=scat(4200,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
+  const decoBushes=scat(1400,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
   putI(mgeo([[new T.IcosahedronGeometry(1,1),.6,bc,1.2,1],[new T.IcosahedronGeometry(.7,1),1,bc.clone().offsetHSL(0,0,.05),1,1]]),decoBushes,.7,1,0,.5,TP,1);
-  const looseRocks=scat(2600,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
+  const looseRocks=scat(700,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
   putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
-  if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(6000,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
+  if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(1600,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
   if(kd!=='snow'&&kd!=='ice')putI(mgeo([[new T.CylinderGeometry(1,1,1.7,8).rotateZ(Math.PI/2),.95,C('#f2c75c'),1.9,1]]),scat(180,HW+24,HW+170,[5,8]),1,1,1,.3);
   const po=[];const plo=scatSpan?Math.max(4,scatSpan[0]):4,phi=scatSpan?Math.min(pts.length-4,scatSpan[1]):pts.length-4;
   for(let i=plo;i<phi;i+=5){const p=pts[i],s=(i/5|0)%2?1:-1;if(cvk[i]>.02)continue;
@@ -16948,31 +16967,31 @@ function biomeDeco(st,fc,kd){
   const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,3.5,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
 
   if(st==='volcano'){
-    rocks(3400,HW+16,HW+420,[3,17],C('#2c2725'));rocks(900,HW+40,HW+500,[6,20],C('#4a3a33'));
-    put([[Co(.5,2.4,5),1.2,C('#201b1a'),2.4,1]],scat(1100,HW+30,HW+420,[4,11]),1,.9,1,.3,null);
+    rocks(1200,HW+16,HW+420,[3,17],C('#2c2725'));rocks(300,HW+40,HW+500,[6,20],C('#4a3a33'));
+    put([[Co(.5,2.4,5),1.2,C('#201b1a'),2.4,1]],scat(450,HW+30,HW+420,[4,11]),1,.9,1,.3,null);
   }else if(st==='swamp'){
     const reedParts=[0,1,2,3,4].map(k=>[Co(.045,1.5,4).translate(Math.cos(k*1.3)*.25,0,Math.sin(k*1.3)*.25),.75,C(k%2?'#8a8d4a':'#a09a58'),1.5,0]);reedParts.push([Cy(.06,.06,.32,5).translate(.05,0,.02),1.45,C('#5a3b22'),.3,0]);
-    put(reedParts,[...scat(2600,HW+20,HW+280,[7,14]),...(PL.reeds||[])],1,.7,0,.2,null);
-    bushes(700,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(400,HW+30,HW+300,[3,9],C('#6a6d60'));
+    put(reedParts,[...scat(1100,HW+20,HW+280,[7,14]),...(PL.reeds||[])],1,.7,0,.2,null);
+    bushes(280,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(160,HW+30,HW+300,[3,9],C('#6a6d60'));
   }else if(st==='jungle'){
-    put([0,1,2,3,4,5].map(i=>{const g=Co(.13,1.1,4);g.translate(0,.55,0);g.rotateZ(-1.2);g.rotateY(i*1.047);return [g,.25,C('#3fa04a'),1.1,0]}),scat(3600,HW+16,HW+260,[6,13]),.8,1.2,0,.35,null);
-    bushes(1800,HW+18,HW+300,[5,11],C('#2f8a3c'),0);
-    put([[Ic(.6,0),1.4,C('#ffffff'),1,0]],scat(1500,HW+16,HW+240,[1.4,2.6]),1,1.2,0,.2,['#ff5a3c','#ffd23a','#ff7ab0','#ff8a2a'].map(C));
+    put([0,1,2,3,4,5].map(i=>{const g=Co(.13,1.1,4);g.translate(0,.55,0);g.rotateZ(-1.2);g.rotateY(i*1.047);return [g,.25,C('#3fa04a'),1.1,0]}),scat(1400,HW+16,HW+260,[6,13]),.8,1.2,0,.35,null);
+    bushes(650,HW+18,HW+300,[5,11],C('#2f8a3c'),0);
+    put([[Ic(.6,0),1.4,C('#ffffff'),1,0]],scat(550,HW+16,HW+240,[1.4,2.6]),1,1.2,0,.2,['#ff5a3c','#ffd23a','#ff7ab0','#ff8a2a'].map(C));
   }else if(st==='coast'){
-    bushes(2600,HW+18,HW+320,[5,12],C('#879078'),0);
-    put([0,1,2,3,4].map(i=>{const g=Co(.1,1,4);g.translate(0,.5,0);g.rotateZ(-.5);g.rotateY(i*1.256);return [g,.1,C(i%2?'#a69f78':'#8f9674'),1,0]}),scat(1450,HW+16,HW+260,[5,10]),.9,1.1,0,.3,null);
-    rocks(950,HW+20,HW+300,[3,12],C('#d2c5a8'));
+    bushes(900,HW+18,HW+320,[5,12],C('#879078'),0);
+    put([0,1,2,3,4].map(i=>{const g=Co(.1,1,4);g.translate(0,.5,0);g.rotateZ(-.5);g.rotateY(i*1.256);return [g,.1,C(i%2?'#a69f78':'#8f9674'),1,0]}),scat(650,HW+16,HW+260,[5,10]),.9,1.1,0,.3,null);
+    rocks(350,HW+20,HW+300,[3,12],C('#d2c5a8'));
   }else if(st==='desert'){
-    const cactusList=scat(1100,HW+30,HW+520,[8,15]);
+    const cactusList=scat(700,HW+30,HW+520,[8,15]);
     addSolidList(cactusList,.4,3,'Kaktus');
     putI(treeGeo(C(BI.n==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),cactusList,.82,.76,1,.25,null,1);
-    put([[Ic(.55,1).scale(1,1.1,1),.6,C(BI.n==='Wüste'?'#89925a':'#5c9a4a'),1.2,1],[Ic(.18,0),1.25,C('#e86a9a'),.3,0]],scat(700,HW+28,HW+500,[4,8]),1,1,0,.25,null);
-    put([0,1,2].map(i=>[Ic(.5,1).scale(1,1.2,.25).rotateY(i*1.1).translate(i*.25-.25,0,0),.6+i*.55,C(BI.n==='Wüste'?'#94915e':'#6aa05a'),1,0]),scat(500,HW+28,HW+500,[5,10]),1,1,0,.25,null);
-    put([[Cy(.1,.18,2.2,5),1.1,C('#7a6648'),2.2,0],[Cy(.04,.07,1.1,4).rotateZ(.8).translate(.45,0,0),1.7,C('#7a6648'),1.1,0],[Cy(.04,.07,1,4).rotateZ(-.8).translate(-.4,0,0),1.5,C('#86724f'),1,0]],scat(90,HW+60,HW+500,[10,18]),1,.9,1,.3,null);
-    bushes(320,HW+30,HW+480,[3,7],C(BI.n==='Wüste'?'#a18f58':'#8a8a52'),0);
-    rocks(2200,HW+20,HW+520,[4,22],C('#b58a58'));rocks(500,HW+50,HW+560,[10,26],C('#9c7448'));
+    put([[Ic(.55,1).scale(1,1.1,1),.6,C(BI.n==='Wüste'?'#89925a':'#5c9a4a'),1.2,1],[Ic(.18,0),1.25,C('#e86a9a'),.3,0]],scat(280,HW+28,HW+500,[4,8]),1,1,0,.25,null);
+    put([0,1,2].map(i=>[Ic(.5,1).scale(1,1.2,.25).rotateY(i*1.1).translate(i*.25-.25,0,0),.6+i*.55,C(BI.n==='Wüste'?'#94915e':'#6aa05a'),1,0]),scat(200,HW+28,HW+500,[5,10]),1,1,0,.25,null);
+    put([[Cy(.1,.18,2.2,5),1.1,C('#7a6648'),2.2,0],[Cy(.04,.07,1.1,4).rotateZ(.8).translate(.45,0,0),1.7,C('#7a6648'),1.1,0],[Cy(.04,.07,1,4).rotateZ(-.8).translate(-.4,0,0),1.5,C('#86724f'),1,0]],scat(40,HW+60,HW+500,[10,18]),1,.9,1,.3,null);
+    bushes(140,HW+30,HW+480,[3,7],C(BI.n==='Wüste'?'#a18f58':'#8a8a52'),0);
+    rocks(750,HW+20,HW+520,[4,22],C('#b58a58'));rocks(180,HW+50,HW+560,[10,26],C('#9c7448'));
   }else if(st==='savanna'){
-    bushes(2600,HW+18,HW+330,[5,11],C('#9a9a50'),0);rocks(1500,HW+20,HW+400,[3,14],C('#a89870'));
+    bushes(900,HW+18,HW+330,[5,11],C('#9a9a50'),0);rocks(520,HW+20,HW+400,[3,14],C('#a89870'));
   }
 }
 function biomeProps(st,fo,fc,kd){biomeTrees(st,BI,fo,fc);biomeDeco(st,fc,kd);}
@@ -18868,11 +18887,11 @@ async function build(){
   const tl=(typeof trees!=='undefined'&&trees)||[];
   const base=tl.filter(t=>t.f).slice(0,4500),ot=tl.filter(t=>!t.f).slice(0,4000),fo=base.slice();
   // Die tatsächlich instanzierten Bäume und Felsbrocken bekommen dieselben physischen Collider wie die 2D-Bäume.
-  for(const t of base)for(let k=0;k<2;k++){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd;if(!M2.has(mk(x,y)))fo.push({x,y,r:t.r*(.75+Math.random()*.45)})}
+  for(const t of base){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd;if(!M2.has(mk(x,y)))fo.push({x,y,r:t.r*(.75+Math.random()*.45)})}
 
   const fc=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a');
   const rock=new T.DodecahedronGeometry(1,0);rock.translate(0,.3,0);
-  fo.push(...scat(2600,HW+36,HW+900,[7,13]).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),...scat(900,HW+36,HW+130,[7,12]));
+  fo.push(...scat(800,HW+36,HW+900,[7,13]).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),...scat(300,HW+36,HW+130,[7,12]));
   /* Endlos: Jede Zone bekommt ihre eigenen Baumarten. Die Bäume werden dafür
      nach ihrer Lage gruppiert und je Biom mit der passenden Baumform gebaut,
      damit z. B. an der Küste Oliven und Palmen stehen und keine Pinien. */
