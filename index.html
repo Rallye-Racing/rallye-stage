@@ -1702,8 +1702,13 @@ function movePadCursor(pad,dt){
   }
   /* Beim Lenkrad ist Achse 1 das Gaspedal – der Menue-Zeiger folgt dort nur dem D-Pad. */
   const ax=wheelActive?0:(Number(pad.axes&&pad.axes[0])||0), ay=wheelActive?0:(Number(pad.axes&&pad.axes[1])||0);
-  const dx=(padButtonPressed(pad,15)?1:0)-(padButtonPressed(pad,14)?1:0);
-  const dy=(padButtonPressed(pad,13)?1:0)-(padButtonPressed(pad,12)?1:0);
+  /* Manche Lenkraeder (z. B. MOZA) legen das D-Pad auf b4-b7 statt auf b12-b15. */
+  const dR=padButtonPressed(pad,15)||(wheelActive&&padButtonPressed(pad,5));
+  const dL=padButtonPressed(pad,14)||(wheelActive&&padButtonPressed(pad,7));
+  const dD=padButtonPressed(pad,13)||(wheelActive&&padButtonPressed(pad,6));
+  const dU=padButtonPressed(pad,12)||(wheelActive&&padButtonPressed(pad,4));
+  const dx=(dR?1:0)-(dL?1:0);
+  const dy=(dD?1:0)-(dU?1:0);
   const dz=.18;
   const shape=v=>Math.abs(v)<=dz?0:Math.sign(v)*Math.pow((Math.abs(v)-dz)/(1-dz),1.15);
   const mx=dx||shape(ax),my=dy||shape(ay);
@@ -1780,13 +1785,13 @@ function movePadCursor(pad,dt){
    liegen dann nicht auf den Triggern, sondern auf freien Achsen – je nach
    Hersteller auf anderen. Bekannte Lenkräder haben feste Achsnummern; sonst
    werden Pedalachsen an ihrer Ruhelage am Achsenende erkannt und eingelernt. */
-const WHEEL_ID_RE=/wheel|lenkrad|driving force|g25|g27|g29|g920|g923|rs50|g pro|t150|t300|t500|tmx|ts-?pc|ts-?xw|t248|t598|thrustmaster|fanatec|csl|club ?sport|dd ?pro|moza|simagic|simucube|asetek|cammus|pxn|cons?pit/i;
+const WHEEL_ID_RE=/wheel|lenkrad|driving force|force feedback|g25|g27|g29|g920|g923|rs50|g pro|t150|t300|t500|tmx|ts-?pc|ts-?xw|t248|t598|thrustmaster|fanatec|csl|club ?sport|dd ?pro|moza|gudsen|346e|simagic|simucube|asetek|cammus|pxn|cons?pit|leo bodnar|openffboard/i;
 const WHEEL_LAYOUTS=[
   {re:/c24f|c266|c299|c29b|g25\b|g27\b|g29\b|g923.*(playstation|ps4)/i,gas:2,brake:5,rest:1,name:'Logitech G25/G27/G29/G923'},
   {re:/c262|c26e|g920\b|g923.*xbox/i,gas:1,brake:2,rest:1,name:'Logitech G920/G923'},
   {re:/c268|c272|c276|g pro\b|rs50/i,gas:3,brake:4,rest:-1,name:'Logitech G PRO'},
   {re:/044f:|thrustmaster|t150|t300|t500|tmx\b|ts-?pc|ts-?xw|t248|t598/i,gas:5,brake:1,rest:1,name:'Thrustmaster'},
-  {re:/346e:|moza/i,gas:2,brake:5,rest:-1,name:'MOZA'},
+  {re:/346e|moza|gudsen/i,gas:2,brake:5,rest:-1,name:'MOZA R5/R9/R12'},
   {re:/pxn/i,gas:2,brake:5,rest:-1,name:'PXN'},
   {re:/turtle ?beach/i,gas:3,brake:4,rest:-1,name:'Turtle Beach'}
 ];
@@ -1801,7 +1806,7 @@ const wheelCal={key:'',axes:[]};
 function wheelLayoutFor(id){const s=String(id||'');for(const l of WHEEL_LAYOUTS)if(l.re.test(s))return l;return null}
 function wheelModeLabel(){return wheelPref==='on'?'An':wheelPref==='off'?'Aus':'Automatisch'}
 function wheelInfoText(){
-  if(!activePadId)return 'Kein Controller verbunden. Lenkrad anschließen und eine Taste drücken.';
+  if(!activePadId)return 'Kein Controller im Browser sichtbar. Lenkrad anschließen, im MOZA Pit House den PC-Modus wählen (nicht Xbox-Modus) und ein Pedal treten – danach „Geräte-Test“ öffnen.';
   if(!wheelActive)return 'Verbunden: '+String(activePadId).slice(0,48)+' (kein Lenkrad erkannt). Modus „An“ erzwingt die Lenkrad-Steuerung.';
   return 'Erkannt: '+wheelDeviceName+(padPedalInfo?' · '+padPedalInfo:'')+(wheelSwapPedals?' · Pedale getauscht':'');
 }
@@ -1815,6 +1820,30 @@ window.toggleWheelSwap=function(){
   try{localStorage.setItem('rallyWheelSwap',wheelSwapPedals?'1':'0')}catch(e){}
   if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
 };
+/* Geraete-Test: zeigt live, welche Controller der Browser sieht und welche
+   Achsen/Tasten sich bewegen. Damit laesst sich ein unbekanntes Lenkrad
+   zuordnen, ohne die Entwicklerkonsole zu oeffnen. */
+window.openPadTest=function(){
+  let el=document.getElementById('padTest');
+  if(!el){
+    el=document.createElement('div');el.id='padTest';
+    el.style.cssText='position:fixed;right:12px;top:52px;z-index:400;max-width:min(380px,92vw);max-height:70vh;overflow:auto;padding:12px 14px;border:1px solid rgba(123,211,165,.5);border-radius:12px;background:rgba(8,18,15,.96);color:#d9ffe9;font:12px/1.45 ui-monospace,monospace;box-shadow:0 8px 30px rgba(0,0,0,.45)';
+    document.body.appendChild(el);
+  }
+  if(el._timer)clearInterval(el._timer);
+  const draw=()=>{
+    let pads=[];try{pads=Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(p=>p&&p.connected)}catch(e){}
+    const close='<button class="btn sm sec" onclick="window.closePadTest()">Schließen</button>';
+    if(!pads.length){el.innerHTML='<b>Kein Controller im Browser sichtbar.</b><br>1. Im MOZA Pit House den PC-Modus wählen, nicht Xbox.<br>2. USB neu einstecken.<br>3. Ein Pedal treten oder eine Taste drücken.<br><br>'+close;return}
+    el.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>Controller-Test</b>'+close+'</div>'+pads.map(p=>{
+      const ax=Array.from(p.axes||[]).map((v,j)=>'<span style="color:'+(Math.abs(v)>.2?'#ffd23f':'#8fbfa4')+'">a'+j+': '+Number(v).toFixed(2)+'</span>').join(' · ');
+      const btn=Array.from(p.buttons||[]).map((b,j)=>b&&(b.pressed||Number(b.value)>.5)?j:null).filter(v=>v!=null);
+      return '<div style="margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12)"><b>'+(p.id||'?')+'</b><br>Mapping: '+(p.mapping||'roh')+' · Achsen: '+(p.axes||[]).length+' · Tasten: '+(p.buttons||[]).length+'<br>'+ax+'<br>Tasten: '+(btn.length?btn.join(', '):'—')+'</div>';
+    }).join('')+'<p style="opacity:.7;margin-top:8px">Lenkrad drehen und Pedal treten: Die Werte müssen sich ändern.</p>';
+  };
+  draw();el._timer=setInterval(draw,120);
+};
+window.closePadTest=function(){const el=document.getElementById('padTest');if(el){if(el._timer)clearInterval(el._timer);el.remove()}};
 /* Ruhelage einlernen: ein Pedal steht unbelastet an einem Achsenende und
    bewegt sich von dort weg. Die ersten Bilder messen diese Ruhelage; meldet
    der Treiber sie erst spaeter, wird sie beim ruhigen Endwert nachgezogen. */
@@ -1848,8 +1877,12 @@ function pollGamepad(dt=0){
   let pad=null;
   try{
     const list=navigator.getGamepads?navigator.getGamepads():[];
-    if(activePadIndex>=0&&list[activePadIndex]&&list[activePadIndex].connected)pad=list[activePadIndex];
-    if(!pad){pad=Array.from(list).find(g=>g&&g.connected)||null;if(pad)activePadIndex=pad.index;}
+    const pads=Array.from(list||[]).filter(g=>g&&g.connected);
+    const wheelPad=g=>!!wheelLayoutFor(g.id)||WHEEL_ID_RE.test(g.id||'');
+    if(activePadIndex>=0)pad=pads.find(g=>g.index===activePadIndex)||null;
+    /* Bei mehreren Geraeten (Lenkrad und Pad) faehrt das Lenkrad. */
+    if(!pad||(!wheelPad(pad)&&pads.some(wheelPad)))pad=pads.find(wheelPad)||pad||pads[0]||null;
+    if(pad)activePadIndex=pad.index;
   }catch(e){pad=null;}
   if(!pad){
     if(padWasConnected){padWasConnected=false;activePadIndex=-1;activePadId='';wheelActive=false;wheelDeviceName='';padPedalInfo='';const el=$('padStatus');if(el)el.style.display='none';toast('🎮 Controller getrennt');refreshSchoolInputHint();}
@@ -1858,7 +1891,9 @@ function pollGamepad(dt=0){
     return;
   }
   const wl=wheelLayoutFor(pad.id);
-  wheelActive=wheelPref==='on'||(wheelPref!=='off'&&(!!wl||WHEEL_ID_RE.test(pad.id||'')));
+  /* Unbekanntes Lenkrad: rohe Achsen ohne Standard-Layout sind ein sicheres Zeichen. */
+  const rawWheel=!!wl||WHEEL_ID_RE.test(pad.id||'')||((pad.mapping||'')!=='standard'&&(pad.axes||[]).length>=4);
+  wheelActive=wheelPref==='on'||(wheelPref!=='off'&&rawWheel);
   wheelDeviceName=wl?wl.name:(pad.id||'Gamepad');
   if(!padWasConnected||activePadId!==pad.id){
     padWasConnected=true;activePadId=pad.id||'Gamepad';
@@ -7519,6 +7554,7 @@ window.openGameplaySettings=function(){
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
         '<button class="btn sm sec" onclick="window.cycleWheelMode()">Lenkrad-Modus: '+wheelModeLabel()+'</button>'+
         '<button class="btn sm sec" onclick="window.toggleWheelSwap()">🔁 Pedale tauschen</button>'+
+        '<button class="btn sm sec" onclick="window.openPadTest()">🎮 Geräte-Test</button>'+
       '</div>'+
       '<label style="'+lab+'">🎙️ Ansagen & Geister</label>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
