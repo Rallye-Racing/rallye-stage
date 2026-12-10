@@ -15454,7 +15454,7 @@ function cave(c,wd){
 /* ===== Höhenprofil: Strecke steigt/fällt, Gelände ist hügelig und fällt am Straßenrand ab ===== */
 let rh=[],GR=new Map(),tcx=1e9,tcz=1e9,pc=0,M1=new Set(),M2=new Set(),grass3=null,grassGeoShared=null,grassMat=null;const CS=300,GC=18;let GRR=Number(gfxGrassDist);if(!isFinite(GRR))GRR=960;GRR=Math.max(0,Math.min(2000,GRR));const grassDensityFactor=()=>Math.max(.25,Math.min(2,(Number(gfxGrassDensity)||100)/100)),grassSlots=()=>Math.ceil(3*grassDensityFactor()),grassChance=()=>Math.min(1,3*grassDensityFactor()/grassSlots());let GN=Math.max(250,Math.ceil(36000*(GRR/960)**2*grassDensityFactor()));const gGrU={value:GRR};
 const sm=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)};
-let TGK=1,TGX=0,TGZ=0,TGO={x:0,y:0};const hill=(x,z)=>TGK*.8*(28*Math.sin(x*.0031+1.1)*Math.cos(z*.0027+.4)+16*Math.sin((x+z)*.0072+2)+8*Math.sin(x*.015-z*.012))+TGX*(x-TGO.x)+TGZ*(z-TGO.y);
+let TGK=1,TGX=0,TGZ=0,TGO={x:0,y:0};const hill=(x,z,k)=>{const K=k===undefined?TGK:k;return K*.8*(28*Math.sin(x*.0031+1.1)*Math.cos(z*.0027+.4)+16*Math.sin((x+z)*.0072+2)+8*Math.sin(x*.015-z*.012))+TGX*(x-TGO.x)+TGZ*(z-TGO.y)};
 /* ===== Landschafts-Großformen =====
    Jede Karte bekommt eine eigene Mischung aus großen Geländeformen: Plateaus und
    Steilklippen in Canyon/Wüste, Felsnadeln und Wände in den Alpen, Inselberge in
@@ -15479,6 +15479,7 @@ const LF_STYLES={
   moor:{h:[18,50],r:[150,250],density:.42,mix:[['dome',.48],['ridge',.3],['mesa',.22]],rock:['#736f63','#53514a'],rim:'#888473',band:.08}
 };
 const lfRGB=h=>{const n=parseInt(h.slice(1),16);return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]};
+const LF_STY_ORDER=Object.keys(LF_STYLES);
 for(const k in LF_STYLES){const s=LF_STYLES[k];s.c1=lfRGB(s.rock[0]);s.c2=lfRGB(s.rock[1]);s.c3=lfRGB(s.rim)}
 function lfStyleFor(n){
   if(n==='Berge'||n==='Hochgebirge'||n==='Alpenpässe')return'alpine';
@@ -15493,22 +15494,27 @@ function lfStyleFor(n){
   if(n==='Sumpf'||n==='Highlands')return'moor';
   return'forest';
 }
-let LF_BI=null,LF_STY=LF_STYLES.forest,LF_CELLS=new Map(),tLf=0,tLfSlope=0;
+let LF_BI=null,LF_STY=LF_STYLES.forest,LF_CELLS=new Map(),tLf=0,tLfSlope=0,tLfSty=null;
+/* Etappenrennen: Großformen, Felsfarben und Grundrelief folgen dem Biom am
+   jeweiligen Streckenpunkt. Vorher blieb die Form der ersten Etappe über die
+   ganze Fahrt stehen, dadurch sahen alle Biome gleich aus. */
+let LF_PTS=new Uint8Array(0),RLF_PTS=new Float32Array(0);
+LF_STY_ORDER.forEach((k,ix)=>{LF_STYLES[k].ix=ix});
+function lfStyleIndexOf(n){const st=LF_STYLES[lfStyleFor(n||'Wald')]||LF_STYLES.forest;return st.ix===undefined?0:st.ix}
 const lfHash=(a,b,k)=>{const s=Math.sin(a*127.1+b*311.7+k*74.7+7.13)*43758.5453;return s-Math.floor(s)};
 function lfCheck(){
-  /* Im Endlos-Modus bleibt die Grundform der Landschaft bestehen; nur Farben,
-     Licht und Bewuchs wechseln. Sonst würden Felsformationen mitten in der
-     Fahrt ihre Form verlieren. */
-  if(LF_BI!==BI){
-    if(endlessRun&&LF_BI)return;
-    LF_BI=BI;LF_STY=LF_STYLES[lfStyleFor(BI&&BI.n||'Wald')]||LF_STYLES.forest;LF_CELLS.clear()
-  }
+  /* Der Zellen-Cache hängt nur am Formstil, nicht am Biom: ein Wechsel des
+     Startbioms löscht ihn deshalb nicht mehr (kostet sonst einen Neuaufbau). */
+  if(LF_BI!==BI)LF_BI=BI,LF_STY=LF_STYLES[lfStyleFor(BI&&BI.n||'Wald')]||LF_STYLES.forest;
 }
-function lfCell(gx,gz){
-  const key=(gx+4096)*8192+(gz+4096),hit=LF_CELLS.get(key);
+/* Eigener Zellen-Cache je Formstil: Im Etappenrennen stehen mehrere Biome auf
+   derselben Karte, ihre Formen dürfen sich nicht gegenseitig verdrängen. */
+function lfCell(gx,gz,st){
+  let cache=LF_CELLS.get(st);
+  if(!cache)LF_CELLS.set(st,cache=new Map());
+  const key=(gx+4096)*8192+(gz+4096),hit=cache.get(key);
   if(hit!==undefined)return hit;
   let d=null;
-  const st=LF_STY;
   /* Großräumige Cluster: Formen treten in Gruppen auf, dazwischen bleibt offene
      Landschaft. Das wirkt natürlicher als eine gleichmäßig gepunktete Verteilung. */
   const cluster=.42+.58*(.5+.5*Math.sin(gx*.55+gz*.37));
@@ -15524,16 +15530,17 @@ function lfCell(gx,gz){
     const a=lfHash(gx,gz,8)*6.283;
     d={t,x:(gx+.14+.72*lfHash(gx,gz,5))*LF_CELL,z:(gz+.14+.72*lfHash(gx,gz,6))*LF_CELL,rx,ry,ra:(rx+ry)*.5,h:(st.h[0]+(st.h[1]-st.h[0])*lfHash(gx,gz,9))*hMul,ca:Math.cos(a),sa:Math.sin(a),seed:lfHash(gx,gz,2)*6.283};
   }
-  if(LF_CELLS.size>4096)LF_CELLS.clear();
-  LF_CELLS.set(key,d);
+  if(cache.size>4096)cache.clear();
+  cache.set(key,d);
   return d;
 }
-function landForm(x,z){
-  lfCheck();
+function landForm(x,z,st){
+  if(!st){lfCheck();st=LF_STY}
+  tLfSty=st;
   let h=0,sl=0;
   const gx=Math.floor(x/LF_CELL),gz=Math.floor(z/LF_CELL);
   for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
-    const d=lfCell(gx+a,gz+b);if(!d)continue;
+    const d=lfCell(gx+a,gz+b,st);if(!d)continue;
     const dx=x-d.x,dz=z-d.z;
     const lx=(dx*d.ca+dz*d.sa)/d.rx,lz=(-dx*d.sa+dz*d.ca)/d.ry;
     const q2=lx*lx+lz*lz;if(q2>1.5625)continue;
@@ -15577,7 +15584,7 @@ function seaMix(x,z,h){
 }
 let _tHSegMarks=new Uint32Array(0),_tHSegStamp=0;
 function tH(x,z){
-  tCut=0;tSea=0;const hl=hill(x,z),lf=landForm(x,z),cx=Math.floor(x/CS),cz=Math.floor(z/CS);
+  tCut=0;tSea=0;const cx=Math.floor(x/CS),cz=Math.floor(z/CS);
   if(_tHSegMarks.length!==pts.length)_tHSegMarks=new Uint32Array(pts.length);
   _tHSegStamp=(_tHSegStamp+1)>>>0;if(_tHSegStamp===0){_tHSegMarks.fill(0);_tHSegStamp=1}const stamp=_tHSegStamp;
   let bd2=1e18,bi=-1,bestT=0;
@@ -15596,9 +15603,17 @@ function tH(x,z){
     const list=GR.get((cx+a+500)*1000+cz+b+500);if(!list)continue;
     for(const i of list){testSeg(i-1);testSeg(i)}
   }
-  if(bi<0)return riverCarve(x,z,seaMix(x,z,hl+lf+(trackSlopes&&CBG?baseC(x,z):0)));
+  /* Formstil und Grundrelief kommen aus dem Biom dieses Streckenpunkts. */
+  if(!endlessRun)lfCheck();
+  const st=(bi>=0&&LF_PTS.length===pts.length)?(LF_STY_ORDER[LF_PTS[bi]]||LF_STY):LF_STY;
+  const lf=landForm(x,z,st);
+  if(bi<0)return riverCarve(x,z,seaMix(x,z,hill(x,z)+lf+(trackSlopes&&CBG?baseC(x,z):0)));
+  const d=Math.sqrt(bd2);
+  let kk=TGK;
+  if(RLF_PTS.length===pts.length){const kl=RLF_PTS[bi]||TGK;kk=kl+(TGK-kl)*sm(HW+300,HW+900,d)}
+  const hl=hill(x,z,kk);
   const h0=rh[bi]||0,h1=rh[bi+1]===undefined?h0:rh[bi+1],hh0=h0+(h1-h0)*bestT;
-  const d=Math.sqrt(bd2),w=sm(HW+60,HW+260,d),f=1-sm(220,420,d);
+  const w=sm(HW+60,HW+260,d),f=1-sm(220,420,d);
   const ck=Math.max(cvk[bi]||0,cvk[bi+1]||0);
   const cf=sm(.35,.65,.5+.5*Math.sin(bi*.018+CPH))*sm(14,40,Math.abs(bi-FI))*sm(10,35,bi)*(1-ck);
   const wall=cf*(22+20*(.5+.5*Math.sin(bi*.05+CPH*2)))*sm(HW+60,HW+100,d)*(1-sm(HW+160,HW+300,d));
@@ -15636,16 +15651,17 @@ function terrainVertexTint(wx,wz,h,cut,sea){
   }
   /* Die Großformen bekommen sichtbare Felsschichten: Plateauflächen leicht
      ausgeblichen, Steilwände in Felsfarbe, hohe Kanten in kalten Karten mit Schnee. */
-  if(LF_STY){
+  const LFS=tLfSty||LF_STY;
+  if(LFS){
     if(tLf>10){
       const top=Math.min(.46,(tLf-10)/150);
-      cr=cr*(1-top)+LF_STY.c3[0]*top;cg=cg*(1-top)+LF_STY.c3[1]*top;cb=cb*(1-top)+LF_STY.c3[2]*top;
+      cr=cr*(1-top)+LFS.c3[0]*top;cg=cg*(1-top)+LFS.c3[1]*top;cb=cb*(1-top)+LFS.c3[2]*top;
     }
     if(tLfSlope>.18){
-      const st=Math.min(1,(tLfSlope-.18)*1.35),band=LF_STY.band?1-LF_STY.band*.55+LF_STY.band*Math.sin(h*.34+(wx+wz)*.0035):1,f=st*.9;
-      cr=cr*(1-f)+LF_STY.c1[0]*band*f;cg=cg*(1-f)+LF_STY.c1[1]*band*f;cb=cb*(1-f)+LF_STY.c1[2]*band*f;
+      const st=Math.min(1,(tLfSlope-.18)*1.35),band=LFS.band?1-LFS.band*.55+LFS.band*Math.sin(h*.34+(wx+wz)*.0035):1,f=st*.9;
+      cr=cr*(1-f)+LFS.c1[0]*band*f;cg=cg*(1-f)+LFS.c1[1]*band*f;cb=cb*(1-f)+LFS.c1[2]*band*f;
     }
-    if(LF_STY.snow&&tLf>34){
+    if(LFS.snow&&tLf>34){
       const sn=sm(34,88,tLf)*(1-Math.min(.7,tLfSlope*.45));
       cr=cr*(1-sn)+.93*sn;cg=cg*(1-sn)+.96*sn;cb=cb*(1-sn)+.99*sn;
     }
@@ -17837,12 +17853,35 @@ const TERRAIN_PROFILES={
   climb:[20,9,.016,.8,.1], descent:[20,9,.016,.8,-.1], alps:[100,40,.011,1.8,.03],
   canyon:[92,40,.017,1.65,.012], tuscany:[34,14,.012,.62,0], highlands:[48,24,.013,.95,.004]
 };
+/* Grundrelief je Biom auf einer gemeinsamen Straße: Das Etappenrennen fährt
+   durch mehrere Biome. Jeder Streckenpunkt bekommt die Wellenhöhe und die
+   Großform seines Bioms, weich überblendet vor dem Etappenende. Vorher galt
+   für die ganze Fahrt das Profil des zuletzt erzeugten Bioms. */
+function tgProfileFor(b){return TERRAIN_PROFILES[(b&&BIOME_AUTO_PROFILE[b.n])||'hills']||TERRAIN_PROFILES.hills}
+function buildBiomeRelief(){
+  LF_PTS=new Uint8Array(0);RLF_PTS=new Float32Array(0);
+  if(!endlessRun||!pts.length||!endlessZones.length)return;
+  const n=pts.length,a=new Float32Array(n),s=new Uint8Array(n);
+  a.fill(TGK);s.fill(lfStyleIndexOf(BI&&BI.n));
+  const blend=Math.max(1,Math.ceil(ENDURANCE_BIOME_BLEND/STEP));
+  for(let zi=0;zi<endlessZones.length;zi++){
+    const z=endlessZones[zi],nx=endlessZones[zi+1];
+    const k0=tgProfileFor(z.biome)[3],k1=nx?tgProfileFor(nx.biome)[3]:k0;
+    const ix0=lfStyleIndexOf(z.biome&&z.biome.n),ix1=nx?lfStyleIndexOf(nx.biome&&nx.biome.n):ix0;
+    for(let i=Math.max(0,z.s);i<Math.min(n,z.e);i++){
+      const mix=nx?1-sm(0,blend,z.e-1-i):0;
+      a[i]=k0+(k1-k0)*mix;
+      s[i]=mix>=.5?ix1:ix0;
+    }
+  }
+  LF_PTS=s;RLF_PTS=a;
+}
 function tgSetup(){
   // Auto ist biomabhängig: Küsten/Sümpfe/Eis bleiben flach, Dünen und Savannen
   // rollen sanft, Wälder/Dschungel sind wellig, Gebirge/Vulkane deutlich steiler.
   tgCur=tgSel==='auto'?(BIOME_AUTO_PROFILE[BI.n]||'hills'):tgSel;
   const P=TERRAIN_PROFILES[tgCur]||TERRAIN_PROFILES.hills;
-  TGA=P.slice(0,3);TGK=P[3];const a=pts[0],b=pts[pts.length-1];tgLbl();if(!a){TGX=TGZ=0;return}
+  TGA=P.slice(0,3);TGK=P[3];buildBiomeRelief();const a=pts[0],b=pts[pts.length-1];tgLbl();if(!a){TGX=TGZ=0;return}
   let dx=b.x-a.x,dz=b.y-a.y,L=Math.hypot(dx,dz);if(L<300){dx=Math.cos(a.h);dz=Math.sin(a.h);L=1}
   TGO={x:a.x,y:a.y};TGX=P[4]*dx/L;TGZ=P[4]*dz/L;
 }
