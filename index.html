@@ -1734,7 +1734,7 @@ function padMenuVisible(){
 }
 /* Kanten-Scrollen: Steht der Cursor am Bildschirmrand, scrollt der Bereich unter
    ihm automatisch weiter (Maus und virtueller Controller-Zeiger). */
-const edgePointer={x:0,y:0,active:false};
+const edgePointer={x:0,y:0,active:false,push:0};
 function nearestScrollableAt(x,y,axis){
   let el=document.elementFromPoint(x,y);
   while(el&&el!==document.body&&el!==document.documentElement){
@@ -1746,6 +1746,10 @@ function nearestScrollableAt(x,y,axis){
 }
 function edgeScrollTick(dt){
   if(!padMenuVisible()||!edgePointer.active||!dt)return;
+  /* Nur scrollen, solange der Zeiger wirklich bewegt wird. Sonst zieht ein
+     ruhender Zeiger am Rand (z. B. bei angeschlossenem Lenkrad) das Menue
+     dauerhaft nach oben. */
+  if(performance.now()-edgePointer.push>150)return;
   const x=edgePointer.x,y=edgePointer.y,edge=34,max=1150;
   let vx=0,vy=0;
   if(x<edge)vx=-max*(edge-x)/edge;else if(x>innerWidth-edge)vx=max*(x-(innerWidth-edge))/edge;
@@ -1753,7 +1757,7 @@ function edgeScrollTick(dt){
   if(vx){const el=nearestScrollableAt(x,y,'x');if(el)el.scrollLeft+=vx*dt;}
   if(vy){const el=nearestScrollableAt(x,y,'y');if(el)el.scrollTop+=vy*dt;}
 }
-addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.pointerType==='pen'){edgePointer.x=e.clientX;edgePointer.y=e.clientY;edgePointer.active=true;}},{passive:true});
+addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.pointerType==='pen'){edgePointer.x=e.clientX;edgePointer.y=e.clientY;edgePointer.active=true;edgePointer.push=performance.now();}},{passive:true});
 addEventListener('mouseout',e=>{if(!e.relatedTarget)edgePointer.active=false;});
 function setPadCursorVisible(visible){
   const el=$('padCursor');
@@ -1799,6 +1803,7 @@ function movePadCursor(pad,dt){
   padCursorY=Math.max(3,Math.min(innerHeight-3,padCursorY+my*speed*step));
   cursor.style.left=padCursorX+'px';cursor.style.top=padCursorY+'px';
   edgePointer.x=padCursorX;edgePointer.y=padCursorY;edgePointer.active=true;
+  if(mx||my)edgePointer.push=performance.now();
   setPadCursorVisible(true);
 
   const hit=document.elementFromPoint(padCursorX,padCursorY);
@@ -1806,8 +1811,10 @@ function movePadCursor(pad,dt){
   if(hover!==padCursorHover){if(padCursorHover)padCursorHover.classList.remove('pad-hover');padCursorHover=hover||null;if(padCursorHover)padCursorHover.classList.add('pad-hover');}
 
   // Rechter Stick scrollt den Bereich unter dem virtuellen Mauszeiger horizontal und vertikal.
-  const scrollX=Number(pad.axes&&pad.axes[2])||0;
-  const scrollY=Number(pad.axes&&pad.axes[3])||0;
+  /* Am Lenkrad liegen auf den Achsen 2 und 3 Pedale, kein rechter Stick –
+     diese Achsen duerfen das Menue nicht scrollen. */
+  const scrollX=wheelActive?0:(Number(pad.axes&&pad.axes[2])||0);
+  const scrollY=wheelActive?0:(Number(pad.axes&&pad.axes[3])||0);
   let scX=hit,scY=hit;
   while(scX&&scX!==document.body&&scX!==document.documentElement&&scX.scrollWidth<=scX.clientWidth+2)scX=scX.parentElement;
   while(scY&&scY!==document.body&&scY!==document.documentElement&&scY.scrollHeight<=scY.clientHeight+2)scY=scY.parentElement;
