@@ -1470,7 +1470,9 @@ window.resetGfxSettings=function(){
 };
 window.resetGameplaySettings=function(){camDistScale=1;egoShake=1;ghostRivals=3;
   gameDifficulty='adaptive';assistBrake=false;assistLine=false;steerSens=1;padDeadzone=.14;ghostMine=true;noteDetail=1;
+  wheelPref='auto';wheelSwapPedals=false;
   gyroSteer=false;gyroSens=1;gyroInvert=false;gyroLook=true;try{gyroDetach()}catch(e){}
+  try{localStorage.removeItem('rallyWheelMode');localStorage.removeItem('rallyWheelSwap')}catch(e){}
   try{localStorage.setItem('rallyDifficulty','adaptive')}catch(e){}persistAssistSettings();if(typeof window.setCamModeFromUI==='function')window.setCamModeFromUI(0);if(typeof window.setTerrainSetting==='function')window.setTerrainSetting('auto');persistOptionsSettings();window.openGameplaySettings();};
 window.finishGfxSettings=function(){
   const ok=persistOptionsSettings();
@@ -1698,7 +1700,8 @@ function movePadCursor(pad,dt){
     else{padCursorX=innerWidth*.5;padCursorY=innerHeight*.5;}
     padCursorReady=true;
   }
-  const ax=Number(pad.axes&&pad.axes[0])||0, ay=Number(pad.axes&&pad.axes[1])||0;
+  /* Beim Lenkrad ist Achse 1 das Gaspedal – der Menue-Zeiger folgt dort nur dem D-Pad. */
+  const ax=wheelActive?0:(Number(pad.axes&&pad.axes[0])||0), ay=wheelActive?0:(Number(pad.axes&&pad.axes[1])||0);
   const dx=(padButtonPressed(pad,15)?1:0)-(padButtonPressed(pad,14)?1:0);
   const dy=(padButtonPressed(pad,13)?1:0)-(padButtonPressed(pad,12)?1:0);
   const dz=.18;
@@ -1772,6 +1775,75 @@ function movePadCursor(pad,dt){
    fruehere MutationObserver auf #ov setzte den Zeiger nach jedem Neuaufbau eines
    Menues zurueck auf den ersten Knopf – nach einer Auswahl sprang er dadurch
    wieder nach oben. */
+/* ===== Lenkrad-Support =====
+   Ein Lenkrad meldet sich als Gamepad ohne Standard-Layout. Gas und Bremse
+   liegen dann nicht auf den Triggern, sondern auf freien Achsen – je nach
+   Hersteller auf anderen. Bekannte Lenkräder haben feste Achsnummern; sonst
+   werden Pedalachsen an ihrer Ruhelage am Achsenende erkannt und eingelernt. */
+const WHEEL_ID_RE=/wheel|lenkrad|driving force|g25|g27|g29|g920|g923|rs50|g pro|t150|t300|t500|tmx|ts-?pc|ts-?xw|t248|t598|thrustmaster|fanatec|csl|club ?sport|dd ?pro|moza|simagic|simucube|asetek|cammus|pxn|cons?pit/i;
+const WHEEL_LAYOUTS=[
+  {re:/c24f|c266|c299|c29b|g25\b|g27\b|g29\b|g923.*(playstation|ps4)/i,gas:2,brake:5,rest:1,name:'Logitech G25/G27/G29/G923'},
+  {re:/c262|c26e|g920\b|g923.*xbox/i,gas:1,brake:2,rest:1,name:'Logitech G920/G923'},
+  {re:/c268|c272|c276|g pro\b|rs50/i,gas:3,brake:4,rest:-1,name:'Logitech G PRO'},
+  {re:/044f:|thrustmaster|t150|t300|t500|tmx\b|ts-?pc|ts-?xw|t248|t598/i,gas:5,brake:1,rest:1,name:'Thrustmaster'},
+  {re:/346e:|moza/i,gas:2,brake:5,rest:-1,name:'MOZA'},
+  {re:/pxn/i,gas:2,brake:5,rest:-1,name:'PXN'},
+  {re:/turtle ?beach/i,gas:3,brake:4,rest:-1,name:'Turtle Beach'}
+];
+let wheelPref='auto',wheelSwapPedals=false;
+try{
+  const wm=localStorage.getItem('rallyWheelMode');
+  if(wm==='auto'||wm==='on'||wm==='off')wheelPref=wm;
+  wheelSwapPedals=localStorage.getItem('rallyWheelSwap')==='1';
+}catch(e){}
+let wheelActive=false,wheelDeviceName='',padPedalInfo='';
+const wheelCal={key:'',axes:[]};
+function wheelLayoutFor(id){const s=String(id||'');for(const l of WHEEL_LAYOUTS)if(l.re.test(s))return l;return null}
+function wheelModeLabel(){return wheelPref==='on'?'An':wheelPref==='off'?'Aus':'Automatisch'}
+function wheelInfoText(){
+  if(!activePadId)return 'Kein Controller verbunden. Lenkrad anschließen und eine Taste drücken.';
+  if(!wheelActive)return 'Verbunden: '+String(activePadId).slice(0,48)+' (kein Lenkrad erkannt). Modus „An“ erzwingt die Lenkrad-Steuerung.';
+  return 'Erkannt: '+wheelDeviceName+(padPedalInfo?' · '+padPedalInfo:'')+(wheelSwapPedals?' · Pedale getauscht':'');
+}
+window.cycleWheelMode=function(){
+  wheelPref=wheelPref==='auto'?'on':wheelPref==='on'?'off':'auto';
+  try{localStorage.setItem('rallyWheelMode',wheelPref)}catch(e){}
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+window.toggleWheelSwap=function(){
+  wheelSwapPedals=!wheelSwapPedals;
+  try{localStorage.setItem('rallyWheelSwap',wheelSwapPedals?'1':'0')}catch(e){}
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+/* Ruhelage einlernen: ein Pedal steht unbelastet an einem Achsenende und
+   bewegt sich von dort weg. Die ersten Bilder messen diese Ruhelage; meldet
+   der Treiber sie erst spaeter, wird sie beim ruhigen Endwert nachgezogen. */
+function wheelAxisTick(pad){
+  const axes=pad.axes||[];
+  if(wheelCal.key!==(pad.id||'')||wheelCal.axes.length!==axes.length){
+    wheelCal.key=pad.id||'';
+    wheelCal.axes=Array.from(axes,()=>({sum:0,n:0,rest:null,last:null,still:0}));
+  }
+  for(let i=0;i<axes.length;i++){
+    const st=wheelCal.axes[i],v=Number(axes[i])||0;
+    if(st.rest==null&&st.n<12){st.sum+=v;st.n++;}
+    else if(st.rest==null&&Math.abs(st.sum/Math.max(1,st.n))>.72)st.rest=st.sum/Math.max(1,st.n);
+    if(st.rest==null){
+      if(st.last!=null&&Math.abs(v-st.last)<.006)st.still++;else st.still=0;
+      if(st.still>=25&&Math.abs(v)>.72)st.rest=v;
+    }
+    st.last=v;
+  }
+}
+function wheelPedalPressure(axes,i,fallbackRest,preferRest){
+  const st=wheelCal.axes[i];
+  /* Bekannte Lenkraeder haben eine feste Ruhelage; nur unbekannte werden eingelernt. */
+  let rest=(preferRest!=null&&Number.isFinite(preferRest))?preferRest:(st&&st.rest!=null?st.rest:null);
+  if(rest==null||Math.abs(rest)<=.6)rest=fallbackRest;
+  const v=Number(axes[i])||0;
+  const p=rest>=0?(rest-v)/Math.max(.35,rest+1):(v-rest)/Math.max(.35,1-rest);
+  return Math.max(0,Math.min(1,p));
+}
 function pollGamepad(dt=0){
   let pad=null;
   try{
@@ -1780,26 +1852,47 @@ function pollGamepad(dt=0){
     if(!pad){pad=Array.from(list).find(g=>g&&g.connected)||null;if(pad)activePadIndex=pad.index;}
   }catch(e){pad=null;}
   if(!pad){
-    if(padWasConnected){padWasConnected=false;activePadIndex=-1;activePadId='';const el=$('padStatus');if(el)el.style.display='none';toast('🎮 Controller getrennt');refreshSchoolInputHint();}
+    if(padWasConnected){padWasConnected=false;activePadIndex=-1;activePadId='';wheelActive=false;wheelDeviceName='';padPedalInfo='';const el=$('padStatus');if(el)el.style.display='none';toast('🎮 Controller getrennt');refreshSchoolInputHint();}
     padInput.steer=padInput.gas=padInput.brake=0;padInput.handbrake=padInput.overboost=false;
     setPadCursorVisible(false);padCursorReady=false;padPrev.activate=false;
     return;
   }
+  const wl=wheelLayoutFor(pad.id);
+  wheelActive=wheelPref==='on'||(wheelPref!=='off'&&(!!wl||WHEEL_ID_RE.test(pad.id||'')));
+  wheelDeviceName=wl?wl.name:(pad.id||'Gamepad');
   if(!padWasConnected||activePadId!==pad.id){
     padWasConnected=true;activePadId=pad.id||'Gamepad';
     const el=$('padStatus');if(el){el.style.display='none';el.innerHTML='';}
     padCursorReady=false;
-    toast('🎮 Controller verbunden – Fahrsteuerung aktiv');
+    toast(wheelActive?'🏎️ Lenkrad verbunden – Pedale werden erkannt':'🎮 Controller verbunden – Fahrsteuerung aktiv');
     refreshSchoolInputHint();
   }
-  const axis=Number(pad.axes&&pad.axes[0])||0;
-  const dz=padDeadzone,mag=Math.abs(axis);
+  const axes=pad.axes||[];
+  wheelAxisTick(pad);
+  const axis=Number(axes[0])||0;
+  /* Am Lenkrad ist ein feiner Totbereich richtig; Gaspedal-Achse nicht als Lenkung deuten. */
+  const dz=wheelActive?Math.min(padDeadzone,.04):padDeadzone,mag=Math.abs(axis);
   const analogSteer=mag>dz?Math.sign(axis)*Math.min(1,(mag-dz)/(1-dz)):0;
   const dpadLeft=padButtonPressed(pad,14),dpadRight=padButtonPressed(pad,15);
   padInput.steer=Math.max(-1,Math.min(1,analogSteer+(dpadRight?1:0)-(dpadLeft?1:0)));
-  padInput.gas=padButtonValue(pad,7);   // rechter Trigger
-  padInput.brake=padButtonValue(pad,6); // linker Trigger
-  padInput.handbrake=padButtonPressed(pad,0); // A / Cross
+  let gas=padButtonValue(pad,7),brake=padButtonValue(pad,6); // Trigger als Basis
+  padPedalInfo='';
+  if(wheelActive){
+    let gasIdx=-1,brakeIdx=-1,fallback=1;
+    if(wl){gasIdx=wl.gas;brakeIdx=wl.brake;fallback=wl.rest}
+    else{
+      const cand=[];
+      for(let i=1;i<axes.length;i++){const st=wheelCal.axes[i];if(st&&st.rest!=null&&Math.abs(st.rest)>.6)cand.push(i)}
+      if(cand.length){gasIdx=cand[0];brakeIdx=cand.length>1?cand[1]:-1}
+    }
+    if(wheelSwapPedals&&gasIdx>=0&&brakeIdx>=0){const t=gasIdx;gasIdx=brakeIdx;brakeIdx=t}
+    const prefer=wl?fallback:null;
+    if(gasIdx>=0&&gasIdx<axes.length){gas=Math.max(gas,wheelPedalPressure(axes,gasIdx,fallback,prefer));padPedalInfo='Gas: Achse '+gasIdx}
+    if(brakeIdx>=0&&brakeIdx<axes.length&&brakeIdx!==gasIdx){brake=Math.max(brake,wheelPedalPressure(axes,brakeIdx,fallback,prefer));padPedalInfo+=(padPedalInfo?' · ':'')+'Bremse: Achse '+brakeIdx}
+    if(!padPedalInfo)padPedalInfo='Gas/Bremse: Trigger';
+  }
+  padInput.gas=gas;padInput.brake=brake;
+  padInput.handbrake=padButtonPressed(pad,0)||(wheelActive&&padButtonPressed(pad,2)); // A/Cross, am Lenkrad auch X/Quadrat
   padInput.overboost=padButtonPressed(pad,4); // LB / L1
   if(padInput.gas>.15||padInput.brake>.15||Math.abs(padInput.steer)>.2||padInput.handbrake||padButtonPressed(pad,9))noteInputSource('pad');
   // B / Kreis schaltet den Rückwärtsgang (nur im Fahrbetrieb).
@@ -2789,7 +2882,7 @@ window.loadFromSlot=async function(slot){
 let newCareerTutorialStep=0, tutorialBackFn=null, tutorialWM=false;
 const NEW_CAREER_TUTORIAL=[
   {icon:'🏁',title:'Willkommen bei Rallye Stage!',body:'Du startest eine neue Karriere. Dieses Tutorial führt dich einmal komplett durch das Spiel: Steuerung, Anzeigen, Garage mit Kaufempfehlungen, das <b>Training</b> zum Üben und deine erste <b>Meisterschaft</b>. Am Ende startest du direkt deinen ersten Meisterschaftslauf – jederzeit kannst du auch überspringen.'},
-  {icon:'🎮',title:'So steuerst du dein Rallyeauto',body:'<b>W / ↑</b> Gas geben &nbsp;·&nbsp; <b>S / ↓</b> Bremsen (hält an) &nbsp;·&nbsp; <b>B</b> oder der Rückwärts-Button = Rückwärtsgang<br><b>A / D</b> oder <b>← / →</b> lenken<br><b>Leertaste</b> Handbremse – in engen Kehren kurz antippen, dann zieht das Heck herum<br><b>E / Shift</b> Overboost, sofern freigeschaltet<br><b>C</b> Kamera durchschalten · <b>M</b> Ansage an/aus · <b>R</b> Neustart<br><small>Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.</small>'},
+  {icon:'🎮',title:'So steuerst du dein Rallyeauto',body:'<b>W / ↑</b> Gas geben &nbsp;·&nbsp; <b>S / ↓</b> Bremsen (hält an) &nbsp;·&nbsp; <b>B</b> oder der Rückwärts-Button = Rückwärtsgang<br><b>A / D</b> oder <b>← / →</b> lenken<br><b>Leertaste</b> Handbremse – in engen Kehren kurz antippen, dann zieht das Heck herum<br><b>E / Shift</b> Overboost, sofern freigeschaltet<br><b>C</b> Kamera durchschalten · <b>M</b> Ansage an/aus · <b>R</b> Neustart<br><small>Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Lenkrad: Pedale werden automatisch erkannt. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.</small>'},
   {icon:'📟',title:'Die Anzeigen im Rennen',body:'<b>„◀ Kehre 200 m“</b> = Kurve in 200 m, der Pfeil zeigt die Richtung.<br><b>🛠️ Zustand</b> = wie heil dein Auto ist. Unter etwa 35 % verliert es Leistung – dann lieber Tempo raus.<br><b>⛽ Tank</b> = Sprit. Leer bedeutet Notlauf, vor langen Etappen mehr tanken.<br><b>🏁 Balken oben</b> = wie viel Etappe noch vor dir liegt.'},
   {icon:'🔧',title:'Garage: Reifen, Motor, Chassis & Aero',body:'In der <b>Garage</b> kaufst und verbesserst du deine Bauteile. Zum Start sind die <b>Reifen</b> freigeschaltet; mit jedem abgeschlossenen Rennwochenende kommt eine Kategorie dazu (Motor → Chassis → Aero). Über der Liste findest du direkt die <b>Forschung</b> und einen Knopf, der die beste Ausrüstung aus deinem Besitz für Strecke und Wetter wählt. Der Tankregler entscheidet, wie weit du kommst: lange Etappen brauchen mehr Liter.'},
   {icon:'🔬',title:'Forschung & Entwicklung',body:'Mit Forschungspunkten (FP) schaltest du Upgrades und neue Teile frei, etwa die zweite Fertigungsstufe für höhere Teile-Level. Testläufe und Rennen bringen Telemetriepunkte (TP). Schau regelmäßig in die Forschung – dort liegt dein langfristiger Tempogewinn.'},
@@ -7421,6 +7514,12 @@ window.openGameplaySettings=function(){
       '<input type="range" min="50" max="150" step="5" value="'+Math.round(steerSens*100)+'" style="width:100%" oninput="window.setAssistValue(\'steer\',this.value)">'+
       '<label style="'+lab+'">🎮 Gamepad-Totzone: <b id="padDzValue">'+Math.round(padDeadzone*100)+' %</b></label>'+
       '<input type="range" min="0" max="35" step="1" value="'+Math.round(padDeadzone*100)+'" style="width:100%" oninput="window.setAssistValue(\'padDz\',this.value)">'+
+      '<label style="'+lab+'">🏎️ Lenkrad & Pedale: <b>'+wheelModeLabel()+'</b></label>'+
+      '<p style="'+hint+'">'+wheelInfoText()+'</p>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+        '<button class="btn sm sec" onclick="window.cycleWheelMode()">Lenkrad-Modus: '+wheelModeLabel()+'</button>'+
+        '<button class="btn sm sec" onclick="window.toggleWheelSwap()">🔁 Pedale tauschen</button>'+
+      '</div>'+
       '<label style="'+lab+'">🎙️ Ansagen & Geister</label>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
         '<button class="btn sm '+(voice?'':'sec')+'" onclick="window.setVoice('+(!voice)+')">'+(voice?'🔊':'🔇')+' Sprachansagen</button>'+
@@ -11214,7 +11313,7 @@ function schoolDoneCount(){return SCHOOL_LESSONS.filter(l=>(schoolMedals[l.id]||
 function inputDeviceHint(){
   const pad=lastInputSource==='pad';
   const touchUi=lastInputSource==='touch'||(!pad&&(document.body.classList.contains('cg-touch')||!!(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches)));
-  if(pad)return 'Controller/Lenkrad: RT Gas · LT Bremse · linke Achse lenken · A/Cross Handbremse · B/Kreis Rückwärtsgang';
+  if(pad)return wheelActive?'Lenkrad: Lenkrad drehen = lenken · Gas/Bremse-Pedale · A/Cross Handbremse · B/Kreis Rückwärtsgang':'Controller: RT Gas · LT Bremse · linke Achse lenken · A/Cross Handbremse · B/Kreis Rückwärtsgang';
   if(touchUi)return 'Touch: rechtes Pedal Gas · linkes Pedal Bremse · Lenkrad unten · Rückwärts-Button';
   const L=(typeof howtoLabel!=='undefined')?howtoLabel:{KeyW:'W',KeyA:'A',KeyS:'S',KeyD:'D'};
   return 'Tastatur: '+L.KeyW+'/'+L.KeyA+'/'+L.KeyS+'/'+L.KeyD+' fahren · Leertaste Handbremse · B Rückwärtsgang · C Kamera';
@@ -13303,7 +13402,7 @@ const I18N={en:{
 exact:{'Zeit':'Time','Zustand':'Condition','⛽ Tank':'⛽ Fuel','Ansage: an':'Announcer: on','Ansage: aus':'Announcer: off','🏳️ Aufgeben':'🏳️ Give up','Sicher? Nochmal tippen':'Sure? Tap again','Rennen aufgegeben':'Race abandoned'}};
 const EN_TUT=[
 ['Welcome to Rallye Stage!','You are starting a new career. This tutorial walks you through the whole game: controls, on-screen displays, the garage with buying advice, the <b>Rallye School</b> for practice and your first <b>championship</b>. At the end you start your first championship round – you can skip at any time.'],
-['How to drive your rally car','<b>W / ↑</b> accelerate · <b>S / ↓</b> brake (car stops fully) · <b>B</b> or the reverse button = reverse gear<br><b>A / D</b> or <b>← / →</b> steer<br><b>Space</b> handbrake – tap it briefly in tight corners to swing the rear round<br><b>E / Shift</b> overboost, if unlocked<br><b>C</b> cycle camera · <b>M</b> announcer on/off · <b>R</b> restart<br><small>Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Brake before the corner, not in it – clean is faster than wild.</small>'],
+['How to drive your rally car','<b>W / ↑</b> accelerate · <b>S / ↓</b> brake (car stops fully) · <b>B</b> or the reverse button = reverse gear<br><b>A / D</b> or <b>← / →</b> steer<br><b>Space</b> handbrake – tap it briefly in tight corners to swing the rear round<br><b>E / Shift</b> overboost, if unlocked<br><b>C</b> cycle camera · <b>M</b> announcer on/off · <b>R</b> restart<br><small>Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Wheel: pedals are detected automatically. Brake before the corner, not in it – clean is faster than wild.</small>'],
 ['The on-screen displays','<b>“◀ Hairpin 200 m”</b> = corner in 200 m, the arrow shows the direction.<br><b>🛠️ Condition</b> = how intact your car is. Below about 35 % it loses power – ease off.<br><b>⛽ Fuel</b> = empty means limp mode, fill up more before long stages.<br><b>🏁 Bar at the top</b> = how much stage is still ahead.'],
 ['Garage: tyres, engine, chassis & aero','In the <b>garage</b> you buy and improve your parts. <b>Tyres</b> are unlocked from the start; every completed race weekend adds one category (engine → chassis → aero). Above the list you also find <b>research</b> and a button that picks the best equipment you own for the stage and weather. The fuel slider decides how far you get: long stages need more litres.'],
 ['Research & development','Research points (RP) unlock upgrades and new parts, such as the second manufacturing stage for higher part levels. Test runs and races give telemetry points (TP). Check research regularly – that is where your long-term pace comes from.'],
@@ -13427,7 +13526,7 @@ Object.assign(I18N.en,{
 "oder der Rückwärts-Button = Rückwärtsgang": "or the reverse button = reverse gear",
 "Handbremse – in engen Kehren kurz antippen, dann zieht das Heck herum": "Handbrake – tap it briefly in tight hairpins to swing the rear around",
 "Ansage an/aus ·": "Announcer on/off ·",
-"Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.": "Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Important: brake before the corner, not in it – clean is faster than wild.",
+"Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Lenkrad: Pedale werden automatisch erkannt. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.": "Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Wheel: pedals are detected automatically. Important: brake before the corner, not in it – clean is faster than wild.",
 "Die Anzeigen im Rennen": "The in-race displays",
 "= Kurve in 200 m, der Pfeil zeigt die Richtung.": "= corner in 200 m, the arrow shows the direction.",
 "= wie heil dein Auto ist. Unter etwa 35 % verliert es Leistung – dann lieber Tempo raus.": "= how intact your car is. Below about 35 % it loses power – better ease off.",
