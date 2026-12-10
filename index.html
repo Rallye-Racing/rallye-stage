@@ -16000,6 +16000,21 @@ function endlessGrassPresenceAt(x,z){
   const d=Math.hypot(x-q.x,z-q.y),mix=1-vegStep(ENDURANCE_BIOME_END_LEAD,ENDURANCE_BIOME_END_LEAD+ENDURANCE_BIOME_BLEND,d);
   return current+(density(next.biome)-current)*mix;
 }
+/* ===== Kein Gras in der Boxengasse =====
+   Die Boxenanlage steht seitlich der Strecke. Der Rasenfilter M1 deckt nur den
+   Fahrbahnrand ab (HW+14); dahinter wuchs das Gras durch den Betonboden der
+   Garage. Das Rechteck liegt in Streckenkoordinaten (längs/seitwärts) und wird
+   beim Aufbau und beim Versetzen der Box neu gesetzt. */
+let pitGrassRect=null;
+function pitGrassRectAt(cx,cy,h,lat){
+  const half=108;
+  return{cx,cy,ca:Math.cos(h),sa:Math.sin(h),x0:-half,x1:half,z0:Math.min((lat||HW*.5)-34,HW+2),z1:HW+100};
+}
+function inPitGrassZone(x,z,pad){
+  const r=pitGrassRect;if(!r)return false;
+  const p=pad||0,dx=x-r.cx,dz=z-r.cy,lx=dx*r.ca+dz*r.sa,lz=-dx*r.sa+dz*r.ca;
+  return lx>r.x0-p&&lx<r.x1+p&&lz>r.z0-p&&lz<r.z1+p;
+}
 function grassChunkData(cgx,cgz){
   const slots=grassSlots(),chance=grassChance(),m=[],c=[],gcl=new T.Color();
   const chunkBase=endlessRun?(endlessGrassBaseAt((cgx+.5)*GCELL,(cgz+.5)*GCELL)||grassBase):grassBase;
@@ -16026,7 +16041,7 @@ function grassChunkData(cgx,cgz){
       const x=(ix+gHf(ix,iz,k))*GC,z=(iz+gHf(iz,ix,k+7))*GC;
       const localChance=chance*(endlessRun&&altContinuousRun?endlessGrassPresenceAt(x,z):1);
       if(gHf(ix,iz,k+41)>localChance)continue;
-      if(M1.has(mk(x,z))||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
+      if(M1.has(mk(x,z))||inPitGrassZone(x,z,2)||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
       m.push(9+gHf(ix,iz,k+3)*8,8+gHf(ix,iz,k+5)*10,x,tH(x,z)-.6,z);
       if(base){gcl.copy(base).offsetHSL((gHf(ix,iz,k+21)-.5)*.07,0,(gHf(ix,iz,k+33)-.5)*.16);c.push(gcl.r,gcl.g,gcl.b)}
     }
@@ -16043,6 +16058,18 @@ function addGrassChunk(key,gx,gz){
   if(d.c.length){mesh.setColorAt(0,new T.Color(1,1,1));const ca=mesh.instanceColor.array;for(let i=0;i<n*3;i++)ca[i]=d.c[i];mesh.instanceColor.needsUpdate=true}
   mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.name='Grass-View-Chunk';
   grass3.add(mesh);e.m=mesh;e.n=n;
+}
+/* Graszellen im Bereich der Box verwerfen, damit sie ohne Büschel neu aufgebaut
+   werden. Nötig, weil das Gras beim Aufbau der Box meist schon gestreamt ist. */
+function clearGrassAtPit(){
+  if(!pitGrassRect||!grassCells.size)return;
+  let hit=false;
+  for(const [key,e] of grassCells){
+    if(!inPitGrassZone(e.x,e.z,GCELL))continue;
+    if(e.m){grass3.remove(e.m);if(e.m.dispose)e.m.dispose()}
+    grassCells.delete(key);hit=true;
+  }
+  if(hit)_sgDone=false;
 }
 function clearGrassChunks(){
   for(const e of grassCells.values())if(e.m){if(grass3)grass3.remove(e.m);if(e.m.dispose)e.m.dispose()}
@@ -17071,6 +17098,7 @@ function buildPitBox(){
   });
   const hose=[];for(let i=0;i<9;i++){const m=new T.Mesh(new T.CylinderGeometry(.9,.9,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
   pitRig={g,crew,hose,nozzleMesh:fuelNozzle,cin:0,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,rigX,rigZ,jackPos:null,nozzle:new T.Vector3(rigX,32,rigZ-6)};
+  pitGrassRect=pitGrassRectAt(sp.cx,sp.cy,sp.h,sp.lat);clearGrassAtPit();
   if(pitWorkerTemplate)for(const c of crew)pitWorkerMount(c,pitWorkerTemplate);
   else ensurePitWorkerTemplate();
   return g;
@@ -18283,6 +18311,7 @@ window.moveEndurancePitBox=function(sp,hide){
   const c=GRPC.find(v=>v.g===pitRig.g);
   if(c){c.x=sp.px;c.z=sp.py;c.hid=false}
   pitRig.cx=sp.cx;pitRig.cy=sp.cy;pitRig.h=sp.h;pitRig.lat=sp.lat;pitRig.cin=0;
+  pitGrassRect=pitGrassRectAt(sp.cx,sp.cy,sp.h,sp.lat);clearGrassAtPit();
   pitRigPts=pts;
   try{R.shadowMap.needsUpdate=true}catch(e){}
   return true;
