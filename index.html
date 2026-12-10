@@ -11897,19 +11897,6 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
   const stabilityAtSpeed=st.compositeStability||1;
   const lateralGrip = grip * 0.82 * stabilityAtSpeed;
   vr *= Math.exp(-lateralGrip * wGrip * BI.gr * dt);
-  /* Unebener Untergrund: Spurrillen und Schlaglöcher ziehen den Wagen seitlich.
-     Die Kraft kommt aus der Querneigung des Höhenfelds (wie eine echte Böschung). */
-  if(!airborne&&on&&RF.mix>0){
-    const ampOff=offRoadAmp(idx);
-    if(ampOff>.03){
-      const cp=pts[idx]||{x:car.x,y:car.y,h:0};
-      const sLat=(car.x-cp.x)*(-Math.sin(cp.h))+(car.y-cp.y)*Math.cos(cp.h);
-      const uOff=Math.max(-1,Math.min(1,sLat/HW));
-      const slope=(offSurfaceH(idx+.7,uOff+.06)-offSurfaceH(idx+.7,uOff-.06))/.12/HW;
-      const acc=Math.max(-58,Math.min(58,slope*460));
-      vr-=acc*Math.min(1,Math.abs(vf)/160)*dt;
-    }
-  }
 
   // Lenkung baut langsamer auf und hat etwas weniger Wirkung.
   car.st += (tgt - car.st) * Math.min(1, 7.5 * dt);
@@ -15499,102 +15486,7 @@ function rcEdge(j,s,w,y,K){
   /* Kante links(-1)/rechts(+1) an Ring j: lateraler Offset mit Kurven-Begrenzung + Höhe */
   const ww=typeof w==='function'?w(j,s):w;
   const p=pts[j],o=s>0?(K.kp[j]>1e-5?Math.min(ww,Math.max(ww*.2,.96/K.kp[j])):ww):(K.km[j]>1e-5?Math.min(ww,Math.max(ww*.2,.96/K.km[j])):ww);
-  return [p.x-Math.sin(p.h)*s*o,y+(rh[j]||0),p.y+Math.cos(p.h)*s*o];
-}
-/* ===== Unebene Offroad-Piste =====
-   Asphaltkarten bleiben glatt. Lose Untergründe (Schotter, Sand, Erde, Schnee)
-   bekommen Spurrillen, Wellblech, Schlaglöcher und eine leichte Wölbung. Dasselbe
-   Höhenfeld speist das Fahrbahnnetz und die Radhöhe (carY/carYAt); so können
-   Karosserie und Piste nie auseinanderlaufen. */
-const ROUGH_BIOME={
-  Wald:{a:1.00,f:1.00}, 'Küste':{a:1.18,f:.82}, Schnee:{a:.70,f:1.12},
-  'Wüste':{a:1.24,f:.70}, Dschungel:{a:1.12,f:1.18}, Sumpf:{a:1.06,f:1.05},
-  Herbstwald:{a:.96,f:1.02}, Eissee:{a:.26,f:1.30}, Hochgebirge:{a:1.16,f:1.22},
-  'Roter Canyon':{a:1.10,f:.94}, Highlands:{a:1.02,f:1.08}
-};
-const RF={n:0,mix:0,seed:1,ptsRef:null,amp:null,prof:null,hole:null};
-function rfHash(n,s){const x=Math.sin(n*127.1+s*311.7)*43758.5453;return x-Math.floor(x)}
-function rfZoneBiome(i){
-  if(endlessRun&&endlessZones&&endlessZones.length){
-    for(const z of endlessZones)if(i>=z.s&&i<=z.e)return z.biome;
-  }
-  return BI;
-}
-function buildRoughness(){
-  const n=pts.length;
-  RF.n=n;RF.ptsRef=pts;RF.seed=1+((n*7.31+(BI?BIOMES.indexOf(BI):0)*13.7)%97);
-  RF.amp=new Float32Array(n);RF.prof=new Float32Array(n);RF.hole=new Float32Array(n);
-  let any=0;
-  for(let i=0;i<n;i++){
-    const b=rfZoneBiome(i),R=b?ROUGH_BIOME[b.n]:null,k=R?R.a:0;
-    RF.amp[i]=k*2.8;
-    const f=R?R.f:1;
-    RF.prof[i]=Math.sin(i*.19*f+RF.seed*1.7)*.62+Math.sin(i*.44*f+RF.seed*.9)*.28+Math.sin(i*.85*f+RF.seed*1.3)*.18+Math.sin(i*1.13*f+RF.seed*2.4)*.13;
-    const cell=Math.floor(i/9),fr=i/9-cell,rv=rfHash(cell,RF.seed);
-    RF.hole[i]=rv>.58?-(rv-.58)/.42*Math.exp(-Math.pow((fr-.5)*2.5,2)):0;
-    if(k>0)any++;
-  }
-  /* Übergang zwischen glatten und rauen Biomzonen weich halten. */
-  for(let pass=0;pass<2;pass++){const o=RF.amp.slice();for(let i=0;i<n;i++){let s=0,c=0;for(let j=Math.max(0,i-10);j<=Math.min(n-1,i+10);j++){s+=o[j];c++}RF.amp[i]=s/c}}
-  RF.mix=any?1:0;
-  return RF.mix>0;
-}
-function rfAt(arr,i){
-  const n=RF.n,j=Math.max(0,Math.min(n-1,i)),j0=Math.floor(j),j1=Math.min(n-1,j0+1),t=j-j0;
-  return arr[j0]+(arr[j1]-arr[j0])*t;
-}
-function offRoadAmp(i){
-  if(!RF.n||!RF.amp||RF.ptsRef!==pts)return 0;
-  return rfAt(RF.amp,i);
-}
-/* Höhe der Piste an Punkt i (darf gebrochen sein) und Querlage u = seitlich / HW. */
-function offSurfaceH(i,u){
-  const A=offRoadAmp(i);if(A<.02)return 0;
-  const p=rfAt(RF.prof,i),q=rfAt(RF.hole,i);
-  const au=Math.min(1,Math.abs(u)),taper=1-.82*au*au;
-  const rr=Math.max(0,1-Math.abs(au-.42)/.20),rut=rr*rr*(3-2*rr);
-  const r2=Math.max(0,1-Math.abs(au-.15)/.14),rut2=r2*r2*(3-2*r2);
-  const crown=.34-1.30*rut-.42*rut2;
-  const micro=.26*Math.sin(u*7.4+i*.71+RF.seed*1.9)+.16*Math.sin(u*3.1-i*.47+RF.seed*.6);
-  const h=taper*A*(p*.56+crown+micro*.55-q*(.5+.35*rut));
-  /* Harte Grenze: die Trasse liegt nur 4,5 Einheiten über ihrem Bett. */
-  return Math.max(-3.7,Math.min(3.2,h));
-}
-/* Querabtastung: dicht an den Spurrillen, grob zur Kante hin. */
-const OFF_LAT=[-1,-.85,-.70,-.55,-.42,-.28,-.14,0,.14,.28,.42,.55,.70,.85,1];
-function offroadRibbon(w,y,mat,chunk){
-  const N=pts.length,K=ribbonCurv(),U=OFF_LAT,M=U.length,CH=chunk||320,grp=new T.Group();
-  for(let r0=0;r0<N-1;r0+=CH){
-    const r1=Math.min(N-1,r0+CH),rows=r1-r0+1,vc=rows*M;
-    const pos=new Float32Array(vc*3),uvs=new Float32Array(vc*2),cls=new Float32Array(vc*3);
-    let pi=0,ui=0,ci=0;
-    for(let i=r0;i<=r1;i++){
-      const p=pts[i],sn=Math.sin(p.h),cs=Math.cos(p.h),hy=y+((rh[i]||0)),qy=Math.max(0,-rfAt(RF.hole,i));
-      for(let k=0;k<M;k++){
-        const s=U[k],aw=Math.abs(s)*w*(Math.abs(s)>.8?1+Math.sin(i*.73+RF.seed*2.1)*.035:1),curv=s>0?K.kp[i]:K.km[i],off=curv>1e-5?Math.min(aw,Math.max(aw*.2,.96/curv)):aw,dir=s<0?-1:1;
-        pos[pi++]=p.x-sn*dir*off;pos[pi++]=hy+offSurfaceH(i,s);pos[pi++]=p.y+cs*dir*off;
-        uvs[ui++]=(s+1)*.5;uvs[ui++]=i*STEP/120;
-        const rr=Math.max(0,1-Math.abs(Math.abs(s)-.42)/.20),rut=rr*rr*(3-2*rr);
-        const r2=Math.max(0,1-Math.abs(Math.abs(s)-.15)/.14),rut2=r2*r2*(3-2*r2);
-        const sh=(1-.40*rut-.22*rut2-.30*qy)*(.90+rfHash(i*7+k,RF.seed)*.18)*(1-.10*Math.max(0,(Math.abs(s)-.8)/.2));
-        cls[ci++]=sh*1.02;cls[ci++]=sh;cls[ci++]=sh*.95;
-      }
-    }
-    const idx=new Uint16Array((rows-1)*(M-1)*6);let ii=0;
-    for(let r=0;r<rows-1;r++)for(let k=0;k<M-1;k++){
-      const a=r*M+k,b=(r+1)*M+k;
-      idx[ii++]=a;idx[ii++]=b;idx[ii++]=a+1;
-      idx[ii++]=a+1;idx[ii++]=b;idx[ii++]=b+1;
-    }
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.BufferAttribute(pos,3));
-    g.setAttribute('uv',new T.BufferAttribute(uvs,2));
-    g.setAttribute('color',new T.BufferAttribute(cls,3));
-    g.setIndex(new T.BufferAttribute(idx,1));
-    g.computeVertexNormals();g.computeBoundingSphere();
-    const m=new T.Mesh(g,mat);m.receiveShadow=true;m.frustumCulled=true;grp.add(m);
-  }
-  return grp;
+  return [p.x-Math.sin(p.h)*s*o,y+(rh[j]||0)+(CSL[j]||0)*(-s*o),p.y+Math.cos(p.h)*s*o];
 }
 function ribbon(w,y,color,every,hFn){
   const P=[],I=[],UV=[],NN=[],K=ribbonCurv();let n=0;
@@ -15668,9 +15560,6 @@ function tex(base,kind){
     if(gr){g.lineWidth=1.6;g.beginPath();g.moveTo(x,y);g.lineTo(x+R()*3-1.5,y-4-R()*5);g.stroke()}else g.fillRect(x,y,2,2)}
   if(kind==='asphalt'){g.fillStyle='rgba(255,245,225,.6)';g.fillRect(6,0,3,Z);g.fillRect(Z-9,0,3,Z);g.fillStyle='rgba(0,0,0,.08)';g.fillRect(38,0,18,Z);g.fillRect(72,0,18,Z)}
   if(kind==='dirt'){for(const x of[30,76]){const q=g.createLinearGradient(x,0,x+22,0);q.addColorStop(0,'rgba(50,25,15,0)');q.addColorStop(.5,'rgba(50,25,15,.2)');q.addColorStop(1,'rgba(50,25,15,0)');g.fillStyle=q;g.fillRect(x,0,22,Z)}g.fillStyle='rgba(255,235,200,.12)';g.fillRect(56,0,14,Z)}
-  if(kind==='rough'){for(const cx of[37,91]){const q=g.createLinearGradient(cx-11,0,cx+11,0);q.addColorStop(0,'rgba(28,17,9,0)');q.addColorStop(.45,'rgba(28,17,9,.34)');q.addColorStop(1,'rgba(28,17,9,0)');g.fillStyle=q;g.fillRect(cx-11,0,22,Z)}
-    for(let i=0;i<7;i++){const x=R()*Z,y=R()*Z,r=5+R()*9,q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,'rgba(18,11,5,.40)');q.addColorStop(1,'rgba(18,11,5,0)');g.fillStyle=q;g.fillRect(x-r,y-r,2*r,2*r)}
-    for(let i=0;i<90;i++){g.fillStyle=R()<.5?'rgba(255,246,225,.32)':'rgba(45,30,18,.32)';const s=1+R()*2;g.fillRect(R()*Z,R()*Z,s,s)}}
   if(kind==='sand'){g.strokeStyle='rgba(255,240,210,.18)';g.lineWidth=2;for(let i=0;i<6;i++){const y=R()*Z;g.beginPath();g.moveTo(0,y);g.bezierCurveTo(40,y-8,80,y+8,Z,y);g.stroke()}}
   if(kind==='ice'||kind==='snow'){g.strokeStyle=kind==='ice'?'rgba(70,130,160,.22)':'rgba(150,175,195,.14)';g.lineWidth=1;for(let i=0;i<5;i++){let x=R()*Z,y=R()*Z;g.beginPath();g.moveTo(x,y);for(let k=0;k<4;k++){x+=R()*30-15;y+=R()*30-15;g.lineTo(x,y)}g.stroke()}}
   const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;t.colorSpace=T.SRGBColorSpace;return t;
@@ -15733,6 +15622,24 @@ function rampTex(){
    lang aus. Das Gelaende (tH) folgt der Strassenhoehe, die Kuppe waechst also als Huegel aus der
    Landschaft. Kuppe bei 45 Einheiten hinter dem Rampenpunkt = dort, wo der Sprung ausgeloest wird. */
 const JUMP_RISE=110,JUMP_FALL=230,JUMP_CREST=45;
+/* v121: Die Trasse liegt nur noch flach im Gelaende. Statt einer 4,5 hohen
+   Kante neben der Fahrbahn faellt der Boden am Rand nur leicht ab und geht
+   dann in die Landschaft ueber. ROADBED = Abfall bis zum Uebergang, ROAD_EDGE_DROP
+   = Abfall direkt an der Fahrbahnkante. */
+const ROADBED=2.2,ROAD_EDGE_DROP=.55,ROAD_TILT_MAX=.06;
+function roadBedDrop(lateral){return (ROAD_EDGE_DROP+(ROADBED-ROAD_EDGE_DROP)*sm(HW+8,HW+70,lateral))*(1-sm(HW+60,HW+260,lateral))}
+/* Querneigung der Strecke: Neigung des Gelaendes links/rechts der Trasse.
+   Damit legt sich die Fahrbahn in die Landschaft, statt eben zu bleiben. */
+function buildCrossSlope(){
+  const n=pts.length,off=HW+170,raw=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const p=pts[i],nx=-Math.sin(p.h),nz=Math.cos(p.h);
+    const hL=hill(p.x+nx*off,p.y+nz*off,TGK),hR=hill(p.x-nx*off,p.y-nz*off,TGK);
+    raw[i]=Math.max(-ROAD_TILT_MAX,Math.min(ROAD_TILT_MAX,(hR-hL)/(2*off)));
+  }
+  CSL=new Float32Array(n);
+  for(let i=0;i<n;i++){let a=0,c=0;for(let q=Math.max(0,i-14);q<=Math.min(n-1,i+14);q++){a+=raw[q];c++}CSL[i]=a/c}
+}
 function jumpCrestH(al,H){
   if(al<=JUMP_CREST-JUMP_RISE||al>=JUMP_CREST+JUMP_FALL)return 0;
   if(al<=JUMP_CREST){const u=(al-(JUMP_CREST-JUMP_RISE))/JUMP_RISE;return H*Math.pow(u,1.5)}
@@ -15756,13 +15663,13 @@ function ramp(r){
   for(const z of[-1,1]){const rl=new T.Mesh(new T.BoxGeometry(Lt,3.6,2.6),new T.MeshLambertMaterial({color:'#f2c230',flatShading:true}));rl.position.set(sx,H/2+.4,z*(W/2-1.3));rl.rotation.z=th;grp.add(rl)}
   const lip=new T.Mesh(new T.BoxGeometry(3,2.4,W),new T.MeshLambertMaterial({color:'#ffcc00'}));lip.position.set(L/2+sx-1.2,H-.9,0);grp.add(lip);
   grp.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
-  grp.position.set(r.x,(rh[r.idx]||0)+offSurfaceH(r.idx,0),r.y);grp.rotation.order='YZX';grp.rotation.y=-r.h;grp.rotation.z=Math.atan2((rh[r.idx+3]||0)-(rh[r.idx]||0),3*STEP);return grp;
+  grp.position.set(r.x,rh[r.idx]||0,r.y);grp.rotation.order='YZX';grp.rotation.y=-r.h;grp.rotation.z=Math.atan2((rh[r.idx+3]||0)-(rh[r.idx]||0),3*STEP);return grp;
 }
 function cave(c,wd){
   const PP=[],UU=[],II=[],N=10,R=HW+34,Hh=105,rt=tex('#9b7488','sand'),lamps=[];let rows=0;
   for(let i=c.s;i<=c.e&&pts[i];i++){
     const p=pts[i],nx=-Math.sin(p.h),nz=Math.cos(p.h);
-    for(let k=0;k<=N;k++){const a=Math.PI*k/N,cx=Math.cos(a)*R;PP.push(p.x+nx*cx,Math.sin(a)*Hh+rh[i]+offSurfaceH(i,0),p.y+nz*cx);UU.push(k/N*3,i*STEP/120)}
+    for(let k=0;k<=N;k++){const a=Math.PI*k/N,cx=Math.cos(a)*R;PP.push(p.x+nx*cx,Math.sin(a)*Hh+rh[i],p.y+nz*cx);UU.push(k/N*3,i*STEP/120)}
     if(i%4===0){lamps.push({x:p.x,y:p.y,hh:rh[i]});FLOOD_SPOTS.push({x:p.x,y:rh[i]+82,z:p.y,t:'c'})}rows++;
   }
   for(let r=0;r<rows-1;r++)for(let k=0;k<N;k++){const a=r*(N+1)+k,b=a+N+1;II.push(a,b,a+1,a+1,b,b+1)}
@@ -15820,7 +15727,7 @@ function cave(c,wd){
   }
 }
 /* ===== Höhenprofil: Strecke steigt/fällt, Gelände ist hügelig und fällt am Straßenrand ab ===== */
-let rh=[],GR=new Map(),tcx=1e9,tcz=1e9,pc=0,M1=new Set(),M2=new Set(),grass3=null,grassGeoShared=null,grassMat=null;const CS=300,GC=18;let GRR=Number(gfxGrassDist);if(!isFinite(GRR))GRR=960;GRR=Math.max(0,Math.min(2000,GRR));const grassDensityFactor=()=>Math.max(.25,Math.min(2,(Number(gfxGrassDensity)||100)/100)),grassSlots=()=>Math.ceil(3*grassDensityFactor()),grassChance=()=>Math.min(1,3*grassDensityFactor()/grassSlots());let GN=Math.max(250,Math.ceil(36000*(GRR/960)**2*grassDensityFactor()));const gGrU={value:GRR};
+let rh=[],CSL=[],GR=new Map(),tcx=1e9,tcz=1e9,pc=0,M1=new Set(),M2=new Set(),grass3=null,grassGeoShared=null,grassMat=null;const CS=300,GC=18;let GRR=Number(gfxGrassDist);if(!isFinite(GRR))GRR=960;GRR=Math.max(0,Math.min(2000,GRR));const grassDensityFactor=()=>Math.max(.25,Math.min(2,(Number(gfxGrassDensity)||100)/100)),grassSlots=()=>Math.ceil(3*grassDensityFactor()),grassChance=()=>Math.min(1,3*grassDensityFactor()/grassSlots());let GN=Math.max(250,Math.ceil(36000*(GRR/960)**2*grassDensityFactor()));const gGrU={value:GRR};
 const sm=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)};
 let TGK=1,TGX=0,TGZ=0,TGO={x:0,y:0};const hill=(x,z,k)=>{const K=k===undefined?TGK:k;return K*.8*(28*Math.sin(x*.0031+1.1)*Math.cos(z*.0027+.4)+16*Math.sin((x+z)*.0072+2)+8*Math.sin(x*.015-z*.012))+TGX*(x-TGO.x)+TGZ*(z-TGO.y)};
 /* ===== Landschafts-Großformen =====
@@ -15977,6 +15884,8 @@ function tH(x,z){
   const lf=landForm(x,z,st);
   if(bi<0)return riverCarve(x,z,seaMix(x,z,hill(x,z)+lf+(trackSlopes&&CBG?baseC(x,z):0)));
   const d=Math.sqrt(bd2);
+  const lp=pts[bi],lq=pts[bi+1];
+  const latS=(x-(lp.x+(lq.x-lp.x)*bestT))*Math.sin(lp.h)-(z-(lp.y+(lq.y-lp.y)*bestT))*Math.cos(lp.h);
   let kk=TGK;
   if(RLF_PTS.length===pts.length){const kl=RLF_PTS[bi]||TGK;kk=kl+(TGK-kl)*sm(HW+300,HW+900,d)}
   const hl=hill(x,z,kk);
@@ -15988,7 +15897,9 @@ function tH(x,z){
   tCut=cf*sm(HW+60,HW+100,d);
   const mound=ck*78*sm(HW+22,HW+142,d)*(1-sm(HW+360,HW+760,d));
   const slp=Math.min(trackSlopes?2.2:8,Math.abs(h1-h0)/STEP*28);
-  let res=hh0*f+(trackSlopes&&CBG?baseC(x,z)*(1-f):0)+hl*w-(4.5+slp-1.5*sm(HW,HW+40,d))*(1-w)+wall+mound;
+  const tilt=(CSL[bi]||0)*latS*(1-w);
+  const drop=(ROAD_EDGE_DROP+(ROADBED-ROAD_EDGE_DROP)*sm(HW+8,HW+70,d)+slp)*(1-w);
+  let res=hh0*f+(trackSlopes&&CBG?baseC(x,z)*(1-f):0)+tilt+hl*w-drop+wall+mound;
   /* Großformen erst ab deutlichem Straßenabstand: die Trasse bleibt unberührt. */
   if(lf){const lm=sm(HW+90,HW+320,d);res+=lf*lm;tLf=lf*lm;tLfSlope*=lm}
   if(PL.length){
@@ -17077,7 +16988,7 @@ function finish(i){
   const beam=new T.Mesh(new T.BoxGeometry(3,12,2*HW+28),Mt(bt));beam.position.y=64;g.add(beam);
   for(const s of[-1,1]){const po=new T.Mesh(new T.BoxGeometry(5,64,5),new T.MeshLambertMaterial({color:'#2a2a2a'}));po.position.set(0,32,s*(HW+14));g.add(po)}
   g.traverse(o=>{if(o.isMesh&&o!==st)o.castShadow=true});
-  g.position.set(p.x,(rh[i]||0)+offSurfaceH(i,0),p.y);g.rotation.y=-p.h;return g;
+  g.position.set(p.x,rh[i]||0,p.y);g.rotation.y=-p.h;return g;
 }
 
 /* ===== Endurance-Box (3D): Garage, gelbe Box, Boxencrew mit Animation ===== */
@@ -17924,16 +17835,12 @@ function carY(){
   pc+=(Math.atan2(rh[k3]-rh[i],3*STEP)-pc)*Math.min(1,frameDt*8);
   // Die Straße bleibt auf ihrer eigenen Oberfläche; neben der Strecke folgt das Auto
   // dagegen dem lokalen Höhenfeld, statt seitlich in Böschungen und Hügel einzutauchen.
-  const roadFlat=rh[i]+(rh[j]-rh[i])*t;
-  if(inPitApron(car.x,car.y))return roadFlat;
-  /* Unebene Piste: dieselbe Höhenfunktion wie das Fahrbahnnetz. */
-  const sLat=(car.x-p.x)*(-Math.sin(p.h))+(car.y-p.y)*Math.cos(p.h);
-  const roadY=roadFlat+offSurfaceH(i+t,Math.max(-1,Math.min(1,sLat/HW)));
+  const roadY=rh[i]+(rh[j]-rh[i])*t;
+  if(inPitApron(car.x,car.y))return roadY;
   const lateral=Number.isFinite(dist)?dist:0;
   const ground=(typeof tH==='function')?tH(car.x,car.y):NaN;
   if(!Number.isFinite(ground))return roadY;
-  const roadBedRaise=4.5*(1-sm(HW+60,HW+260,lateral));
-  const terrainY=ground+roadBedRaise;
+  const terrainY=ground+roadBedDrop(lateral);
   const blend=sm(HW-8,HW+82,lateral);
   return roadY+(terrainY-roadY)*blend;
 }
@@ -18929,7 +18836,7 @@ async function build(){
    rh=pts.map((p,i)=>(TGA[0]*Math.sin(i*TGA[2]+p1)+TGA[1]*Math.sin(i*TGA[2]*2.9+p2))*sm(0,25,i)+TGX*(p.x-TGO.x)+TGZ*(p.y-TGO.y));
    if(trackSlopes&&trackSlopes.length===pts.length)rh=customHeights();else CBG=null;
    addJumpCrests();
-   buildRoughness();
+   buildCrossSlope();
    cvk=new Float32Array(pts.length);for(const c of (typeof caves!=='undefined'?caves:[]))for(let i=Math.max(0,c.s-14);i<=Math.min(pts.length-1,c.e+14);i++)cvk[i]=Math.max(cvk[i],sm(c.s-12,c.s+2,i)*(1-sm(c.e-2,c.e+12,i)));
    GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}
    if(endlessRun)FI=0;}
@@ -18937,27 +18844,21 @@ async function build(){
   const desert=BI.n==='Wüste'||BI.n==='Küste'; // Wüste und Küste verwenden dieselbe Sand-Boden- und Fahrbahntextur.
    const kd=BI.ice?'ice':BI.n==='Schnee'?'snow':(['Küste','Wüste','Vulkan','Savanne','Roter Canyon'].includes(BI.n)?'sand':'grass');
   gnd.material.map=tex(endlessRun?'#f5f2ea':(BI.ice?'#dcecf2':BI.n==='Schnee'?'#eef3f6':(desert?'#d4bd94':BI.g)),kd);gnd.material.map.repeat.set(4000/TL,4000/TL);gnd.material.color.set(endlessRun?BI.g:'#fff');gnd.material.needsUpdate=true;
-  let rk=BI.asphalt?'asphalt':BI.ice?'ice':desert?'sand':'dirt';
-  if(RF.mix>0&&!BI.asphalt&&!BI.ice)rk='rough';
-  const rm=col(BI.road,'#444');
+  const rk=BI.asphalt?'asphalt':BI.ice?'ice':desert?'sand':'dirt',rm=col(BI.road,'#444');
   const eg=BI.asphalt?col(BI.edge||BI.road,'#333'):BI.ice?col('#f4fbff'):rm.clone().lerp(col(BI.g,'#5a7'),.55);
   const edgeRibbonMat=new T.MeshLambertMaterial({color:eg,side:T.DoubleSide});
-  /* Auf rauen Pisten liegt der Seitenstreifen nur außerhalb der Fahrbahn:
-     eine durchgehende Fläche würde die Spurrillen wieder zudecken. */
-  if(RF.mix>0){const eh=(j,s)=>offSurfaceH(j,s);world.add(sideRibbon(HW+4,12,.05,edgeRibbonMat,null,eh));world.add(sideRibbon(-(HW+4),12,.05,edgeRibbonMat,null,eh));}
-  else world.add(ribbon(HW+10,.05,edgeRibbonMat));
+  world.add(ribbon(HW+10,.05,edgeRibbonMat,null,(j,s)=>-(CSL[j]||0)*(HW+10)*s));
    const roadBase=endlessRun?'#f2ede2':(desert?'#c9a574':(BI.ice?'#bcd9e6':BI.road));
   const roadMat=new T.MeshPhongMaterial({map:tex(roadBase,rk),color:endlessRun?BI.road:'#fffaf0',specular:desert?'#241b12':'#171b20',shininess:desert?3:8,side:T.DoubleSide});
    if(desert){roadMat.emissive=new T.Color('#3e2810');roadMat.emissiveIntensity=.045;}
-  if(RF.mix>0){roadMat.vertexColors=true;roadMat.shininess=Math.min(roadMat.shininess,4);}
-  world.add(RF.mix>0?offroadRibbon(HW,.15,roadMat):ribbon(HW,.15,roadMat));
+  world.add(ribbon(HW,.15,roadMat,null,(j,s)=>-(CSL[j]||0)*HW*s));
   const endlessLineMats=[];
   const lineTint=c=>{const lm=new T.MeshLambertMaterial({color:c,transparent:!!endlessRun,opacity:(endlessRun&&!BI.asphalt)?0:1});if(endlessRun)endlessLineMats.push(lm);return lm};
   if(BI.asphalt||endlessRun){
     const lineMat=lineTint(BI.n==='Vulkan'?'#d5a18a':'#e9e7d8');
-    world.add(sideRibbon(HW-3.2,2.0,.28,lineMat));
-    world.add(sideRibbon(-(HW-3.2),2.0,.28,lineMat));
-    world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3],(j)=>offSurfaceH(j,0)));
+    world.add(sideRibbon(HW-3.2,2.0,.28,lineMat,null,(j,s)=>-(CSL[j]||0)*(HW-3.2)*s));
+    world.add(sideRibbon(-(HW-3.2),2.0,.28,lineMat,null,(j,s)=>-(CSL[j]||0)*(HW-3.2)*s));
+    world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3]));
   }
   if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats,groundBiome:BI.n};
   world.add(finish(FI));
@@ -22314,7 +22215,7 @@ function updateWeatherFx(){
     rainGeo.setDrawRange(0,cnt*2);rainGeo.attributes.position.needsUpdate=true;}
   if(isSnow){const cnt=Math.max(2,Math.round(wxSnowCount*Math.min(1,snowK)));for(let i=0;i<cnt;i++){const x=car.x+Math.sin(i*14.17+now*.22)*295+Math.sin(now*.45+i)*10,z=car.y+Math.cos(i*8.37+now*.18)*295,y=base+((i*53-now*34)%240+240)%240,k=i*3;snowPos[k]=x;snowPos[k+1]=y;snowPos[k+2]=z;}snowGeo.setDrawRange(0,cnt);snowGeo.attributes.position.needsUpdate=true;}
 }
-let ca=0,ini=0,cameraReady=false,cb=0,terrBank=0;
+let ca=0,ini=0,cameraReady=false,cb=0;
 const _gyroLookQ=new T.Quaternion();
 
 
@@ -22327,13 +22228,10 @@ function carYAt(px,pz){
     const sx=q.x-p.x,sz=q.y-p.y,l2=sx*sx+sz*sz||1;let t=((px-p.x)*sx+(pz-p.y)*sz)/l2;t=Math.max(0,Math.min(1,t));
     const dx=px-(p.x+sx*t),dz=pz-(p.y+sz*t),d2=dx*dx+dz*dz;if(d2<best){best=d2;bt=t;bj=j}
   }
-  const roadFlat=rh[bj]+(rh[bj+1]-rh[bj])*bt,lateral=Math.sqrt(best);
-  if(inPitApron(px,pz))return roadFlat;
-  const pSeg=pts[bj],qSeg=pts[bj+1];
-  const sLat=(px-pSeg.x)*(-Math.sin(pSeg.h))+(pz-pSeg.y)*Math.cos(pSeg.h);
-  const roadY=roadFlat+offSurfaceH(bj+bt,Math.max(-1,Math.min(1,sLat/HW)));
+  const roadY=rh[bj]+(rh[bj+1]-rh[bj])*bt,lateral=Math.sqrt(best);
+  if(inPitApron(px,pz))return roadY;
   const ground=(typeof tH==='function')?tH(px,pz):NaN;if(!Number.isFinite(ground))return roadY;
-  const terrainY=ground+4.5*(1-sm(HW+60,HW+260,lateral)),blend=sm(HW-8,HW+82,lateral);
+  const terrainY=ground+roadBedDrop(lateral),blend=sm(HW-8,HW+82,lateral);
   return roadY+(terrainY-roadY)*blend;
 }
 /* ===== v49 Motion FX: Fahrgefuehl im 3D-Modus =====
@@ -22430,24 +22328,8 @@ function render3d(){
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
     MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
-  /* Geländeneigung: in Spurrillen und Schlaglöchern legt sich die Karosserie schief. */
-  let bankT=0;
-  if(grounded3&&offRoadAmp(idx)>.04){
-    const rx=-Math.sin(car.a),rz=Math.cos(car.a);
-    bankT=Math.atan2(carYAt(car.x-rx*17,car.y-rz*17)-carYAt(car.x+rx*17,car.y+rz*17),34);
-    bankT=Math.max(-.16,Math.min(.16,bankT));
-  }
-  terrBank+=(bankT-terrBank)*Math.min(1,frameDt*10);
-  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=terrBank;carFx();mfxCar();pitCrewTick();
+  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
   cb+=(cav-cb)*Math.min(1,frameDt*3);MFX.cb=cb;idealCam3.set(car.x-cx*camDistance,y+chaseH*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
-  /* Rütteln der Kamera auf rauem Untergrund: verstärkt die unebene Piste spürbar. */
-  const rghCam=offRoadAmp(idx);
-  if(rghCam>.03&&grounded3){
-    const spdCam=Math.hypot(car.vx,car.vy),kCam=Math.min(1,spdCam/260)*Math.min(1.2,rghCam*.7),tCam=performance.now()*.001;
-    idealCam3.x+=Math.sin(tCam*41.3)*kCam*1.3;
-    idealCam3.y+=Math.sin(tCam*33.7+1.7)*kCam*1.8;
-    idealCam3.z+=Math.cos(tCam*37.9+2.1)*kCam*1.3;
-  }
   // Übergabepunkt direkt in der Three.js-Kamera erfassen: cam3 ist hier lokal
   // gekapselt. So wird exakt die letzte Montage-Pose weich in die Racecam überführt.
   const introCameraActive=state==='intro';
