@@ -1471,6 +1471,7 @@ window.resetGfxSettings=function(){
 window.resetGameplaySettings=function(){camDistScale=1;egoShake=1;ghostRivals=3;
   gameDifficulty='adaptive';assistBrake=false;assistLine=false;steerSens=1;padDeadzone=.14;ghostMine=true;noteDetail=1;
   wheelPref='auto';wheelSwapPedals=false;
+  try{localStorage.removeItem('rallyBinds')}catch(e){}binds=loadBinds();bindCapture=null;
   gyroSteer=false;gyroSens=1;gyroInvert=false;gyroLook=true;try{gyroDetach()}catch(e){}
   try{localStorage.removeItem('rallyWheelMode');localStorage.removeItem('rallyWheelSwap')}catch(e){}
   try{localStorage.setItem('rallyDifficulty','adaptive')}catch(e){}persistAssistSettings();if(typeof window.setCamModeFromUI==='function')window.setCamModeFromUI(0);if(typeof window.setTerrainSetting==='function')window.setTerrainSetting('auto');persistOptionsSettings();window.openGameplaySettings();};
@@ -1615,6 +1616,84 @@ addEventListener('resize',resize);resize();
 /* Eingaben: Tastatur, Touch und Gamepad teilen dieselben Fahraktionen.
    In Menüs bedient der Controller einen sichtbaren virtuellen Mauszeiger. */
 const keys={},touch={l:0,r:0,g:0,h:0};
+/* ===== Tastenbelegung =====
+   Aktionen statt fester Tasten: Gas, Bremse, Lenkung und die Nebentasten
+   lassen sich frei belegen. Fuer Handbremse, Rueckwaertsgang und Overboost
+   gilt zusaetzlich eine Taste am Controller/Lenkrad. */
+const BIND_ACTIONS=[
+  {id:'gas',n:'Gas'},
+  {id:'brake',n:'Bremse'},
+  {id:'left',n:'Links lenken'},
+  {id:'right',n:'Rechts lenken'},
+  {id:'handbrake',n:'Handbremse',pad:true},
+  {id:'reverse',n:'Rückwärtsgang',pad:true},
+  {id:'overboost',n:'Overboost',pad:true},
+  {id:'announce',n:'Ansage an/aus'},
+  {id:'restart',n:'Rennen neu starten'},
+  {id:'pause',n:'Pause'}
+];
+const BIND_DEFAULTS={
+  gas:['KeyW','ArrowUp'],brake:['KeyS','ArrowDown'],left:['KeyA','ArrowLeft'],right:['KeyD','ArrowRight'],
+  handbrake:['Space'],reverse:['KeyB'],overboost:['KeyE','ShiftLeft','ShiftRight'],
+  announce:['KeyM'],restart:['KeyR'],pause:['Escape','KeyP']
+};
+const PAD_DEFAULTS={handbrake:0,reverse:1,overboost:4};
+let binds=null,bindCapture=null;
+function loadBinds(){
+  let saved={};try{saved=JSON.parse(localStorage.getItem('rallyBinds')||'{}')||{}}catch(e){}
+  const out={};
+  for(const a of BIND_ACTIONS){
+    const s=saved[a.id]||{},d=BIND_DEFAULTS[a.id]||[];
+    out[a.id]={keys:Array.isArray(s.keys)&&s.keys.length?s.keys.slice(0,3):d.slice(),pad:(a.pad&&Number.isInteger(s.pad)&&s.pad>=0)?s.pad:(PAD_DEFAULTS[a.id]??-1)};
+  }
+  return out;
+}
+binds=loadBinds();
+function saveBinds(){try{localStorage.setItem('rallyBinds',JSON.stringify(binds))}catch(e){}}
+function bindKeys(id){return (binds[id]&&binds[id].keys)||[]}
+function bindCodes(id){return bindKeys(id).join(',')}
+function actionDown(id){const ks=bindKeys(id);for(let i=0;i<ks.length;i++)if(keys[ks[i]])return true;return false}
+function actionHit(id,code){return bindKeys(id).indexOf(code)>=0}
+function keyLabel(code){
+  if(!code)return '—';
+  const map={Space:'Leertaste',Escape:'Esc',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',ShiftLeft:'Umschalt L',ShiftRight:'Umschalt R',ControlLeft:'Strg L',ControlRight:'Strg R',AltLeft:'Alt L',AltRight:'Alt R',Enter:'Enter',Tab:'Tab',Backquote:'´',Minus:'-',Equal:'+',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Backslash:'\\'};
+  if(map[code])return map[code];
+  try{if(typeof howtoLabel!=='undefined'&&howtoLabel[code])return howtoLabel[code]}catch(e){}
+  return code.replace(/^Key/,'').replace(/^Digit/,'').replace(/^Numpad/,'Num ');
+}
+function bindLabel(id){const ks=bindKeys(id);return ks.length?ks.map(keyLabel).join(' / '):'—'}
+function padActionHit(id,pad){const b=binds[id]&&binds[id].pad;return b>=0?padButtonPressed(pad,b):false}
+function setKeyBind(id,code){
+  /* Tastentausch: Die Taste wandert zur gewaehlten Aktion, die alte Taste
+     der Aktion springt dorthin zurueck, damit keine Aktion leer bleibt. */
+  const old=bindKeys(id)[0]||'';
+  for(const a of BIND_ACTIONS){
+    if(a.id===id)continue;
+    const ks=binds[a.id].keys,i=ks.indexOf(code);
+    if(i>=0){ks.splice(i,1);if(old&&ks.length===0)ks.push(old)}
+  }
+  binds[id].keys=[code];saveBinds();
+}
+function bindRowsHtml(){
+  return BIND_ACTIONS.map(a=>{
+    const act=!!(bindCapture&&bindCapture.action===a.id);
+    return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)">'+
+      '<span style="flex:1 1 auto;font-size:12px">'+a.n+'</span>'+
+      '<b style="font:700 11px ui-monospace,monospace;color:#ffd9a0;min-width:76px;text-align:right">'+(act?'…':bindLabel(a.id))+'</b>'+
+      (a.pad?'<small style="opacity:.65;min-width:52px;text-align:right">Pad '+(binds[a.id].pad>=0?binds[a.id].pad:'—')+'</small>':'')+
+      '<button class="btn sm '+(act?'':'sec')+'" style="padding:3px 8px" onclick="window.bindAction(\''+a.id+'\')">'+(act?'Taste drücken…':'Belegen')+'</button>'+
+    '</div>';
+  }).join('');
+}
+function refreshBindUI(){const el=document.getElementById('bindList');if(el)el.innerHTML=bindRowsHtml()}
+window.bindAction=function(id){
+  bindCapture=(bindCapture&&bindCapture.action===id)?null:{action:id};
+  refreshBindUI();
+};
+window.resetBindings=function(){
+  try{localStorage.removeItem('rallyBinds')}catch(e){}
+  binds=loadBinds();bindCapture=null;refreshBindUI();
+};
 /* Zuletzt benutztes Eingabegerät – steuert die Keybind-Hinweise in Training & Tutorial. */
 let lastInputSource='keys';
 function noteInputSource(src){
@@ -1688,6 +1767,8 @@ function padDispatchPointer(el,type,x,y){
 function movePadCursor(pad,dt){
   const cursor=$('padCursor');
   if(!cursor)return;
+  /* Waehrend des Belegens keine Menue-Klicks ausloesen. */
+  if(bindCapture){setPadCursorVisible(true);padPrev.activate=padButtonPressed(pad,0)||padButtonPressed(pad,9);return}
   if(!padMenuVisible()){
     setPadCursorVisible(false);padMenuWasOpen=false;
     if(padDragTarget){padDispatchPointer(padDragTarget,'pointerup',padCursorX,padCursorY);padDragTarget=null}
@@ -1927,27 +2008,50 @@ function pollGamepad(dt=0){
     if(!padPedalInfo)padPedalInfo='Gas/Bremse: Trigger';
   }
   padInput.gas=gas;padInput.brake=brake;
-  padInput.handbrake=padButtonPressed(pad,0)||(wheelActive&&padButtonPressed(pad,2)); // A/Cross, am Lenkrad auch X/Quadrat
-  padInput.overboost=padButtonPressed(pad,4); // LB / L1
+  padInput.handbrake=padActionHit('handbrake',pad)||(wheelActive&&padButtonPressed(pad,2)); // A/Cross, am Lenkrad auch X/Quadrat
+  padInput.overboost=padActionHit('overboost',pad); // Standard: LB / L1
   if(padInput.gas>.15||padInput.brake>.15||Math.abs(padInput.steer)>.2||padInput.handbrake||padButtonPressed(pad,9))noteInputSource('pad');
   // B / Kreis schaltet den Rückwärtsgang (nur im Fahrbetrieb).
-  const revPad=padButtonPressed(pad,1);
+  const revPad=padActionHit('reverse',pad);
   if(revPad&&!padPrev.rev&&state==='play')toggleReverseGear();
   padPrev.rev=revPad;
+  /* Controller-Taste fuer die Belegung aufnehmen. */
+  if(bindCapture){
+    const act=BIND_ACTIONS.find(a=>a.id===bindCapture.action);
+    if(act&&act.pad){
+      const now=Array.from(pad.buttons||[],b=>!!(b&&(b.pressed||Number(b.value)>.5)));
+      if(!bindCapture.startPad)bindCapture.startPad=now.slice();
+      for(let i=0;i<now.length;i++){
+        if(bindCapture.startPad[i]){if(!now[i])bindCapture.startPad[i]=false;continue}
+        if(now[i]){binds[act.id].pad=i;saveBinds();bindCapture=null;refreshBindUI();try{toast('🎮 '+act.n+' → Taste '+i)}catch(err){};break}
+      }
+    }
+  }
   movePadCursor(pad,dt);
 }
 addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;});
 addEventListener('gamepaddisconnected',e=>{if(e.gamepad.index===activePadIndex){activePadIndex=-1;}});
 addEventListener('keydown',e=>{
   if(e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName))return;
+  /* Naechste Taste fuer die Tastenbelegung aufnehmen. */
+  if(bindCapture){
+    e.preventDefault();
+    if(e.stopImmediatePropagation)e.stopImmediatePropagation();
+    if(e.code==='Escape'){bindCapture=null;refreshBindUI();return}
+    if(e.repeat)return;
+    const id=bindCapture.action,label=(BIND_ACTIONS.find(a=>a.id===id)||{}).n||id;
+    bindCapture=null;setKeyBind(id,e.code);refreshBindUI();
+    try{toast('⌨️ '+label+' → '+keyLabel(e.code))}catch(err){}
+    return;
+  }
   keys[e.code]=1;
   noteInputSource('keys');
-  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
-  if(e.code==='KeyM')toggleVoice();
-  if((e.code==='Escape'||e.code==='KeyP')&&!e.repeat){try{if(typeof RP==='undefined'||!RP.active)window.togglePause();}catch(err){}}
+  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(e.code)||BIND_ACTIONS.some(a=>actionHit(a.id,e.code)))e.preventDefault();
+  if(actionHit('announce',e.code)&&!e.repeat)toggleVoice();
+  if(actionHit('pause',e.code)&&!e.repeat){try{if(typeof RP==='undefined'||!RP.active)window.togglePause();}catch(err){}}
   if(e.code==='KeyF'&&!window.CG&&!e.ctrlKey&&!e.metaKey&&!e.altKey){try{window.toggleFullscreen()}catch(err){}}
-  if(e.code==='KeyR'&&(state==='play'||state==='count'||state==='intro')&&!wmActive)window.requestStart();
-  if(e.code==='KeyB'&&!e.repeat&&state==='play'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleReverseGear();
+  if(actionHit('restart',e.code)&&!e.repeat&&(state==='play'||state==='count'||state==='intro')&&!wmActive)window.requestStart();
+  if(actionHit('reverse',e.code)&&!e.repeat&&state==='play'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleReverseGear();
   /* T spielt den Boxenstopp sofort vor, damit sich die Crew-Animation ohne
      langes Etappenrennen ansehen lässt. */
   if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(window.pitDemoToggle)window.pitDemoToggle()}
@@ -3513,7 +3617,7 @@ function resTick(dt){
   resBuild=dist<HW?Math.min(10,resBuild+dt*0.4):Math.max(0,resBuild-dt*3);
 }
 function resRunReset(){resOver=100;resOverOn=false;resOverLock=false;resAdapt=0;resCalm=0;resGrace=0;resGraceCd=0;resClean=0;resPushT=0;resPushUsed=false;resTipHp=false;lastOvHtml='';}
-function resOverWant(){return !!resV('works_engine')&&!resOverLock&&resOver>0&&!!(keys.ShiftLeft||keys.ShiftRight||keys.KeyE||touch.o||(typeof padInput!=='undefined'&&padInput.overboost))}
+function resOverWant(){return !!resV('works_engine')&&!resOverLock&&resOver>0&&!!(actionDown('overboost')||touch.o||(typeof padInput!=='undefined'&&padInput.overboost))}
 /* Tier-5-Spezial-Features: Chamäleon-Reifen, Overboost, Nano-Werkstatt (Race Engineer: Cut-Gnadenfrist + Push-Call) */
 function resSpecials(dt,gas,vf,vr,on,air,st){
   const cc=Math.cos(car.a), ss=Math.sin(car.a), maxV=405*SPD_K*st.topSpd/st.aeroDrag;
@@ -6792,13 +6896,13 @@ body.cg-howto #rallyIntro .ri-brand,body.cg-howto #rallyIntro .ri-sub,body.cg-ho
   if(touchUi){
     body='<div class="ht-touch">'+(de?'Rechtes Pedal gedrückt halten':'Hold the right pedal')+'</div>';
   }else{
-    const key=(cls,codes,ltr,arrow,txt)=>'<div class="ht-k '+cls+'"><kbd data-codes="'+codes+'" data-ltr="'+ltr+'"><b>'+howtoLabel[ltr]+'</b><i>'+arrow+'</i></kbd><span>'+txt+'</span></div>';
+    const key=(cls,codes,lbl,arrow,txt)=>'<div class="ht-k '+cls+'"><kbd data-codes="'+codes+'"><b>'+lbl+'</b><i>'+arrow+'</i></kbd><span>'+txt+'</span></div>';
     body='<div class="ht-keys"><div class="ht-wasd">'+
-      key('ht-w ht-gas','KeyW,ArrowUp','KeyW','↑','Gas')+
-      key('ht-a','KeyA,ArrowLeft','KeyA','←',de?'Links':'Left')+
-      key('ht-s','KeyS,ArrowDown','KeyS','↓',de?'Bremse':'Brake')+
-      key('ht-d','KeyD,ArrowRight','KeyD','→',de?'Rechts':'Right')+
-      '</div><div class="ht-k ht-space"><kbd data-codes="Space"><b>'+(de?'LEERTASTE':'SPACE')+'</b></kbd><span>'+(de?'Handbremse':'Handbrake')+'</span></div></div>';
+      key('ht-w ht-gas',bindCodes('gas'),keyLabel(bindKeys('gas')[0]),'↑','Gas')+
+      key('ht-a',bindCodes('left'),keyLabel(bindKeys('left')[0]),'←',de?'Links':'Left')+
+      key('ht-s',bindCodes('brake'),keyLabel(bindKeys('brake')[0]),'↓',de?'Bremse':'Brake')+
+      key('ht-d',bindCodes('right'),keyLabel(bindKeys('right')[0]),'→',de?'Rechts':'Right')+
+      '</div><div class="ht-k ht-space"><kbd data-codes="'+bindCodes('handbrake')+'"><b>'+keyLabel(bindKeys('handbrake')[0]).toUpperCase()+'</b></kbd><span>'+(de?'Handbremse':'Handbrake')+'</span></div></div>';
   }
   el.innerHTML=goal+body;
   document.body.appendChild(el);
@@ -6819,7 +6923,7 @@ function howtoTick(){
   const noGoal=state==='play';                                 // Ziel-Zeile nur im Countdown
   if(noGoal!==howtoNoGoal){howtoNoGoal=noGoal;howtoEl.classList.toggle('ht-nogoal',noGoal)}
   for(const k of howtoKeys){let on=false;for(const c of k.codes)if(keys[c]){on=true;break}if(on!==k.on){k.on=on;k.el.classList.toggle('on',on)}}
-  const gasNow=!!(keys.ArrowUp||keys.KeyW||touch.g)||padInput.gas>.1;
+  const gasNow=!!(actionDown('gas')||touch.g)||padInput.gas>.1;
   if(state==='play'&&gasNow&&howtoGasAt<0){howtoGasAt=performance.now();howtoEl.classList.add('ht-went')}
   if(howtoGasAt>=0&&performance.now()-howtoGasAt>3500)howtoStop(true);
 }
@@ -7052,7 +7156,7 @@ body.tut-on #rallyIntro .ri-shot,body.tut-on #rallyIntro .ri-line,body.tut-on #r
 /* Tasten je nach Eingabegerät: Tastatur, Controller oder Touch. */
 function tutKeys(kind){
   const pad=tutPadSeen,K=(t,c,cls)=>'<kbd class="p'+(cls?' '+cls:'')+'" data-c="'+c+'">'+t+'</kbd>',or='<em>/</em>';
-  const L=(typeof howtoLabel!=='undefined')?howtoLabel:{KeyW:'W',KeyA:'A',KeyS:'S',KeyD:'D'};
+  const L={KeyW:keyLabel(bindKeys('gas')[0]||'KeyW'),KeyA:keyLabel(bindKeys('left')[0]||'KeyA'),KeyS:keyLabel(bindKeys('brake')[0]||'KeyS'),KeyD:keyLabel(bindKeys('right')[0]||'KeyD')};
   if(pad)return {gas:K('RT','gas'),steer:K('◀ L ▶','steer','w'),brake:K('LT','brake'),hb:K('A','hb')}[kind]||'';
   return {
     gas:K(L.KeyW,'KeyW')+or+K('↑','ArrowUp'),
@@ -7062,10 +7166,10 @@ function tutKeys(kind){
   }[kind]||'';
 }
 function tutInput(){
-  const gas=Math.max((keys.ArrowUp||keys.KeyW||touch.g)?1:0,padInput.gas);
-  const brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
-  const steer=((keys.ArrowRight||keys.KeyD||touch.r)?1:0)-((keys.ArrowLeft||keys.KeyA||touch.l)?1:0)+padInput.steer;
-  const hb=!!(keys.Space||touch.h||padInput.handbrake);
+  const gas=Math.max(actionDown('gas')||touch.g?1:0,padInput.gas);
+  const brake=Math.max(actionDown('brake')?1:0,padInput.brake);
+  const steer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0)+padInput.steer;
+  const hb=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
   return {gas,brake,steer,hb,kmh:Math.hypot(car.vx,car.vy)*0.32};
 }
 function tutNextCurve(maxSv,maxM){
@@ -7235,7 +7339,7 @@ function tutTick(dt){
      schaltet auf Trigger- und Tasten-Symbole, Tastatur zurück auf W/A/S/D. */
   {
     const padAct=padInput.gas>.15||padInput.brake>.15||Math.abs(padInput.steer)>.2||padInput.handbrake||padInput.overboost;
-    const keyAct=!!(keys.KeyW||keys.ArrowUp||keys.KeyS||keys.ArrowDown||keys.KeyA||keys.KeyD||keys.ArrowLeft||keys.ArrowRight||keys.Space);
+    const keyAct=actionDown('gas')||actionDown('brake')||actionDown('left')||actionDown('right')||actionDown('handbrake');
     if(padAct){tutPadAt=performance.now();if(!tutPadSeen){tutPadSeen=true;tutStepKey=''}}
     else if(keyAct&&tutPadSeen&&performance.now()-tutPadAt>1400){tutPadSeen=false;tutStepKey=''}
   }
@@ -7555,6 +7659,12 @@ window.openGameplaySettings=function(){
         '<button class="btn sm sec" onclick="window.cycleWheelMode()">Lenkrad-Modus: '+wheelModeLabel()+'</button>'+
         '<button class="btn sm sec" onclick="window.toggleWheelSwap()">🔁 Pedale tauschen</button>'+
         '<button class="btn sm sec" onclick="window.openPadTest()">🎮 Geräte-Test</button>'+
+      '</div>'+
+      '<label style="'+lab+'">⌨️ Tastenbelegung</label>'+
+      '<p style="'+hint+'">Aktion wählen, dann eine Taste drücken. Esc bricht ab. Handbremse, Rückwärtsgang und Overboost lassen sich auch mit einer Taste an Controller oder Lenkrad belegen.</p>'+
+      '<div id="bindList" style="max-width:560px">'+bindRowsHtml()+'</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
+        '<button class="btn sm sec" onclick="window.resetBindings()">↺ Standard-Belegung</button>'+
       '</div>'+
       '<label style="'+lab+'">🎙️ Ansagen & Geister</label>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
@@ -11351,8 +11461,7 @@ function inputDeviceHint(){
   const touchUi=lastInputSource==='touch'||(!pad&&(document.body.classList.contains('cg-touch')||!!(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches)));
   if(pad)return wheelActive?'Lenkrad: Lenkrad drehen = lenken · Gas/Bremse-Pedale · A/Cross Handbremse · B/Kreis Rückwärtsgang':'Controller: RT Gas · LT Bremse · linke Achse lenken · A/Cross Handbremse · B/Kreis Rückwärtsgang';
   if(touchUi)return 'Touch: rechtes Pedal Gas · linkes Pedal Bremse · Lenkrad unten · Rückwärts-Button';
-  const L=(typeof howtoLabel!=='undefined')?howtoLabel:{KeyW:'W',KeyA:'A',KeyS:'S',KeyD:'D'};
-  return 'Tastatur: '+L.KeyW+'/'+L.KeyA+'/'+L.KeyS+'/'+L.KeyD+' fahren · Leertaste Handbremse · B Rückwärtsgang · C Kamera';
+  return 'Tastatur: '+bindLabel('gas')+' Gas · '+bindLabel('left')+'/'+bindLabel('right')+' lenken · '+bindLabel('brake')+' Bremse · '+bindLabel('handbrake')+' Handbremse · '+bindLabel('reverse')+' Rückwärtsgang · '+bindLabel('pause')+' Pause';
 }
 function refreshSchoolInputHint(){const el=document.getElementById('schoolInputHint');if(el)el.textContent=inputDeviceHint();}
 window.openSchool=function(){
@@ -11590,11 +11699,11 @@ function update(dt){
   chameleonTick(dt);
   let gas=0,brake=0,hb=0,tgt=0;
   if(play){
-    gas=Math.max((keys.ArrowUp||keys.KeyW||touch.g)?1:0,padInput.gas);
-brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
+    gas=Math.max(actionDown('gas')||touch.g?1:0,padInput.gas);
+brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     if(brake>0.02)gas=0; // Die Bremse hat Vorrang vor dem Gas.
-    hb=!!(keys.Space||touch.h||padInput.handbrake);
-    const digitalSteer=((keys.ArrowRight||keys.KeyD||touch.r)?1:0)-((keys.ArrowLeft||keys.KeyA||touch.l)?1:0);
+    hb=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
+    const digitalSteer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0);
     tgt=Math.max(-1,Math.min(1,(digitalSteer+padInput.steer+gyroValue())*steerSens));
     if(resOverWant())gas=1;
   }
@@ -23236,7 +23345,7 @@ function cockpitControls(gear,dt){
   if(CK.shT===undefined)CK.shT=99;
   CK.shT+=dt;
   if(CK.revPrev!==!!reverseGear){if(CK.revPrev!==undefined)CK.shT=0;CK.revPrev=!!reverseGear}
-  const hbWant=!!(keys.Space||touch.h||padInput.handbrake);
+  const hbWant=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
   CK.hbHand=(CK.hbHand||0)+((hbWant?1:0)-(CK.hbHand||0))*Math.min(1,dt*12);
   const wH=ckSmooth(0,1,CK.hbHand);
   const wS=ckSmooth(0,.2,CK.shT)*(1-ckSmooth(.36,.58,CK.shT))*(1-wH);
@@ -23300,7 +23409,7 @@ function cockpitControls(gear,dt){
     A.stripeB.position.copy(_ckM).lerp(_ckW,.48);A.stripeB.quaternion.setFromUnitVectors(_ckZAxis,_ckT);
   }
   /* Handbremse: gezogene Taste klappt den Griff zum Fahrer. */
-  const hbOn=!!(keys.Space||touch.h||padInput.handbrake);
+  const hbOn=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
   CK.hbK+=((hbOn?1:0)-CK.hbK)*Math.min(1,dt*14);
   if(CK.hbPivot)CK.hbPivot.rotation.z=-0.20+CK.hbK*0.62;
   /* Schalthebel: ungerade Gänge vorn, gerade hinten, Rückwärtsgang extra weit. */
