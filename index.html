@@ -4143,12 +4143,16 @@ let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=
    update() und der Tasten-Handler ihn lesen; gesetzt wird er von den
    Vorschau-Funktionen in der privaten Three.js-Ebene (window.pitDemoToggle). */
 let pitDemo=false,pitDemoSave=null,pitDemoRigOwn=false;
-const PIT_ZONE_L=44,PIT_ZONE_W=30;
+const PIT_ZONE_L=52;
+/* Boxengasse: Die Box liegt neben der Strecke, nicht auf der Fahrbahn.
+   PIT_LANE_OFF ist der Abstand der Boxenmitte vom Fahrbahnrand,
+   PIT_LANE_DEPTH die Tiefe der Fläche bis zur Garage. */
+const PIT_LANE_OFF=30,PIT_LANE_DEPTH=44;
 /* Toleranz hinter der Biomgrenze: In der Box und beim Rangieren an der Box
    bleibt der neue Abschnitt stehen, erst weiter zurück kippt er um. */
 const ZONE_BACK_BAND=150;
 function pitBoxWanted(){return !!(wmActive&&wmIsFreeWeekend&&altEventActive&&(!endlessRun||altContinuousRun)&&altStageIdx<altEventActive.stages.length-1)}
-function pitBoxSpot(){const z=altContinuousRun?endlessZones[altStageIdx]:null;const bi=z?Math.max(z.s+8,z.e-7):Math.max(6,pts.length-5),p=pts[bi],lat=HW*.5;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
+function pitBoxSpot(){const z=altContinuousRun?endlessZones[altStageIdx]:null;const bi=z?Math.max(z.s+8,z.e-7):Math.max(6,pts.length-5),p=pts[bi],lat=HW+PIT_LANE_OFF;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
 /* Die Boxenanlage liegt in der privaten Three.js-Scope. Die Rennlogik spricht
    sie daher über eine kleine Schnittstelle an, statt auf nicht sichtbare lokale
    Variablen wie `world` oder `pitRig` zuzugreifen. */
@@ -4259,12 +4263,14 @@ function pitApproachTick(dt){
   const sp=pitBoxSpot(),dx=car.x-sp.cx,dy=car.y-sp.cy;
   const al=dx*Math.cos(sp.h)+dy*Math.sin(sp.h),la=-dx*Math.sin(sp.h)+dy*Math.cos(sp.h);
   const spd=Math.hypot(car.vx,car.vy);
-  const inZone=Math.abs(al)<PIT_ZONE_L&&Math.abs(la)<PIT_ZONE_W;
+  /* Die Box steht neben der Strecke: Die Zone reicht von der Fahrbahn bis zur
+     Boxenfläche, damit ein Stopp an der Ziellinie nicht als verpasst gilt. */
+  const inZone=Math.abs(al)<PIT_ZONE_L&&la>-HW*1.6&&la<sp.lat+PIT_LANE_DEPTH;
   if(inZone){
     if(spd<380){const k=Math.exp(-2.8*dt);car.vx*=k;car.vy*=k}
     let d=sp.h-car.a;d=Math.atan2(Math.sin(d),Math.cos(d));car.a+=d*Math.min(1,dt*2);
     if(spd<45){enterPitBox();return}
-  }else if(idx>=sp.i-1){
+  }else if(idx>=sp.i+2){
     pen+=5;toast(uiT('Box verpasst: +5 s','Missed the box: +5 s'));
     car.x=sp.cx;car.y=sp.cy;car.a=sp.h;car.vx=car.vy=0;
     enterPitBox();return;
@@ -11417,7 +11423,7 @@ function update(dt){
     pitAudioTick(pitElapsed);
     updatePitstopLiveUI();
     if(pitSnap){ /* Auto sanft in die Box-Mitte ziehen und geradestellen */
-      const k=Math.min(1,dt*5);car.x+=(pitSnap.x-car.x)*k;car.y+=(pitSnap.y-car.y)*k;
+      const k=Math.min(1,dt*2.6);car.x+=(pitSnap.x-car.x)*k;car.y+=(pitSnap.y-car.y)*k;
       let d=pitSnap.a-car.a;d=Math.atan2(Math.sin(d),Math.cos(d));car.a+=d*k;car.vx=0;car.vy=0;
     }
     if(pitElapsed>=pitDuration){
@@ -16938,12 +16944,40 @@ function buildPitBox(){
   const sp=pitBoxSpot(),g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
   g.position.set(sp.px,rh[sp.i]||0,sp.py);g.rotation.y=-sp.h;
   const add=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m};
-  const zG=HW+10;
-  /* gelbe Box auf der Fahrbahn */
-  const bp=new T.Mesh(new T.PlaneGeometry(56,88),new T.MeshBasicMaterial({map:pitTex('BOX','#34383b','#ffd23f',320,512),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
-  bp.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0,0,1),new T.Vector3(1,0,0),new T.Vector3(0,1,0)));
-  bp.position.set(0,.6,sp.lat);g.add(bp);
-  /* Garage */
+  /* Boxengasse: Asphaltband neben der Strecke. Die Boxenfläche, in der das Auto
+     hält, liegt vor der Garage und nicht auf der Fahrbahn. Asphalt, Linie und
+     Markierung folgen der Straßenhöhe, damit keine Kante entsteht. */
+  const L=sp.lat,zG=L+PIT_LANE_DEPTH,base=rh[sp.i]||0,apronHalf=168,segs=26;
+  const colY=a=>{const bi=Math.max(0,Math.min(rh.length-1,Math.round(sp.i+a/STEP)));return (Number.isFinite(rh[bi])?rh[bi]:base)-base};
+  const wpos=(a,lat)=>[sp.px+Math.cos(sp.h)*a-Math.sin(sp.h)*lat,sp.py+Math.sin(sp.h)*a+Math.cos(sp.h)*lat];
+  const band=(zA,zB,mat,yOff,zDrop)=>{
+    const pos=[],ind=[];
+    for(let k=0;k<=segs;k++){
+      const a=-apronHalf+2*apronHalf*k/segs,y=colY(a);
+      let yB=y;
+      if(zDrop){const w=wpos(a,zB),gt=(typeof tH==='function')?tH(w[0],w[1]):NaN;yB=Number.isFinite(gt)?Math.min(y,gt-base):y-6}
+      pos.push(a,y+yOff,zA,a,yB+yOff,zB);
+    }
+    for(let k=0;k<segs;k++){const i0=k*2;ind.push(i0,i0+1,i0+2,i0+1,i0+3,i0+2)}
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    geo.setIndex(ind);geo.computeVertexNormals();
+    const m=new T.Mesh(geo,mat);m.material.side=T.DoubleSide;m.receiveShadow=true;g.add(m);return m;
+  };
+  band(HW-7,L+PIT_LANE_DEPTH+8,new T.MeshLambertMaterial({color:'#3b3f44',polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),.16,false);
+  band(HW-7,HW-4.2,new T.MeshBasicMaterial({color:'#e9ecef'}),.3,false);
+  band(L+PIT_LANE_DEPTH+8,L+PIT_LANE_DEPTH+44,new T.MeshLambertMaterial({color:'#6b6152'}),0,true);
+  /* Markierte Boxenfläche, flach auf dem Asphalt – kein Podest. */
+  {
+    const c=document.createElement('canvas');c.width=256;c.height=160;
+    const x=c.getContext('2d');x.clearRect(0,0,256,160);
+    x.fillStyle='rgba(255,210,63,.16)';x.fillRect(9,9,238,142);
+    x.strokeStyle='#ffd23f';x.lineWidth=14;x.strokeRect(9,9,238,142);
+    const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;
+    const m=new T.Mesh(new T.PlaneGeometry(48,26),new T.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
+    m.rotation.x=-Math.PI/2;m.position.set(0,.42,L);g.add(m);
+  }
+  /* Garage hinter der Box */
   add(new T.BoxGeometry(200,30,86),lam('#5a5f62'),0,-14,zG+43);
   add(new T.BoxGeometry(200,44,4),lam('#d9d6cc'),0,22,zG+84);
   for(const s of[-1,1])add(new T.BoxGeometry(4,44,82),lam('#cfcbc0'),s*98,22,zG+43);
@@ -16951,14 +16985,13 @@ function buildPitBox(){
   for(const x of[-62,0,62])add(new T.BoxGeometry(44,34,1.5),lam('#1d2023'),x,18,zG+81.5);
   const sg=new T.Mesh(new T.PlaneGeometry(150,26),new T.MeshBasicMaterial({map:pitTex('BOX','#c9302c','#ffffff',768,130)}));
   sg.position.set(0,58,zG-1);sg.rotation.y=Math.PI;g.add(sg);
-  add(new T.BoxGeometry(190,8,3),lam('#9aa0a5'),0,4,HW+5);
   /* Tankanlage hinter dem Auto, Reifenstapel und Pylonen an der Boxenseite */
-  const rigX=-58,rigZ=sp.lat+17;
+  const rigX=-58,rigZ=L+17;
   add(new T.BoxGeometry(9,32,9),lam('#c9302c'),rigX,16,rigZ);
   add(new T.BoxGeometry(11,3,11),lam('#222'),rigX,33.5,rigZ);
   add(new T.CylinderGeometry(.9,.9,3,8),lam('#d9dde0'),rigX,30,rigZ-5);
-  for(let k=0;k<3;k++)for(const x of[52,64])add(new T.CylinderGeometry(6,6,5,14),lam('#18191b'),x,2.5+k*5,zG+14);
-  for(const [x,z] of[[-48,sp.lat-30],[48,sp.lat-30],[-48,sp.lat+30],[48,sp.lat+30]])add(new T.ConeGeometry(3,9,10),lam('#ff7a1a'),x,4.5,z);
+  for(let k=0;k<3;k++)for(const x of[52,64])add(new T.CylinderGeometry(6,6,5,14),lam('#18191b'),x,2.5+k*5,L+34);
+  for(const [x,z] of[[-48,L-30],[48,L-30],[-48,L+30],[48,L+30]])add(new T.ConeGeometry(3,9,10),lam('#ff7a1a'),x,4.5,z);
   /* Zapfpistole am Ende des Schlauchs. */
   const fuelNozzle=new T.Mesh(new T.CylinderGeometry(1.1,1.1,4.6,8),lam('#d9dde0'));
   fuelNozzle.visible=false;g.add(fuelNozzle);
@@ -17455,6 +17488,18 @@ function rampLift(){
   aPitch+=(tg-aPitch)*Math.min(1,frameDt*9);
   return rLift;
 }
+/* Boxengasse: Auf dem Asphaltband der Box gilt die Straßenhöhe. Sonst würde
+   der Wagen beim Halten neben der Strecke dem Höhenfeld daneben folgen und
+   neben dem Asphalt stehen. */
+const PIT_APRON_HALF=168;
+function inPitApron(px,pz){
+  if(!pitRig||!pitRig.g||!pitRig.g.visible)return false;
+  const dx=px-pitRig.cx,dz=pz-pitRig.cy;
+  const along=dx*Math.cos(pitRig.h)+dz*Math.sin(pitRig.h);
+  if(Math.abs(along)>PIT_APRON_HALF)return false;
+  const lat=-dx*Math.sin(pitRig.h)+dz*Math.cos(pitRig.h)+pitRig.lat;
+  return lat>HW-8&&lat<pitRig.lat+PIT_LANE_DEPTH+12;
+}
 function carY(){
   if(rh.length<6)return 0;
   const N=rh.length;
@@ -17465,6 +17510,7 @@ function carY(){
   // Die Straße bleibt auf ihrer eigenen Oberfläche; neben der Strecke folgt das Auto
   // dagegen dem lokalen Höhenfeld, statt seitlich in Böschungen und Hügel einzutauchen.
   const roadY=rh[i]+(rh[j]-rh[i])*t;
+  if(inPitApron(car.x,car.y))return roadY;
   const lateral=Number.isFinite(dist)?dist:0;
   const ground=(typeof tH==='function')?tH(car.x,car.y):NaN;
   if(!Number.isFinite(ground))return roadY;
@@ -21856,6 +21902,7 @@ function carYAt(px,pz){
     const dx=px-(p.x+sx*t),dz=pz-(p.y+sz*t),d2=dx*dx+dz*dz;if(d2<best){best=d2;bt=t;bj=j}
   }
   const roadY=rh[bj]+(rh[bj+1]-rh[bj])*bt,lateral=Math.sqrt(best);
+  if(inPitApron(px,pz))return roadY;
   const ground=(typeof tH==='function')?tH(px,pz):NaN;if(!Number.isFinite(ground))return roadY;
   const terrainY=ground+4.5*(1-sm(HW+60,HW+260,lateral)),blend=sm(HW-8,HW+82,lateral);
   return roadY+(terrainY-roadY)*blend;
