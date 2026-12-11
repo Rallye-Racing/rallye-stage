@@ -5115,6 +5115,11 @@ let solidColliders=[],solidGrid=new Map(),fenceGrid=new Map(),solidGridReady=fal
 /* v120: Flüsse. Segmente liegen in einem groben Raster, damit tH() sie schnell findet. */
 let riverSegs=[],riverGrid=new Map(),rivers=[];const RC=96;
 const SOLID_CELL=180,VEHICLE_COLLISION_RADIUS=18;
+/* Leitplanke: schmalerer Kontaktradius als der runde Fahrzeugradius, damit die
+   Fahrzeugseite am sichtbaren Band hält. Die Kollider sitzen RAIL_COLLIDER_DEPTH
+   hinter dem Band und werden in RAIL_COLLIDER_STEPS Schritten pro Bandsegment
+   gesetzt, damit keine Lücke zum Durchrutschen entsteht. */
+const RAIL_VEHICLE_RADIUS=12.5,RAIL_COLLIDER_DEPTH=9,RAIL_COLLIDER_STEPS=4;
 // Entlang ausgewählter Streckenabschnitte bleibt ein seitlicher Korridor frei
 // für Zuschauerbereiche und einzelne Meisterschaftsbanner.
 function inRallyClearZone(x,z,extra=0){
@@ -6446,6 +6451,10 @@ function makeGrass(){document.body.classList.toggle('biome-wuste',!!(BI&&BI.n===
 
 /* Zustand */
 let state='menu',t=0,pen=0,idx=0,dist=0,hitCd=0,softCd=0,cutCd=0,cutTime=0,cutWarned=false,cdT=0,cdLast=4;
+/* Geländehöhe für die Fahrphysik. tH liegt in einem inneren Block des
+   Weltaufbaus; update() kann es deshalb nicht direkt sehen. Die Referenz wird
+   nach der Definition gesetzt und von der Hangprüfung benutzt. */
+let tHRef=null;
 let demoI=-1,demoD=0,demoV=0; // Attract-Modus: Wagen fährt im Menü-Hintergrund die Strecke
 let mmDemoCls=false;
 let introT=0,introBeep='',cdHudOff=false,introHud=null,introRestore3D=null,introLastShot='',startCamHandoff=null;
@@ -12200,7 +12209,11 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
             if(su<softT){softT=su;const spx=moveStartX+sweepX*su,spy=moveStartY+sweepY*su;softHit={x:ob.x,y:ob.y,r:ob.r,kind:ob.kind,wall:false,px:spx,py:spy,dx:spx-ob.x,dy:spy-ob.y};}
             continue;
           }
-          const mx=moveStartX-ob.x,my=moveStartY-ob.y,R=ob.r+VEHICLE_COLLISION_RADIUS,c=mx*mx+my*my-R*R;
+          /* Leitplanken: Der runde Fahrzeug-Radius (18) ist breiter als die
+             Fahrzeugseite (10,6). Am Band würde der Wagen dadurch sichtbar
+             vorher auf dem Seitenstreifen halten. Für die Planke zählt die
+             halbe Fahrzeugbreite plus etwas Luft. */
+          const mx=moveStartX-ob.x,my=moveStartY-ob.y,vr=ob.kind==='Leitplanke'?RAIL_VEHICLE_RADIUS:VEHICLE_COLLISION_RADIUS,R=ob.r+vr,c=mx*mx+my*my-R*R;
           let u=0;
           if(c>0){
             const b=mx*sweepX+my*sweepY,disc=b*b-travel2*c;
@@ -12287,24 +12300,29 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
         bergauf spürbar Tempo.
      2) Ab etwa 32 Grad ist die Böschung zu steil. Der Wagen rollt zurück statt
         die Wand hochzuklettern. Vorher lag diese Sperre erst bei 50 Grad und
-        wurde über 28 Einheiten gemittelt – dadurch kroch das Auto an fast
+        wurde über 18 Einheiten (±9) gemittelt – dadurch kroch das Auto an fast
         senkrechten Hängen nach oben.
      Reine Fahrt auf der Straße bleibt unberührt. */
-  if(!airborne&&typeof tH==='function'&&rh.length>=6&&dist>HW+22){
-    const gx=(tH(car.x+9,car.y)-tH(car.x-9,car.y))/18;
-    const gy=(tH(car.x,car.y+9)-tH(car.x,car.y-9))/18;
+  if(!airborne&&tHRef&&dist>HW+22){
+    const gx=(tHRef(car.x+9,car.y)-tHRef(car.x-9,car.y))/18;
+    const gy=(tHRef(car.x,car.y+9)-tHRef(car.x,car.y-9))/18;
     const grade=Math.hypot(gx,gy);
-    if(grade>.015){
+    if(grade>.33){
       const ux=gx/grade,uy=gy/grade,vUp=car.vx*ux+car.vy*uy;
-      if(vUp>0){
-        const pull=Math.min(1.4,grade)*52*dt;
-        car.vx-=ux*pull;car.vy-=uy*pull;
+      /* Ab 32 Grad keine Bergauf-Bewegung mehr: die Hangkomponente wird
+         vollständig entfernt. Dadurch kriecht der Wagen auch bei kleiner
+         Restgeschwindigkeit nicht mehr die Böschung hoch. */
+      if(grade>.62&&vUp>0){
+        car.vx-=ux*vUp;car.vy-=uy*vUp;
       }
-      if(grade>.62&&vUp>4){
-        car.x=moveStartX;car.y=moveStartY;
-        car.vx-=vUp*ux*1.05;car.vy-=vUp*uy*1.05;
-        car.vx*=.9;car.vy*=.9;
-        if(vUp>150)applyImpactDamage('Steiler Geländehang',vUp,1,true);
+      /* Schwerkraft zieht immer hangabwärts, auch im Stand. Vorher wirkte sie
+         nur bergauf; dadurch blieb der Wagen am Steilhang kleben, statt
+         zurückzurollen. */
+      const pull=Math.min(1.4,grade)*52*dt;
+      car.vx-=ux*pull;car.vy-=uy*pull;
+      if(grade>.62&&vUp>150){
+        car.vx-=ux*vUp*.05;car.vy-=uy*vUp*.05;
+        applyImpactDamage('Steiler Geländehang',vUp,1,true);
       }
     }
   }
@@ -15969,6 +15987,7 @@ function tH(x,z){
   }
   return riverCarve(x,z,seaMix(x,z,res));
 }
+tHRef=tH;
 function terrainVertexTint(wx,wz,h,cut,sea){
   const rn=Math.sin(wx*12.9898+wz*78.233)*43758.5453;
   const v=.9+.1*Math.sin(wx*.009)*Math.cos(wz*.011)+.1*Math.max(-1,Math.min(1,h/60))+(rn-Math.floor(rn)-.5)*.035;
@@ -18982,8 +19001,18 @@ function addAlpinePassDetails(){
     rails.push({ax,ay,az,bx,by,bz});
     posts.push({x:ax,y:ay,z:az,h:p.h});
     /* Leitplanke ist fest: Der Kollider sitzt etwas hinter dem sichtbaren Band,
-       damit die Fahrbahn frei bleibt. */
-    addSolidCollider(p.x-Math.sin(p.h)*(HW+26)*s,p.y+Math.cos(p.h)*(HW+26)*s,6,'Leitplanke');
+       damit die Fahrbahn frei bleibt. Er wird entlang des ganzen Bandsegments
+       gesetzt; einzelne Kreise alle 48 Einheiten liessen den Wagen zwischen
+       ihnen durchrutschen. */
+    /* Normal der Bandsehne, nicht der mittleren Streckenrichtung: auf Kurven
+       liegt der Kollider sonst nicht parallel zum sichtbaren Band. */
+    const dxs=bx-ax,dzs=bz-az,sl=Math.hypot(dxs,dzs)||1;
+    let nxm=-dzs/sl,nzm=dxs/sl;
+    if(nxm*(-Math.sin(p.h)*s)+nzm*(Math.cos(p.h)*s)<0){nxm=-nxm;nzm=-nzm}
+    for(let j=0;j<RAIL_COLLIDER_STEPS;j++){
+      const t=j/RAIL_COLLIDER_STEPS;
+      addSolidCollider(ax+(bx-ax)*t+nxm*RAIL_COLLIDER_DEPTH,az+(bz-az)*t+nzm*RAIL_COLLIDER_DEPTH,6,'Leitplanke');
+    }
     side=s;
   }
   if(rails.length){
