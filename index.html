@@ -216,6 +216,9 @@ body.play #revBtn{display:block}
 #big{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:110px;color:#fff;text-shadow:0 8px 0 #101913,0 14px 32px rgba(0,0,0,.65);opacity:0}
 #big.go{animation:pulse .9s ease-out}
 @keyframes pulse{0%{opacity:1;transform:translate(-50%,-50%) scale(1.3)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(.9)}}
+#hitFx{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 56%,rgba(255,96,56,0) 30%,rgba(206,36,18,.55) 74%,rgba(110,8,4,.88) 100%)}
+#hitFx.on{animation:hitpulse .62s ease-out}
+@keyframes hitpulse{0%{opacity:.92}22%{opacity:.62}55%{opacity:.3}100%{opacity:0}}
 #toast{position:absolute;left:50%;top:34%;transform:translateX(-50%);font-size:26px;color:#fff4e0;background:rgba(16,24,18,.82);padding:6px 18px;border-radius:99px;border:1px solid rgba(255,184,46,.45);box-shadow:0 10px 28px rgba(0,0,0,.5);text-shadow:0 2px 6px rgba(0,0,0,.7);opacity:0;white-space:nowrap}
 #toast.go{animation:tp 1.3s ease-out}
 @keyframes tp{0%{opacity:0;transform:translateX(-50%) translateY(8px) scale(.92)}14%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}72%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.96)}}
@@ -695,6 +698,7 @@ th{background:rgba(0,0,0,.25);color:var(--accent);font-weight:500;letter-spacing
   <div id="ovHud"></div>
 <div id="padStatus" aria-live="polite"></div>
   <div id="big"></div>
+  <div id="hitFx" aria-hidden="true"></div>
   <div id="toast"></div>
 </div>
 <button id="perfHud" type="button" aria-expanded="true" aria-label="Messanzeige für Draw Calls und Frame-Zeit" title="Draw Calls &amp; Frame-Zeit · F9 zum Umschalten">DC – · – ms · – FPS</button>
@@ -10576,6 +10580,8 @@ function fmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padSta
    ohne dass eine Sekunde kürzer wird. fmt() bleibt für alle anderen Stellen. */
 function fmtCs(s){const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(2)}
 function toast(m){const e=$('toast');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
+/* Roter Randblitz beim Aufprall – reine Compositor-Animation, kein Text. */
+function crashFlash(){const e=document.getElementById('hitFx');if(!e)return;e.classList.remove('on');void e.offsetWidth;e.classList.add('on')}
 function big(m){const e=$('big');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
 
 let raceStartBusy=false;
@@ -12075,6 +12081,9 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
       car.hp = Math.max(0, car.hp - scrapeDmg);
       if(raceStats)raceStats.scrapes++;
       sndEvent('scrape');
+      /* Leichtes Schrammen: kein Blitz, aber ein kurzer Ruck und Funken. */
+      try{if(typeof window.rallyScrapeFx==='function')window.rallyScrapeFx(car.x,car.y,carY(),hitSide)}
+      catch(e){}
       if(car.hp <= 0) triggerDNF(sourceName + "-Schaden");
       return;
     }
@@ -12089,6 +12098,14 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     car.hp = Math.max(0, car.hp - dmg);
     if(raceStats)raceStats.crashes++;
     sndEvent('crash',dmg);
+    /* Aufprall sichtbar machen: Staub und Funken am Einschlagpunkt, roter
+       Randblitz, Kamera-Ruck und Karosserie-Stoß. Kein Text mit Schaden oder
+       Verursacher – die Wirkung soll die Rückmeldung tragen. */
+    const _cf=Math.cos(car.a),_sf=Math.sin(car.a),_hs=hitSide||0;
+    const _hx=car.x+_cf*18-_sf*_hs*16,_hz=car.y+_sf*18+_cf*_hs*16,_hy=carY();
+    try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(_hx,_hz,_hy,impactSpd,isWall,_hs)}catch(e){}
+    crashFlash();
+    for(let _k=0;_k<20;_k++)fx.push({x:_hx,y:_hz,vx:(Math.random()-.5)*200,vy:(Math.random()-.5)*200,col:isWall&&_k%3===0?'#ffd45a':'#b8a58a',sz:2.4+Math.random()*3,life:.4+Math.random()*.45});
 
     let lostWheel = false;
     const currentMissing = 4 - (car.wheels[0]+car.wheels[1]+car.wheels[2]+car.wheels[3]);
@@ -12098,13 +12115,9 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
       const res = detachWheel(hitSide);
       if(res !== false){
         lostWheel = true;
-        const wNames=['Vorne Links','Vorne Rechts','Hinten Links','Hinten Rechts'];
-        toast("💥 Rad ab ("+wNames[res]+")! Drall! -"+dmg+"%");
+        toast("💥 Rad ab! Drall!");
         say("Reifen verloren!");
       }
-    }
-    if(!lostWheel){
-      toast("💥 "+sourceName+"! -"+dmg+"% Zustand");
     }
 
     if(car.hp <= 0){
@@ -12254,8 +12267,6 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
           car.hp=Math.max(0,car.hp-dmg);
           if(raceStats)raceStats.scrapes++;
           for(let k=0;k<7;k++)fx.push({x:softHit.px+(Math.random()-.5)*22,y:softHit.py+(Math.random()-.5)*22,vx:(Math.random()-.5)*95,vy:(Math.random()-.5)*95,col:softHit.wall?'#c9a878':'#8fbe63',sz:2.2+Math.random()*2.4,life:.34});
-          if(softHit.wall&&Math.random()<.3)toast('🪵 '+softHit.kind+' durchbrochen · -'+dmg+'%');
-          else if(spdNow>150&&Math.random()<.18)toast('🌿 '+softHit.kind+' durchpflügt · -'+dmg+'%');
           if(car.hp<=0){car.hp=0;triggerDNF(softHit.kind+'-Kontakt');}
         }
       }
@@ -21687,6 +21698,57 @@ function updateDust(dt){
   }
   for(const a of['position','aCol','aS','aA'])dG.attributes[a].needsUpdate=true;
 }
+/* ===== Aufprall-Effekte =====
+   Staub- und Funkenwolke aus dem vorhandenen Partikel-Pool, dazu kurzer
+   Kamera-Ruck und ein Stoß in die Karosserie. Kein HUD-Text. */
+const crashFxS={shake:0,jolt:0,pitch:0,roll:0,bob:0};
+function crashFx3d(px,pz,py,power,wall,side){
+  const p=Math.max(40,power||0);
+  const base=(DUST[BI.n]||'#9a948c');
+  let n=Math.min(70,Math.round(18+p*.18));
+  while(n-->0){
+    const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=25+Math.random()*p*.5;
+    dP[kk]=px+(Math.random()-.5)*26;dP[kk+1]=py+3+Math.random()*20;dP[kk+2]=pz+(Math.random()-.5)*26;
+    dV[kk]=Math.cos(a)*sp;dV[kk+1]=16+Math.random()*p*.14;dV[kk+2]=Math.sin(a)*sp;
+    dA[i]=0;dLife[i]=1.1+Math.random()*1.1;dSize0[i]=5+Math.random()*5;dSizeGrow[i]=16+Math.random()*18;
+    dAlphaMax[i]=.5;dDrag[i]=1.7;dGravity[i]=4.2;
+    FXT.set(base).offsetHSL(0,0,(Math.random()-.5)*.1);
+    dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
+  }
+  if(wall){
+    let m=Math.min(28,Math.round(6+p*.07));
+    while(m-->0){
+      const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=80+Math.random()*p*.7;
+      dP[kk]=px;dP[kk+1]=py+5+Math.random()*14;dP[kk+2]=pz;
+      dV[kk]=Math.cos(a)*sp;dV[kk+1]=30+Math.random()*160;dV[kk+2]=Math.sin(a)*sp;
+      dA[i]=0;dLife[i]=.28+Math.random()*.22;dSize0[i]=2.2+Math.random()*1.6;dSizeGrow[i]=1.5;
+      dAlphaMax[i]=.95;dDrag[i]=.7;dGravity[i]=14;
+      FXT.set('#ffd15a');dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
+    }
+  }
+  crashFxS.shake=Math.max(crashFxS.shake,Math.min(1,p/300));
+  crashFxS.jolt=Math.max(crashFxS.jolt,.55);
+  crashFxS.pitch=Math.min(.085,p/2600)*(wall?1:.65);
+  crashFxS.roll=Math.max(-1,Math.min(1,side||0))*Math.min(.075,p/3200);
+  crashFxS.bob=Math.min(9,p*.018);
+}
+function scrapeFx3d(px,pz,py,side){
+  const base=(DUST[BI.n]||'#9a948c');
+  let n=14;
+  while(n-->0){
+    const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=25+Math.random()*60;
+    dP[kk]=px+(Math.random()-.5)*18;dP[kk+1]=py+4+Math.random()*10;dP[kk+2]=pz+(Math.random()-.5)*18;
+    dV[kk]=Math.cos(a)*sp;dV[kk+1]=25+Math.random()*70;dV[kk+2]=Math.sin(a)*sp;
+    dA[i]=0;dLife[i]=.3+Math.random()*.3;dSize0[i]=2+Math.random()*1.5;dSizeGrow[i]=3;
+    dAlphaMax[i]=.9;dDrag[i]=.9;dGravity[i]=10;
+    FXT.set('#ffcf6a');dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
+  }
+  crashFxS.shake=Math.max(crashFxS.shake,.16);
+  crashFxS.jolt=Math.max(crashFxS.jolt,.16);
+  crashFxS.roll=Math.max(-1,Math.min(1,side||0))*.02;
+}
+window.rallyCrashFx=crashFx3d;
+window.rallyScrapeFx=scrapeFx3d;
 const SKN=2600,skP=new Float32Array(SKN*12).fill(-9999),skC=new Float32Array(SKN*16),skI=[],skG=new T.BufferGeometry();
 for(let i=0;i<SKN;i++){const b=i*4;skI.push(b,b+1,b+2,b+2,b+1,b+3)}
 skG.setAttribute('position',new T.BufferAttribute(skP,3));skG.setAttribute('color',new T.BufferAttribute(skC,4));skG.setIndex(skI);
@@ -22681,7 +22743,15 @@ function render3d(){
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
     MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
-  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
+  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();
+  /* Aufprall-Stoß: kurzes Nicken, Wanken und Absacken der Karosserie. */
+  if(crashFxS.jolt>0){
+    crashFxS.jolt=Math.max(0,crashFxS.jolt-frameDt);
+    const q=crashFxS.jolt/.55,w=Math.sin(q*24)*q;
+    car3.rotation.z+=crashFxS.pitch*w;car3.rotation.x+=crashFxS.roll*w;
+    car3.position.y+=crashFxS.bob*q*q*Math.abs(Math.sin(q*18));
+  }
+  pitCrewTick();
   cb+=(cav-cb)*Math.min(1,frameDt*3);MFX.cb=cb;idealCam3.set(car.x-cx*camDistance,y+chaseH*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
   // Übergabepunkt direkt in der Three.js-Kamera erfassen: cam3 ist hier lokal
   // gekapselt. So wird exakt die letzte Montage-Pose weich in die Racecam überführt.
@@ -22800,6 +22870,12 @@ function render3d(){
      die Bildrate, obwohl man die Szene kaum sieht. */
   const _ovEl=document.getElementById('ov');
   const _hideScene=!!(_ovEl&&_ovEl.classList.contains('mnu-solid')&&!_ovEl.classList.contains('off'));
+  /* Kamera-Ruck nach einem Einschlag: kurzer, abklingender Versatz. */
+  if(crashFxS.shake>.002){
+    const k=crashFxS.shake,st=performance.now()*.021;
+    cam3.position.x+=Math.sin(st*1.7)*15*k;cam3.position.y+=Math.sin(st*2.3)*11*k;cam3.position.z+=Math.cos(st*1.9)*15*k;
+    crashFxS.shake*=Math.exp(-Math.min(.05,frameDt)*6.5);
+  }
   const _draw=!_hideScene||performance.now()<sceneWarmUntil;
   const _rt=performance.now();
   if(_draw){
