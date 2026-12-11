@@ -5181,8 +5181,11 @@ function addSoftList(list,scale=.72,minR=3.2,kind='Buschwerk'){
 }
 /* Bäume: dicke Stämme bleiben feste Wände, dünne/junge Exemplare geben nach. */
 function addTreeColliders(list,scale=.72,minR=8,softBelow=20){
+  /* Auch dünne Stämme bekommen einen weichen Kollider. Vorher fielen Bäume
+     unter 8 Einheiten Radius komplett durch – man fuhr mitten durch den Stamm. */
+  const minAll=Math.min(minR,3.6);
   for(const o of list||[]){
-    const r=(o.r||0)*scale;if(r<minR)continue;
+    const r=(o.r||0)*scale;if(r<minAll)continue;
     if(r<softBelow)addSolidCollider(o.x,o.y,r,'Jungbaum',{soft:true});
     else addSolidCollider(o.x,o.y,r,'Baum');
   }
@@ -12279,16 +12282,29 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     }
   }
 
-  // Auf sehr steilen Geländeflanken kann das Fahrzeug nicht weiter bergauf fahren.
-  // Die 3D-Fahrzeughöhe folgt zusätzlich der tatsächlichen Terrainoberfläche (carY()).
-  if(!airborne&&dist>HW+36&&typeof tH==='function'&&rh.length>=6){
-    const gx=(tH(car.x+14,car.y)-tH(car.x-14,car.y))/28;
-    const gy=(tH(car.x,car.y+14)-tH(car.x,car.y-14))/28;
+  /* Hangneigung neben der Strecke. Zwei Stufen:
+     1) Ab etwa 20 Grad zieht die Schwerkraft hangabwärts. Der Wagen verliert
+        bergauf spürbar Tempo.
+     2) Ab etwa 32 Grad ist die Böschung zu steil. Der Wagen rollt zurück statt
+        die Wand hochzuklettern. Vorher lag diese Sperre erst bei 50 Grad und
+        wurde über 28 Einheiten gemittelt – dadurch kroch das Auto an fast
+        senkrechten Hängen nach oben.
+     Reine Fahrt auf der Straße bleibt unberührt. */
+  if(!airborne&&typeof tH==='function'&&rh.length>=6&&dist>HW+22){
+    const gx=(tH(car.x+9,car.y)-tH(car.x-9,car.y))/18;
+    const gy=(tH(car.x,car.y+9)-tH(car.x,car.y-9))/18;
     const grade=Math.hypot(gx,gy);
-    if(grade>1.18){
+    if(grade>.015){
       const ux=gx/grade,uy=gy/grade,vUp=car.vx*ux+car.vy*uy;
-      if(vUp>8){car.x=moveStartX;car.y=moveStartY;car.vx-=vUp*ux;car.vy-=vUp*uy;car.vx*=.88;car.vy*=.88;
-        if(vUp>100)applyImpactDamage('Steiler Geländehang',vUp,1,true);
+      if(vUp>0){
+        const pull=Math.min(1.4,grade)*52*dt;
+        car.vx-=ux*pull;car.vy-=uy*pull;
+      }
+      if(grade>.62&&vUp>4){
+        car.x=moveStartX;car.y=moveStartY;
+        car.vx-=vUp*ux*1.05;car.vy-=vUp*uy*1.05;
+        car.vx*=.9;car.vy*=.9;
+        if(vUp>150)applyImpactDamage('Steiler Geländehang',vUp,1,true);
       }
     }
   }
@@ -18351,6 +18367,7 @@ function addMicroLandscapeProps(){
   // Schneewehen und treibende Eisschollen.
   if(name==='Schnee'||name==='Eissee'){
     const list=spots(30,HW+14,HW+120,12);
+    for(const q of list)addSolidCollider(q.x,q.z,Math.max(4,2.2*q.scale),'Schneewehe',{soft:true});
     mesh(icoG(1,0),mat,list,{sx:2.9,sy:.85,sz:2.4,jx:true,jz:true,lift:.4,colors:['#f2f8fa','#e6f0f4','#dbe9ef']});
     if(name==='Eissee'){
       const fl=spots(22,HW+18,HW+120,14),g=cylG(1,1.06,.42,7);g.translate(0,.3,0);
@@ -18360,6 +18377,7 @@ function addMicroLandscapeProps(){
   // Trockene, dornige Sträucher in heißen und kargen Biomen.
   if(['Wüste','Roter Canyon','Savanne','Highlands'].includes(name)){
     const list=spots(24,HW+18,HW+130,13),parts=[];
+    for(const q of list)addSolidCollider(q.x,q.z,3.4,'Dornbusch',{soft:true});
     for(let k=0;k<9;k++){const g=coneG(.09,1.5,4);g.translate(0,.75,0);g.rotateZ(1.05);g.rotateY(k*.698);parts.push(piece(g,.05,k%2?'#8a7a4a':'#9c8a55',1.5,0))}
     putParts(list,parts);
   }
@@ -18399,8 +18417,10 @@ function addMicroLandscapeProps(){
   // Obsidianscherben und glühende Schlote im Vulkan.
   if(name==='Vulkan'){
     const list=spots(30,HW+16,HW+120,12),g=coneG(.65,3.2,4);g.translate(0,1.6,0);
+    for(const q of list)addSolidCollider(q.x,q.z,3.4,'Obsidianscherbe');
     mesh(g,mat,list,{jx:true,jz:true,colors:['#2f2b2c','#413837','#5a4643']});
     const vents=spots(10,HW+24,HW+150,30),glow=new T.MeshBasicMaterial({color:'#ff6a22'});
+    for(const q of vents)addSolidCollider(q.x,q.z,4.4,'Schlot');
     mesh(cylG(1.7,2,.7,7),mat,vents,{sx:1.4,sy:1,sz:1.4,colors:['#3a3230','#4a3c37']});
     mesh(cylG(.95,.95,.14,7),glow,vents,{sx:1.3,sy:1,sz:1.3,lift:.72,colors:['#ffffff']});
   }
@@ -18961,6 +18981,9 @@ function addAlpinePassDetails(){
     if(!Number.isFinite(ay)||!Number.isFinite(by)){side=0;continue}
     rails.push({ax,ay,az,bx,by,bz});
     posts.push({x:ax,y:ay,z:az,h:p.h});
+    /* Leitplanke ist fest: Der Kollider sitzt etwas hinter dem sichtbaren Band,
+       damit die Fahrbahn frei bleibt. */
+    addSolidCollider(p.x-Math.sin(p.h)*(HW+26)*s,p.y+Math.cos(p.h)*(HW+26)*s,6,'Leitplanke');
     side=s;
   }
   if(rails.length){
@@ -22795,7 +22818,10 @@ function render3d(){
   const roadBlend=sm(HW-8,HW+82,Number.isFinite(dist)?dist:0),roadSurfaceOffset=.15*(1-roadBlend);
   const rl_=rampLift();let y=carY()+roadSurfaceOffset+(car.z||0)*.5+rl_;const grounded3=!(car.z>.5)&&rl_<=0;
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
-    MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
+    /* Nickwinkel auf ±24 Grad begrenzen: an Steilhängen kippte die Karosserie
+       sonst fast senkrecht nach oben. */
+    const pitT=Math.max(-.42,Math.min(.42,Math.atan2(yF-yR,40)));
+    MFX.axP+=(pitT-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
   car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();
   /* Aufprall-Stoß: kurzes Nicken, Wanken und Absacken der Karosserie. */
