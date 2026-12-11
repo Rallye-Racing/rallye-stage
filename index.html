@@ -21934,11 +21934,32 @@ function updateExitGlow(){
   exitGlow.material.color.setRGB(hz.r+(1-hz.r)*k,hz.g+(1-hz.g)*k,hz.b+(1-hz.b)*k);
   exitGlow.material.opacity=op;exitGlow.visible=true;
 }
-/* ===== Hintergrundkulisse je Biom ===== */
-const HZ=new T.Color('#f6dcc4'),bgMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,depthWrite:false}),bgG=new T.Group();
+/* ===== Hintergrundkulisse je Biom =====
+   Jedes Biom hat drei Ringe für Tiefe: eine ferne, blasse Bergkette, die
+   Hauptsilhouette des Bioms und eine dunkle, nahe Kante. Dazu kommen typische
+   Formen: Gipfel mit Schneekappen, Tafelberge, Dünen, Palmen, Akazien,
+   Zypressen, Nadelbaumreihen, Vulkankegel mit Rauch, Eisrücken. */
+const HZ=new T.Color('#f6dcc4'),HZC=new T.Color('#c3d2dc'),bgMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,depthWrite:false}),bgG=new T.Group();
 const disc=new T.Mesh((()=>{const g=new T.CircleGeometry(5200,32);g.rotateX(-Math.PI/2);return g})(),new T.MeshBasicMaterial({fog:false}));
 bgG.add(disc);S.add(bgG);let bgM=null,bgBlend=null,bgY=0;const gcol=new T.Color('#789');
-const BGC={'Roter Canyon':{g:'#b9663f',m:['#b4603a',14]},'Toskana':{g:'#a9a65c',h:['#8c9a55',14],p:['#9aa6a8',4,220,380,0]},'Highlands':{g:'#6f6a58',h:['#6a6656',14],p:['#8a9094',10,300,540,0]},'Wald':{g:'#5f8a5a',h:['#4f7d57',16],p:['#7d9bb5',7,350,600,0]},'Küste':{g:'#6f9b9c',h:['#a99a7b',6],p:['#9bb4ad',5,250,440,0]},'Berge':{g:'#7b8a84',h:['#5f7a68',8],p:['#7e8a96',18,500,950,1]},'Schnee':{g:'#e8eff4',h:['#e4ecf2',10],p:['#aab8c8',14,450,850,1]},'Wüste':{g:'#cdb991',h:['#b9a47e',16],m:['#a98560',7]},'Dschungel':{g:'#3e7a4a',h:['#357048',14],k:['#4f7f66',12]},'Vulkan':{g:'#4a403c',p:['#5a4a44',10,400,700,0],v:1},'Sumpf':{g:'#6b7a55',h:['#5b6b48',14]},'Savanne':{g:'#c4ad63',h:['#bda45a',12],m:['#a0774a',5]},'Herbstwald':{g:'#b0703a',h:['#b5652f',16],p:['#8a8fa0',6,350,550,0]},'Eissee':{g:'#e0f0f6',h:['#dcecf4',8],p:['#9fb8cc',14,450,850,1]},'Hochgebirge':{g:'#7b8590',h:['#566b60',6],p:['#74808e',22,700,1300,1]},'Alpenpässe':{g:'#84949f',h:['#657985',9],p:['#8597a7',26,720,1450,1]}};
+const BGC={
+  'Wald':{g:'#5f8a5a',k:'forest',far:['#94a9ae',900,1500],mid:['#4c6f58',380,760],near:['#31503b',90,200]},
+  'Küste':{g:'#6f9b9c',k:'coast',far:['#9fb9c2',700,1200],mid:['#73938a',280,560],near:['#5b7a72',70,150]},
+  'Berge':{g:'#7b8a84',k:'peaks',far:['#93a3ad',1050,1700],mid:['#5a6f7c',540,1020],near:['#45584e',110,230]},
+  'Schnee':{g:'#e8eff4',k:'peaks',far:['#dbe7ef',1000,1650],mid:['#b5c8d6',500,940],near:['#9fb3c2',90,190]},
+  'Wüste':{g:'#cdb991',k:'desert',far:['#cdb894',800,1300],mid:['#b28c58',380,720],near:['#a17d4e',70,150]},
+  'Dschungel':{g:'#3e7a4a',k:'jungle',far:['#8aa39a',850,1400],mid:['#356b4d',400,720],near:['#1f4b34',110,220]},
+  'Vulkan':{g:'#4a403c',k:'volcano',far:['#8b807b',900,1450],mid:['#4a3f3c',460,840],near:['#2c2728',110,230]},
+  'Sumpf':{g:'#6b7a55',k:'swamp',far:['#95a096',700,1150],mid:['#57674e',300,580],near:['#3d4a37',80,170]},
+  'Savanne':{g:'#c4ad63',k:'savanna',far:['#c3bb8a',700,1150],mid:['#a3935a',300,540],near:['#8c7a41',60,130]},
+  'Herbstwald':{g:'#b0703a',k:'forest',far:['#b9a58d',880,1420],mid:['#9c6234',390,720],near:['#7a4626',90,190]},
+  'Eissee':{g:'#e0f0f6',k:'ice',far:['#dbe9f0',700,1150],mid:['#c0d9e3',200,400],near:['#a9c6d2',50,110]},
+  'Hochgebirge':{g:'#7b8590',k:'peaks',far:['#94a1ab',1100,1800],mid:['#5e6f7c',580,1100],near:['#4c5a5f',120,260]},
+  'Roter Canyon':{g:'#b9663f',k:'desert',far:['#c69a78',850,1400],mid:['#ab6440',380,720],near:['#8a4c31',90,190]},
+  'Toskana':{g:'#a9a65c',k:'tuscan',far:['#a9b3a6',720,1180],mid:['#87963f',320,560],near:['#6f7a45',80,170]},
+  'Highlands':{g:'#6f6a58',k:'moor',far:['#9a9a8e',760,1250],mid:['#67624f',340,600],near:['#4d4a3f',90,190]},
+  'Alpenpässe':{g:'#84949f',k:'peaks',far:['#96a5b0',1150,1850],mid:['#617583',600,1150],near:['#4f5f66',120,260]}
+};
 function buildBg(skylineBiome){
   /* Falls ein vorheriger Horizontwechsel noch läuft, den aktuellen Zielhorizont
      als Ausgangspunkt behalten. Im Langstreckenmodus wird der neue Horizont
@@ -21954,21 +21975,54 @@ function buildBg(skylineBiome){
   bgM=null;
   const bgb=skylineBiome||BI;
   const c=BGC[bgb.n]||BGC['Wald'],P=[],Cc=[],o=new T.Object3D(),R=Math.random;gcol.set(c.g);
-  const hz=(s,rr)=>col(s).lerp(HZ,.3+(rr-2300)/1300*.3);
+  const hz=(s,k)=>col(s).lerp(HZ,k);
   const add=(geo,x,y,z,sx,sy,sz,cl,ry)=>{o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.set(0,ry||0,0);o.updateMatrix();
     const q=geo.clone().applyMatrix4(o.matrix).toNonIndexed(),p=q.attributes.position;
     for(let i=0;i<p.count;i+=3){const ax=p.getX(i+1)-p.getX(i),ay=p.getY(i+1)-p.getY(i),az=p.getZ(i+1)-p.getZ(i),bx=p.getX(i+2)-p.getX(i),by=p.getY(i+2)-p.getY(i),bz=p.getZ(i+2)-p.getZ(i);
       const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,l=Math.hypot(nx,ny,nz)||1,br=.72+.34*Math.max(0,(nx*.5+ny*.7+nz*.3)/l);
-      for(let k=0;k<3;k++){P.push(p.getX(i+k),p.getY(i+k),p.getZ(i+k));Cc.push(cl.r*br,cl.g*br,cl.b*br)}}};
-  const ring=(n,r0,r1,fn)=>{for(let k=0;k<n;k++){const a=(k+R()*.8)/n*6.2832,rr=r0+R()*(r1-r0);fn(Math.cos(a)*rr,Math.sin(a)*rr,rr)}};
-  const cone=new T.ConeGeometry(1,1,6,1),cyl=new T.CylinderGeometry(.55,1,1,7),mes=new T.CylinderGeometry(.85,1,1,7),sph=new T.SphereGeometry(1,8,5);
-  if(c.p)ring(c.p[1],2600,3600,(x,z,rr)=>{const h=c.p[2]+R()*(c.p[3]-c.p[2]),r=h*(.6+R()*.45),ry=R()*6;add(cone,x,h/2,z,r,h,r,hz(c.p[0],rr),ry);if(c.p[4])add(cone,x,h*.79,z,r*.44,h*.42,r*.44,hz('#f4f8fb',rr),ry)});
-  if(c.h)ring(c.h[1],2300,3300,(x,z,rr)=>{const r=300+R()*400;add(sph,x,0,z,r,r*(.25+R()*.2),r,hz(c.h[0],rr),R()*6)});
-  if(c.m)ring(c.m[1],2500,3400,(x,z,rr)=>{const h=120+R()*220,r=150+R()*200;add(mes,x,h/2,z,r,h,r,hz(c.m[0],rr),R()*6)});
-  if(c.k)ring(c.k[1],2500,3400,(x,z,rr)=>{const h=300+R()*350,r=h*(.1+R()*.08);add(cyl,x,h/2,z,r,h,r,hz(c.k[0],rr),R()*6)});
-  if(c.v){const a=R()*6.28,x=Math.cos(a)*2900,z=Math.sin(a)*2900,vg=new T.CylinderGeometry(.2,1,1,9),sm_=hz('#8a8480',2900);
-    add(vg,x,380,z,1000,760,1000,hz('#4b3d38',2900),0);add(sph,x,765,z,190,30,190,col('#ff7a2a'),0);
-    add(sph,x+40,980,z,140,110,140,sm_,0);add(sph,x+120,1160,z+40,190,140,190,sm_,0);add(sph,x+260,1380,z+90,250,170,250,sm_,0)}
+      for(let k=0;k<3;k++){const vy=p.getY(i+k),vf=.86+.26*Math.min(1,Math.max(0,vy/700));P.push(p.getX(i+k),vy,p.getZ(i+k));Cc.push(cl.r*br*vf,cl.g*br*vf,cl.b*br*vf)}}};
+  const ring=(n,r0,r1,fn)=>{for(let k=0;k<n;k++){const a=(k+R()*.85)/n*6.2832,rr=r0+R()*(r1-r0);fn(Math.cos(a)*rr,Math.sin(a)*rr,rr)}};
+  const cone=new T.ConeGeometry(1,1,6,1),mes=new T.CylinderGeometry(.85,1,1,7),sph=new T.SphereGeometry(1,8,5),thin=new T.CylinderGeometry(.3,1,1,5),vc=new T.CylinderGeometry(.18,1,1,10);
+  const F=c.far,M=c.mid,N=c.near;
+  /* 1. Ferne Kette: blass und hoch, gibt dem Biom einen weiten Rahmen. */
+  ring(30,4300,5200,(x,z)=>{const h=F[1]+R()*(F[2]-F[1]),r=h*(.9+R()*.6);add(cone,x,h*.5,z,r,h,r,col(F[0]).lerp(HZC,.34),R()*6)});
+  /* 2. Hauptsilhouette: Form, Höhe und Farbe folgen dem Biom. */
+  if(c.k==='peaks'){
+    ring(22,3200,3800,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=h*(.46+R()*.18);add(cone,x,h*.5,z,r,h,r,hz(M[0],.06),R()*6);add(cone,x,h*.77,z,r*.46,h*.44,r*.46,hz('#f4f8fb',.05),R()*6)});
+  }else if(c.k==='desert'){
+    ring(14,3100,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=210+R()*260;add(mes,x,h*.5,z,r,h,r,hz(M[0],.12),R()*6)});
+    ring(6,3300,3800,(x,z)=>{const h=220+R()*220,r=h*.3;add(cone,x,h*.5,z,r,h,r,hz(M[0],.15),R()*6)});
+  }else if(c.k==='jungle'){
+    ring(18,3000,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=320+R()*320;add(sph,x,0,z,r,h*.72,r,hz(M[0],.12),R()*6)});
+    ring(30,2320,2600,(x,z)=>{const h=150+R()*130,cl=hz(M[0],.08),r=h*.1;add(thin,x,h*.5,z,r,h,r,cl,R()*6);add(sph,x,h,z,h*.55,h*.24,h*.55,cl,0)});
+  }else if(c.k==='coast'){
+    ring(14,3100,3800,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=h*(.7+R()*.5);add(mes,x,h*.5,z,r,h,r,hz(M[0],.12),R()*6)});
+    ring(7,3900,4600,(x,z)=>{const h=90+R()*140,r=260+R()*260;add(sph,x,0,z,r,h,r,hz('#8fa8a0',.5),R()*6)});
+  }else if(c.k==='volcano'){
+    ring(16,3300,4000,(x,z)=>{const h=320+R()*360,r=h*(.7+R()*.5);add(cone,x,h*.5,z,r,h,r,hz(M[0],.12),R()*6)});
+    {const a=R()*6.283,x=Math.cos(a)*3400,z=Math.sin(a)*3400,h=720;
+      add(vc,x,h*.5,z,1100,h,1100,hz(M[0],.16),0);add(sph,x,h+6,z,150,26,150,col('#ff6a1e'),0);
+      add(sph,x+50,h+190,z,150,110,150,hz('#8d827c',.4),0);add(sph,x+160,h+390,z+60,210,140,210,hz('#9d928c',.5),0);
+      add(sph,x+310,h+610,z+120,280,170,280,hz('#ada49e',.56),0)}
+  }else if(c.k==='savanna'){
+    ring(18,3100,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=340+R()*340;add(sph,x,0,z,r,h*.55,r,hz(M[0],.12),R()*6)});
+    ring(14,2320,2620,(x,z)=>{const h=110+R()*70,cl=hz('#6d5a33',.06);add(thin,x,h*.55,z,8,h*1.1,8,cl,R()*6);add(sph,x,h,z,95,22,95,cl,0)});
+  }else if(c.k==='tuscan'){
+    ring(18,3100,3600,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=360+R()*320;add(sph,x,0,z,r,h*.5,r,hz(M[0],.12),R()*6)});
+    ring(46,2280,2600,(x,z)=>{const h=120+R()*90,r=14+R()*5;add(cone,x,h*.5,z,r,h,r,hz(M[0],.06),R()*6)});
+  }else if(c.k==='forest'){
+    ring(20,3100,3800,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=300+R()*300;add(sph,x,0,z,r,h*.6,r,hz(M[0],.12),R()*6)});
+    ring(120,2260,2580,(x,z)=>{const h=90+R()*100,r=h*(.24+R()*.1);add(cone,x,h*.5,z,r,h,r,hz(N[0],.08),R()*6)});
+  }else if(c.k==='swamp'){
+    ring(20,3000,3700,(x,z)=>{const h=160+R()*200,r=400+R()*300;add(sph,x,0,z,r,h,r,hz(M[0],.12),R()*6)});
+    ring(36,2300,2600,(x,z)=>{const h=90+R()*110,cl=hz('#3a4232',.05);add(thin,x,h*.5,z,6,h,6,cl,R()*6)});
+  }else if(c.k==='ice'){
+    ring(16,3200,3900,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=420+R()*360;add(sph,x,0,z,r,h*.5,r,hz(M[0],.12),R()*6)});
+  }else{
+    ring(18,3000,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=360+R()*320;add(sph,x,0,z,r,h*.55,r,hz(M[0],.12),R()*6)});
+  }
+  /* 3. Nahe, dunkle Kante: schließt die Kulisse nach unten ab und gibt Tiefe. */
+  ring(20,2200,2500,(x,z)=>{const h=N[1]+R()*(N[2]-N[1]),r=h*(2.6+R()*1.8);add(sph,x,0,z,r,h,r,hz(N[0],.05),R()*6)});
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('color',new T.Float32BufferAttribute(Cc,3));
   const mat=bgMat.clone();mat.opacity=bgPrev?0:1;
   bgM=new T.Mesh(g,mat);bgM.frustumCulled=false;bgM.renderOrder=1;bgG.add(bgM);
@@ -22194,8 +22248,12 @@ function lighting(ic,wx,y){
   if(advancedLightingMix<=.004){if(bounceLight.intensity!==0)bounceLight.intensity=0;if(rimLight.intensity!==0)rimLight.intensity=0}
   const inCaveNow=!!(caves||[]).find(c=>idx>=c.s&&idx<=c.e);dome.visible=ic<.96||inCaveNow;dome.position.copy(cam3.position);gu.t.value=performance.now()*.001;{const lp=.86+.14*Math.sin(gu.t.value*2.3);for(const m of lavaMats)m.color.setScalar(lp)}
   const lf=(tod===1?.7:tod===2?.28:wx?.85:1)*(1-.22*ic);
-  bgMat.color.lerp(cc(tod===1?'#e0a58c':tod===2?'#2c3550':wx?'#c4a49a':'#f7e4d2'),smooth);
+  bgMat.color.lerp(cc(tod===1?'#e0a58c':tod===2?'#2c3550':wx?'#c4a49a':'#e4e8ec'),smooth);
   lightMixColor.copy(gcol).multiplyScalar(lf);disc.material.color.copy(skyU.hor.value).lerp(lightMixColor,.12);
+  /* Die Kulisse nutzt eigene Materialien (wegen der Überblendung). Sie müssen
+     die Tageszeit-Tönung von bgMat mitbekommen, sonst leuchten die Berge nachts. */
+  if(bgM&&bgM.material!==bgMat)bgM.material.color.copy(bgMat.color);
+  if(bgBlend){if(bgBlend.from&&bgBlend.from.material!==bgMat)bgBlend.from.material.color.copy(bgMat.color);if(bgBlend.to&&bgBlend.to.material!==bgMat)bgBlend.to.material.color.copy(bgMat.color)}
   if(!bgY)bgY=y;{let tg=y,off=140;if(trackSlopes&&rh.length>8){let m=1e9;for(let i=Math.max(0,idx-60);i<Math.min(rh.length,idx+220);i++)if(rh[i]<m)m=rh[i];tg=Math.min(y,m);off=210}bgY+=(tg-bgY)*(trackSlopes?.15:.03);bgG.visible=ic<.84||inCaveNow;bgG.position.set(car.x,bgY-off,car.y)}
 }
 function caveBlendAt(i){
