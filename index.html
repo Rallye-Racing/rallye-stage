@@ -216,9 +216,9 @@ body.play #revBtn{display:block}
 #big{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:110px;color:#fff;text-shadow:0 8px 0 #101913,0 14px 32px rgba(0,0,0,.65);opacity:0}
 #big.go{animation:pulse .9s ease-out}
 @keyframes pulse{0%{opacity:1;transform:translate(-50%,-50%) scale(1.3)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(.9)}}
-#hitFx{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 56%,rgba(255,96,56,0) 30%,rgba(206,36,18,.55) 74%,rgba(110,8,4,.88) 100%)}
-#hitFx.on{animation:hitpulse .62s ease-out}
-@keyframes hitpulse{0%{opacity:.92}22%{opacity:.62}55%{opacity:.3}100%{opacity:0}}
+#hitFx{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,120,70,.05) 8%,rgba(226,52,24,.6) 58%,rgba(126,10,5,.96) 100%)}
+#hitFx.on{animation:hitpulse .82s ease-out}
+@keyframes hitpulse{0%{opacity:1}24%{opacity:.82}58%{opacity:.42}100%{opacity:0}}
 #toast{position:absolute;left:50%;top:34%;transform:translateX(-50%);font-size:26px;color:#fff4e0;background:rgba(16,24,18,.82);padding:6px 18px;border-radius:99px;border:1px solid rgba(255,184,46,.45);box-shadow:0 10px 28px rgba(0,0,0,.5);text-shadow:0 2px 6px rgba(0,0,0,.7);opacity:0;white-space:nowrap}
 #toast.go{animation:tp 1.3s ease-out}
 @keyframes tp{0%{opacity:0;transform:translateX(-50%) translateY(8px) scale(.92)}14%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}72%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.96)}}
@@ -10191,11 +10191,14 @@ function sndEvent(name,v){
       case 'gateFail':sndTone('square',240,150,.22,.07);break;
       case 'warn':sndTone('square',1250,1250,.09,.06);sndTone('square',1250,1250,.09,.06,.16);break;
       case 'crash':{
+        /* Aufprall in mehreren Lagen: Volumen und Härte folgen dem Schaden. */
         const d=Math.max(2,v||10),k=Math.min(1,d/34);
-        sndNoise(.16+k*.3,'lowpass',2200,200,.14+k*.28,.8);
-        sndTone('sine',130,38,.22+k*.2,.2+k*.25);
-        sndTone('square',340,170,.12,.04+k*.06);            // Blech-Knall
-        sndNoise(.28,'bandpass',3200,1400,.05+k*.07,3,.02);   // Splitter
+        sndNoise(.55+k*.45,'lowpass',1500,110,.26+k*.30,.9);           // dumpfer Wumms
+        sndTone('sine',118,32,.3+k*.28,.3+k*.3);                       // Karosserie
+        sndNoise(.2+k*.16,'bandpass',2400+Math.random()*900,900,.16+k*.12,2.2); // Blech knirscht
+        sndTone('square',300+Math.random()*120,150,.13,.06+k*.07);      // Knall
+        sndNoise(.3,'highpass',3600,7800,.07+k*.1,2,.04);               // Splitter
+        sndNoise(.5,'bandpass',1800,300,.05+k*.05,1.4,.06);            // nachhallendes Poltern
         break}
       case 'scrape':sndNoise(.34,'bandpass',2800,1900,.09,2.4);sndTone('sawtooth',900,640,.26,.018);break;
       case 'land':sndTone('sine',125,42,.2,.24);sndNoise(.17,'lowpass',1400,260,.13,.7);break;
@@ -10716,6 +10719,9 @@ function dnfCause(reason){
   if(LANG==='de')return r;
   if(r==='Rennen aufgegeben')return 'Race retired';
   if(r==='Tank leer (Kein Sprit mehr)')return 'Out of fuel';
+  if(r==='Aufprall')return 'Impact';
+  if(r==='Schaden')return 'Damage';
+  if(r==='Kontakt')return 'Contact';
   const m=/^(.*)-(Schaden|Aufprall|Kontakt)$/.exec(r);
   if(m)return tr(m[1])+' · '+(m[2]==='Schaden'?'damage':(m[2]==='Aufprall'?'impact':'contact'));
   return tr(r);
@@ -12082,9 +12088,9 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
       if(raceStats)raceStats.scrapes++;
       sndEvent('scrape');
       /* Leichtes Schrammen: kein Blitz, aber ein kurzer Ruck und Funken. */
-      try{if(typeof window.rallyScrapeFx==='function')window.rallyScrapeFx(car.x,car.y,carY(),hitSide)}
+      try{if(typeof window.rallyScrapeFx==='function')window.rallyScrapeFx(car.x,car.y,hitSide)}
       catch(e){}
-      if(car.hp <= 0) triggerDNF(sourceName + "-Schaden");
+      if(car.hp <= 0) triggerDNF("Schaden");
       return;
     }
 
@@ -12102,8 +12108,8 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
        Randblitz, Kamera-Ruck und Karosserie-Stoß. Kein Text mit Schaden oder
        Verursacher – die Wirkung soll die Rückmeldung tragen. */
     const _cf=Math.cos(car.a),_sf=Math.sin(car.a),_hs=hitSide||0;
-    const _hx=car.x+_cf*18-_sf*_hs*16,_hz=car.y+_sf*18+_cf*_hs*16,_hy=carY();
-    try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(_hx,_hz,_hy,impactSpd,isWall,_hs)}catch(e){}
+    const _hx=car.x+_cf*18-_sf*_hs*16,_hz=car.y+_sf*18+_cf*_hs*16;
+    try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(_hx,_hz,impactSpd,isWall,_hs)}catch(e){}
     crashFlash();
     for(let _k=0;_k<20;_k++)fx.push({x:_hx,y:_hz,vx:(Math.random()-.5)*200,vy:(Math.random()-.5)*200,col:isWall&&_k%3===0?'#ffd45a':'#b8a58a',sz:2.4+Math.random()*3,life:.4+Math.random()*.45});
 
@@ -12122,7 +12128,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
 
     if(car.hp <= 0){
       car.hp = 0;
-      triggerDNF(sourceName + "-Aufprall");
+      triggerDNF("Aufprall");
     }
   }
 
@@ -12267,7 +12273,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
           car.hp=Math.max(0,car.hp-dmg);
           if(raceStats)raceStats.scrapes++;
           for(let k=0;k<7;k++)fx.push({x:softHit.px+(Math.random()-.5)*22,y:softHit.py+(Math.random()-.5)*22,vx:(Math.random()-.5)*95,vy:(Math.random()-.5)*95,col:softHit.wall?'#c9a878':'#8fbe63',sz:2.2+Math.random()*2.4,life:.34});
-          if(car.hp<=0){car.hp=0;triggerDNF(softHit.kind+'-Kontakt');}
+          if(car.hp<=0){car.hp=0;triggerDNF('Kontakt');}
         }
       }
     }
@@ -21676,7 +21682,8 @@ function updateDust(dt){
   // Keep skid marks and all other surface effects unchanged.
   const surfaceParticlesDisabled=BI.n==='Wüste'||BI.n==='Küste';
   let n=(surfaceParticlesDisabled||car.z>3||spd<12)?0:Math.floor((Math.min(8.5,speedRate)*slideBoost+straight*1.8)*p.rate*72*dt+Math.random());
-  if(surfaceParticlesDisabled){for(let i=0;i<DN;i++){dA[i]=99;dAl[i]=0;dP[i*3+1]=-9999;}}
+  /* Wüste und Küste blenden den Reifenstaub aus. Crash-Staub bleibt stehen. */
+  if(surfaceParticlesDisabled){for(let i=0;i<DN;i++){if(dCrash[i])continue;dA[i]=99;dAl[i]=0;dP[i*3+1]=-9999;}}
   while(n-->0){
     const i=dI=(dI+1)%DN,s=Math.random()<.5?-1:1,k=i*3;
     const back=p.back+Math.random()*12,side=s*(p.side+Math.random()*7);
@@ -21702,16 +21709,62 @@ function updateDust(dt){
    Staub- und Funkenwolke aus dem vorhandenen Partikel-Pool, dazu kurzer
    Kamera-Ruck und ein Stoß in die Karosserie. Kein HUD-Text. */
 const crashFxS={shake:0,jolt:0,pitch:0,roll:0,bob:0};
-function crashFx3d(px,pz,py,power,wall,side){
-  const p=Math.max(40,power||0);
+const dCrash=new Uint8Array(DN);
+/* Kleine Karosserieteile, die von der Einschlagstelle wegfliegen und auf dem
+   Boden liegen bleiben. Ein Instanced-Mesh für alle Teile. */
+const CPN=30,CPAL=[new T.Color('#2f3136'),new T.Color('#c6cacd'),new T.Color('#e07b2a'),new T.Color('#8d9298')],
+  cpMesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),
+  new T.MeshStandardMaterial({color:'#ffffff',roughness:.5,metalness:.45,flatShading:true}),CPN);
+cpMesh.frustumCulled=false;cpMesh.castShadow=false;cpMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);S.add(cpMesh);
+const cpP=new Float32Array(CPN*3),cpV=new Float32Array(CPN*3),cpR=new Float32Array(CPN*3),cpW=new Float32Array(CPN*3),
+  cpSz=new Float32Array(CPN*3),cpG=new Float32Array(CPN),cpLife=new Float32Array(CPN);
+const cpO=new T.Object3D();
+for(let i=0;i<CPN;i++){cpO.scale.set(0,0,0);cpO.updateMatrix();cpMesh.setMatrixAt(i,cpO.matrix)}
+cpMesh.instanceMatrix.needsUpdate=true;cpMesh.visible=false;
+let cpI=0;
+function partSpawn(px,py,pz,power){
+  const n=Math.min(12,4+Math.round(power/80));
+  for(let k=0;k<n;k++){
+    const i=cpI=(cpI+1)%CPN,kk=i*3,a=Math.random()*Math.PI*2,sp=22+Math.random()*power*.3;
+    cpMesh.setColorAt(i,CPAL[(Math.random()*4)|0]);cpMesh.instanceColor.needsUpdate=true;
+    cpP[kk]=px+(Math.random()-.5)*10;cpP[kk+1]=py+8+Math.random()*14;cpP[kk+2]=pz+(Math.random()-.5)*10;
+    cpV[kk]=Math.cos(a)*sp;cpV[kk+1]=40+Math.random()*power*.22;cpV[kk+2]=Math.sin(a)*sp;
+    cpR[kk]=Math.random()*6;cpR[kk+1]=Math.random()*6;cpR[kk+2]=Math.random()*6;
+    cpW[kk]=(Math.random()-.5)*14;cpW[kk+1]=(Math.random()-.5)*14;cpW[kk+2]=(Math.random()-.5)*14;
+    const s=1.1+Math.random()*1.6;
+    cpSz[kk]=s*(1+Math.random()*.8);cpSz[kk+1]=s*(.24+Math.random()*.2);cpSz[kk+2]=s*(.6+Math.random()*.7);
+    cpG[i]=py-.5;cpLife[i]=4+Math.random()*1.6;
+  }
+}
+function updateCrashParts(dt){
+  let any=false;
+  for(let i=0;i<CPN;i++){
+    if(cpLife[i]<=0)continue;
+    any=true;cpLife[i]-=dt;
+    const kk=i*3;
+    cpV[kk+1]-=260*dt;cpV[kk]*=Math.exp(-1.1*dt);cpV[kk+2]*=Math.exp(-1.1*dt);
+    cpP[kk]+=cpV[kk]*dt;cpP[kk+1]+=cpV[kk+1]*dt;cpP[kk+2]+=cpV[kk+2]*dt;
+    if(cpP[kk+1]<cpG[i]){cpP[kk+1]=cpG[i];cpV[kk+1]*=-.32;cpV[kk]*=.72;cpV[kk+2]*=.72;cpW[kk]*=.7;cpW[kk+1]*=.7;cpW[kk+2]*=.7;}
+    cpR[kk]+=cpW[kk]*dt;cpR[kk+1]+=cpW[kk+1]*dt;cpR[kk+2]+=cpW[kk+2]*dt;
+    cpO.position.set(cpP[kk],cpP[kk+1],cpP[kk+2]);cpO.rotation.set(cpR[kk],cpR[kk+1],cpR[kk+2]);
+    const sc=cpLife[i]>0?Math.min(1,cpLife[i]*2):0;
+    cpO.scale.set(cpSz[kk]*sc,cpSz[kk+1]*sc,cpSz[kk+2]*sc);cpO.updateMatrix();
+    cpMesh.setMatrixAt(i,cpO.matrix);
+  }
+  if(any){cpMesh.visible=true;cpMesh.instanceMatrix.needsUpdate=true}
+  else if(cpMesh.visible)cpMesh.visible=false;
+}
+window.rallyCrashParts=partSpawn;
+function crashFx3d(px,pz,power,wall,side){
+  const p=Math.max(40,power||0),py=carY()+2;
   const base=(DUST[BI.n]||'#9a948c');
-  let n=Math.min(70,Math.round(18+p*.18));
+  let n=Math.min(96,Math.round(26+p*.24));
   while(n-->0){
     const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=25+Math.random()*p*.5;
-    dP[kk]=px+(Math.random()-.5)*26;dP[kk+1]=py+3+Math.random()*20;dP[kk+2]=pz+(Math.random()-.5)*26;
+    dP[kk]=px+(Math.random()-.5)*30;dP[kk+1]=py+3+Math.random()*22;dP[kk+2]=pz+(Math.random()-.5)*30;
     dV[kk]=Math.cos(a)*sp;dV[kk+1]=16+Math.random()*p*.14;dV[kk+2]=Math.sin(a)*sp;
-    dA[i]=0;dLife[i]=1.1+Math.random()*1.1;dSize0[i]=5+Math.random()*5;dSizeGrow[i]=16+Math.random()*18;
-    dAlphaMax[i]=.5;dDrag[i]=1.7;dGravity[i]=4.2;
+    dA[i]=0;dLife[i]=1.4+Math.random()*1.3;dSize0[i]=8+Math.random()*7;dSizeGrow[i]=22+Math.random()*22;
+    dAlphaMax[i]=.62;dDrag[i]=1.6;dGravity[i]=4.0;dCrash[i]=1;
     FXT.set(base).offsetHSL(0,0,(Math.random()-.5)*.1);
     dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
   }
@@ -21722,18 +21775,19 @@ function crashFx3d(px,pz,py,power,wall,side){
       dP[kk]=px;dP[kk+1]=py+5+Math.random()*14;dP[kk+2]=pz;
       dV[kk]=Math.cos(a)*sp;dV[kk+1]=30+Math.random()*160;dV[kk+2]=Math.sin(a)*sp;
       dA[i]=0;dLife[i]=.28+Math.random()*.22;dSize0[i]=2.2+Math.random()*1.6;dSizeGrow[i]=1.5;
-      dAlphaMax[i]=.95;dDrag[i]=.7;dGravity[i]=14;
+      dAlphaMax[i]=.95;dDrag[i]=.7;dGravity[i]=14;dCrash[i]=1;
       FXT.set('#ffd15a');dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
     }
   }
+  if(p>110)partSpawn(px,py,pz,p);
   crashFxS.shake=Math.max(crashFxS.shake,Math.min(1,p/300));
   crashFxS.jolt=Math.max(crashFxS.jolt,.55);
   crashFxS.pitch=Math.min(.085,p/2600)*(wall?1:.65);
   crashFxS.roll=Math.max(-1,Math.min(1,side||0))*Math.min(.075,p/3200);
   crashFxS.bob=Math.min(9,p*.018);
 }
-function scrapeFx3d(px,pz,py,side){
-  const base=(DUST[BI.n]||'#9a948c');
+function scrapeFx3d(px,pz,side){
+  const py=carY()+2,base=(DUST[BI.n]||'#9a948c');
   let n=14;
   while(n-->0){
     const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=25+Math.random()*60;
@@ -22237,7 +22291,7 @@ function updateShadowBlob(){
   sh.scale.set(62+lift*.28,35+lift*.16,1);
   sh.rotation.set(-Math.PI/2,-car.a,0);sh.material.opacity=.9*air;
 }
-function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAmbientLife(dt);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
+function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateCrashParts(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAmbientLife(dt);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
 const glareEl=document.createElement('div');
 glareEl.style.cssText='position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,252,240,.95) 0%,rgba(255,246,225,.8) 45%,rgba(255,240,215,.55) 100%)';
 aorVig.after(glareEl);let exitFlash=0;
