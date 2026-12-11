@@ -11386,16 +11386,24 @@ window.continueTeamContract=function(){
    Hintergrund echtes Gameplay zu sehen ist. Ohne Physik-, Wertungs- oder Speicherlogik. */
 function menuDemo(dt){
   const n=pts.length;if(n<8)return;
-  if(demoI<0||demoI>=n){demoI=Math.floor(n*(.08+Math.random()*.28));cameraReady=false}
+  /* Kein Rundkurs-Abschluss: Vorher lief der Wagen vom letzten Punkt gerade
+     über die ganze Karte zurück zum Start. Große Lücken behandeln wir wie
+     einen Streckensprung und beginnen dort einen neuen Abschnitt. */
+  const maxSpan=260;
+  const newRun=()=>{demoI=Math.floor(n*(.08+Math.random()*.28));demoD=0;cameraReady=false};
+  const span=()=>{const p=pts[demoI],q=pts[demoI+1];return Math.max(1,Math.hypot(q.x-p.x,q.y-p.y))};
+  if(demoI<0||demoI>=n-1)newRun();
+  if(span()>maxSpan)newRun();
   demoV=Math.min(300,demoV+dt*60);
-  let a=pts[demoI%n],b=pts[(demoI+1)%n];
-  let seg=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+  let a=pts[demoI],b=pts[demoI+1];
+  let seg=span();
   demoD+=demoV*dt;
   let guard=0;
   while(demoD>=seg&&guard++<8){
-    demoD-=seg;demoI=(demoI+1)%n;
-    a=pts[demoI];b=pts[(demoI+1)%n];
-    seg=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+    demoD-=seg;demoI++;
+    if(demoI>=n-1||span()>maxSpan){newRun();a=pts[demoI];b=pts[demoI+1];seg=span();break}
+    a=pts[demoI];b=pts[demoI+1];
+    seg=span();
   }
   const t=Math.min(1,demoD/seg);
   car.x=a.x+(b.x-a.x)*t;car.y=a.y+(b.y-a.y)*t;
@@ -15857,6 +15865,10 @@ function seaMix(x,z,h){
   if(!seaG)return h;const sv=seaAt(x,z);if(sv<=.5)return h;
   const k=sm(.5,1,sv);tSea=k;return h*(1-k)+(seaY-7)*k;
 }
+/* v180: Brücken. Das Gelände unter einem Brückendeck wird abgesenkt, sonst
+   liegt der Boden (Gitterweite ~24 m) über dem Deck und wächst sichtbar durch.
+   Einträge: Mittelpunkt, Höhe der Fahrbahn, Tangente und halbe Abmessungen. */
+const bridgeCuts=[];
 let _tHSegMarks=new Uint32Array(0),_tHSegStamp=0;
 function tH(x,z){
   tCut=0;tSea=0;const cx=Math.floor(x/CS),cz=Math.floor(z/CS);
@@ -15912,6 +15924,15 @@ function tH(x,z){
       const bowl=sm(.90,1.46,e),edge=1-sm(.88,1.42,e),target=q.floor+(q.h0-q.floor)*bowl,mix=edge*roadFade;
       res+=(target-res)*mix;
     }
+  }
+  /* Brücken: Boden unter dem Deck auf Fahrbahnhöhe -3 ziehen (das Deck ist 7
+     dick, der Boden verschwindet also darin) und an den Rändern weich auslaufen. */
+  for(let bi=0;bi<bridgeCuts.length;bi++){
+    const b=bridgeCuts[bi],dx=x-b.x,dz=z-b.z;
+    if(dx*dx+dz*dz>b.r2)continue;
+    const al=dx*b.cx+dz*b.sx,lt=-dx*b.sx+dz*b.cx;
+    const k=(1-sm(b.hl,b.hl+20,Math.abs(al)))*(1-sm(b.hw,b.hw+34,Math.abs(lt)));
+    if(k>0){const floor=b.y+al*b.gr-3;if(res>floor)res+=(floor-res)*k;}
   }
   return riverCarve(x,z,seaMix(x,z,res));
 }
@@ -16182,13 +16203,36 @@ function treeGeo(fc,style='pine'){
       for(let j=0;j<4;j++)limb(0,3.5,0,Math.cos(j*1.57)*.48,.42,Math.sin(j*1.57)*.48,.045,barkLight);
     }
   }else if(style==='acacia'){
-    const wood=new T.Color('#76563a'),leaf1=fc.clone().offsetHSL(.015,0,-.05),leaf2=fc.clone().offsetHSL(.035,.04,.08);
-    trunk(3.8,.16,wood);
-    for(let j=0;j<6;j++){const a=j*Math.PI/3,dx=Math.cos(a),dz=Math.sin(a);limb(0,2.8,0,dx*1.15,1.1,dz*1.15,.09,wood)}
-    // flache, schirmartige Akazienkrone aus mehreren unregelmäßigen Polstern
-    crown(0,4.2,0,1.28,.34,1.08,leaf1,1);
-    for(let j=0;j<7;j++){const a=j*Math.PI*2/7,rr=.82;crown(Math.cos(a)*rr,4.15+(j%2)*.1,Math.sin(a)*rr,.58,.31,.56,j%2?leaf2:leaf1,1)}
-    for(let j=0;j<5;j++){const a=j*2.4;crown(Math.cos(a)*.42,4.43,Math.sin(a)*.42,.3,.18,.28,leaf2,0)}
+    // Afrikanische Akazie: schlanker Stamm, gegabelte Äste und ein breiter,
+    // mehrlagiger Schirm. Die Krone liegt flach über den Ästen.
+    const wood=new T.Color('#6f5237'),woodL=new T.Color('#8a6a48');
+    const leaf1=fc.clone().offsetHSL(.015,0,-.05),leaf2=fc.clone().offsetHSL(.035,.04,.08),leaf3=fc.clone().offsetHSL(-.01,.02,-.02);
+    trunk(4.0,.17,wood);
+    for(let k=0;k<2;k++){
+      const s=k?1:-1;
+      limb(s*.05,3.2,0,s*.72,1.30,.14,.13,wood);
+      limb(s*.64,4.28,.12,s*.34,.62,.20,.09,woodL);
+      limb(s*.52,4.30,-.14,s*.48,.55,-.24,.09,woodL);
+    }
+    const pads=[[0,4.95,0,1.52,.32,1.28],[-1.02,4.85,.16,.86,.29,.78],[1.02,4.87,-.18,.88,.29,.80],[.08,5.02,1.02,.80,.27,.72],[.08,5.02,-1.04,.78,.27,.70],[.54,5.16,.44,.60,.23,.54],[-.54,5.16,-.44,.58,.23,.52]];
+    pads.forEach((v,i)=>crown(v[0],v[1],v[2],v[3],v[4],v[5],[leaf1,leaf2,leaf3][i%3],1));
+    for(let j=0;j<6;j++){const a=j*1.047+.2;crown(Math.cos(a)*1.16,4.70+(j%2)*.12,Math.sin(a)*1.10,.28,.15,.26,j%2?leaf3:leaf2,0)}
+  }else if(style==='baobab'){
+    // Afrikanischer Affenbrotbaum: breiter Flaschenstamm, knorrige Äste und
+    // kleine Blattbüschel nur an den Astspitzen.
+    const wood=new T.Color('#8a6c4c'),woodD=new T.Color('#6f5539'),woodL=new T.Color('#a4835e');
+    const leaf1=fc.clone().offsetHSL(.01,0,-.05),leaf2=fc.clone().offsetHSL(.03,.04,.08);
+    add(new T.CylinderGeometry(.42,1.05,4.6,9,3),2.3,wood,4.6,1);
+    add(new T.CylinderGeometry(.72,1.02,1.3,9,2),.65,woodD,1.3,1);
+    add(new T.CylinderGeometry(.30,.44,1.7,8),5.4,woodL,1.7,0);
+    for(let j=0;j<3;j++){
+      const a=j*2.094+.5,dx=Math.cos(a),dz=Math.sin(a);
+      limb(0,5.95,0,dx*1.02,.92,dz*1.02,.29,wood);
+      limb(dx*.98,6.72,dz*.98,dx*.58,.86,dz*.58,.17,woodL);
+      crown(dx*1.72,7.66+(j%2)*.22,dz*1.72,.60,.30,.54,j%2?leaf1:leaf2,1);
+    }
+    crown(0,7.94,0,.70,.34,.64,leaf1,1);
+    for(let j=0;j<5;j++){const a=j*1.256+.2;crown(Math.cos(a)*1.5,7.52+(j%2)*.2,Math.sin(a)*1.5,.40,.21,.36,j%2?leaf2:leaf1,0)}
   }else if(style==='cactus'){
     const green=fc.clone(),highlight=fc.clone().offsetHSL(.015,-.04,.12),spine=new T.Color('#d8d0a1');
     add(new T.CylinderGeometry(.22,.3,4.3,9,3),2.15,green,4.3,1);
@@ -16510,12 +16554,41 @@ function stdTrees(list,b,fc){
   putI(treeGeo(fcs[1],'meadow-round'),T3[1],1.02,.92,1,.4,TP,1);
   putI(treeGeo(fcs[2],'meadow-layered'),T3[2],1.00,.86,1,.4,TP,1);
 }
+/* v153: Neues Buschmodell. Vorher waren es zwei glatte Kugeln. Jetzt tragen
+   sichtbare Zweige mehrere kantige Blattpolster, unten dunkler, oben heller.
+   Zwei Varianten brechen die Wiederholung auf. */
+function bushGeo(fc,variant){
+  const parts=[],dark=fc.clone().offsetHSL(-.018,-.03,-.085),mid=fc.clone(),light=fc.clone().offsetHSL(.02,.03,.085);
+  const wood=new T.Color(variant?'#6f5a42':'#5e4a36'),woodL=wood.clone().offsetHSL(0,0,.09);
+  const add=(g,y,c,h,dk)=>parts.push([g,y,c,h,dk]);
+  const stems=variant?4:3;
+  for(let j=0;j<stems;j++){
+    const a=j*Math.PI*2/stems+.35,len=1.35+(j%2)*.4,g=new T.CylinderGeometry(.05,.105,len,4);
+    g.translate(0,len/2,0);g.rotateZ(Math.cos(a)*.36);g.rotateX(Math.sin(a)*.36);
+    add(g,.04,j%2?wood:woodL,len,0);
+  }
+  const pads=variant
+    ?[[0,1.28,0,1.12,.76,1.02],[.82,1.02,.20,.78,.62,.72],[-.74,1.14,-.24,.82,.58,.76],[.10,.96,.84,.70,.56,.66],[-.12,1.66,-.26,.64,.54,.60]]
+    :[[0,1.20,0,1.02,.72,.95],[-.68,.98,.24,.76,.58,.70],[.64,1.08,-.28,.72,.60,.68],[.04,1.60,.16,.60,.50,.58]];
+  pads.forEach((v,i)=>{
+    const c=[light,mid,dark][i%3];
+    add(new T.IcosahedronGeometry(1,1).scale(v[3],v[4],v[5]).translate(v[0],0,v[2]),v[1],c,v[4]*2,1);
+  });
+  for(let j=0;j<3;j++){
+    const a=j*2.1+.4,g=new T.ConeGeometry(.05,.55,4);
+    g.translate(0,.28,0);g.rotateZ(Math.cos(a)*.4);g.rotateX(Math.sin(a)*.4);
+    add(g,1.78+(j%2)*.12,j%2?woodL:wood,.55,0);
+  }
+  const g=mgeo(parts);g.userData.isFoliage=1;return g;
+}
 /* Dekoration des Standardwaldes (Büsche, Felsbrocken, Blumen, Leitpfosten). */
 function stdDeco(fc,kd){
   const C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
   const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col(rockHexOf(BI));
   const decoBushes=scat(1400,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
-  putI(mgeo([[new T.IcosahedronGeometry(1,1),.6,bc,1.2,1],[new T.IcosahedronGeometry(.7,1),1,bc.clone().offsetHSL(0,0,.05),1,1]]),decoBushes,.7,1,0,.5,TP,1);
+  const dbA=[],dbB=[];decoBushes.forEach((t,i)=>(i&1?dbB:dbA).push(t));
+  putI(bushGeo(bc,0),dbA,.7,1,0,.5,TP,1);
+  putI(bushGeo(bc,1),dbB,.7,1,0,.5,TP,1);
   const looseRocks=scat(700,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
   putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
   if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(1600,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
@@ -16769,6 +16842,7 @@ function buildCanyonBridge(i,lev){
   const k=Math.max(1,Math.round(span/(2*STEP)));
   const ia=Math.max(0,i-k),ib=Math.min(rh.length-1,i+k);
   const grade=(ib>ia&&rh[ia]!==undefined&&rh[ib]!==undefined)?Math.atan2(rh[ib]-rh[ia],(ib-ia)*STEP):0;
+  bridgeCuts.push({x:p.x,z:p.y,y,cx:Math.cos(p.h),sx:Math.sin(p.h),gr:Math.tan(grade),hl:106,hw:HW+16,r2:(106+40)*(106+40)+(HW+16+40)*(HW+16+40)});
   const g=new T.Group();
   g.position.set(p.x,y,p.y);g.rotation.order='YZX';g.rotation.set(0,-p.h,grade);
   // Decksplatte unter der Fahrbahn: die Straße liegt auf, statt über der Schlucht zu schweben.
@@ -16891,7 +16965,7 @@ function addCanyonRiverRun(b,lo,hi){
   buildCanyonBridge(i,lev);
 }
 function addRivers(){
-  rivers=[];riverSegs=[];riverGrid.clear();
+  rivers=[];riverSegs=[];riverGrid.clear();bridgeCuts.length=0;
   if(pts.length<60)return;
   if(endlessRun){
     /* Vorher entschied nur das Startbiom über Flüsse – lag es im Wald, liefen
@@ -16961,9 +17035,15 @@ function biomeTrees(st,b,fo,fc){
     put(palmParts(greens[1]),pl,1.05,.95,1,.25,null);
     putI(treeGeo(greens[0],'wind'),rg,1.0,.9,1,.3,null,1);
   }else if(st==='desert'){
-    putI(treeGeo(C(nm==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),trees,.82,.76,1,.25,null,1);
+    // Wüste: Kakteen plus einzelne vertrocknete Bäume als Silhouette.
+    const [ca,dr]=split(trees,[.82,.18]);
+    putI(treeGeo(C(nm==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),ca,.82,.76,1,.25,null,1);
+    putI(treeGeo(C(nm==='Wüste'?'#7a6650':'#6b5a4a'),'dead'),dr,1.02,.8,1,.3,null,1);
   }else if(st==='savanna'){
-    putI(treeGeo(C('#8f9a3e'),'acacia'),trees,1.02,.98,1,.3,null,1);
+    // Savanne: Akazien und Baobabs gemischt.
+    const [ac,ba]=split(trees,[.62,.38]);
+    putI(treeGeo(C('#8f9a3e'),'acacia'),ac,1.02,.98,1,.3,null,1);
+    putI(treeGeo(C('#8a9a44'),'baobab'),ba,1.08,.86,1,.3,null,1);
   }
 }
 /* Büsche, Felsen, Blumen und Gräser eines Biomstils (ohne Bäume). */
@@ -16971,7 +17051,7 @@ function biomeDeco(st,fc,kd){
   const C=x=>col(x),P=T;
   const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
-  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,3.2,'Buschwerk');put([[Ic(1,1).scale(1,.75,1),.6,colr,1.2,1],[Ic(.7,1).translate(.6,0,.2),.5,colr.clone().offsetHSL(0,0,.05),1,1]],list,.7,1,cast?1:0,.5,null)};
+  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,3.2,'Buschwerk');const A=[],B=[];list.forEach((t,i)=>(i&1?B:A).push(t));putI(bushGeo(colr,0),A,.7,1,cast?1:0,.5,null,1);putI(bushGeo(colr,1),B,.7,1,cast?1:0,.5,null,1)};
   const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,3.5,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
 
   if(st==='volcano'){
@@ -18190,6 +18270,123 @@ function addMicroLandscapeProps(){
     const slag=spots(76,HW+14,HW+112,12);
     for(const q of slag)addSolidCollider(q.x,q.z,Math.max(3.4,2.5*q.scale),'Schlacke',{soft:true});
     mesh(new T.DodecahedronGeometry(1,0),mat,slag,{sx:3.1,sy:2.3,sz:2.8,jx:true,jz:true,lift:1,colors:['#393433','#514039','#74503e','#8a5b42']});
+  }
+  /* ===== v152: Zusätzliche Assets für jedes Biom =====
+     Jedes Biom bekommt zwei bis vier eigene Kleindetails. Alle Teile laufen als
+     InstancedMesh; zusammengesetzte Formen teilen sich einen Vertex-Color-
+     Werkstoff. Dadurch kostet die zusätzliche Vegetation nur wenige Draw-Calls. */
+  const C=x=>new T.Color(x);
+  const cylG=(a,b,h,n)=>new T.CylinderGeometry(a,b,h,n||6);
+  const coneG=(r,h,n)=>new T.ConeGeometry(r,h,n||5);
+  const icoG=(r,d)=>new T.IcosahedronGeometry(r,d==null?1:d);
+  const sphG=(r,w,h)=>new T.SphereGeometry(r,w||7,h||5);
+  const boxG=(a,b,c)=>new T.BoxGeometry(a,b,c);
+  const matV=new T.MeshLambertMaterial({color:'#ffffff',flatShading:true,vertexColors:true});
+  const piece=(g,y,c,h,dk)=>[g,y,C(c),h||1,dk||0];
+  const putParts=(list,parts,opt)=>{if(!list.length)return;mesh(mgeo(parts),matV,list,Object.assign({colors:['#ffffff']},opt||{}))};
+
+  // Baumstümpfe mit Wurzelteller und Stockausschlag.
+  if(['Wald','Herbstwald','Dschungel','Sumpf','Toskana'].includes(name)){
+    const list=spots(name==='Dschungel'?18:14,HW+20,HW+140,17);
+    for(const q of list)addSolidCollider(q.x,q.z,3.2,'Baumstumpf',{soft:true});
+    const parts=[piece(cylG(.95,.8,3.4,7),1.7,'#6b4f36',3.4,1),piece(cylG(1.02,1.02,.22,7),3.5,'#b09a76',.22,0)];
+    for(let k=0;k<4;k++){const g=cylG(.16,.3,1.3,4);g.translate(0,.65,0);g.rotateZ(1.15);g.rotateY(k*1.57);parts.push(piece(g,.3,'#7a5b3e',1.3,0))}
+    putParts(list,parts);
+  }
+  // Farnbüschel aus geneigten Wedeln.
+  if(['Wald','Herbstwald','Dschungel','Sumpf','Highlands','Toskana','Küste'].includes(name)){
+    const list=spots(name==='Dschungel'?40:name==='Wald'?30:18,HW+15,HW+95,9);
+    const parts=[];
+    for(let k=0;k<7;k++){const g=coneG(.26,2.7,4);g.translate(0,1.35,0);g.rotateZ(.95);g.rotateY(k*.897);parts.push(piece(g,.1,'#4f7c3d',2.7,0))}
+    parts.push(piece(icoG(.5,0),.3,'#3f6333',1,1));
+    putParts(list,parts);
+  }
+  // Steinmännchen als Wegweiser im Hochgebirge.
+  if(['Berge','Hochgebirge','Alpenpässe','Highlands','Schnee','Eissee'].includes(name)){
+    const list=spots(10,HW+18,HW+130,20);
+    for(const q of list)addSolidCollider(q.x,q.z,3.4,'Steinmännchen',{soft:true});
+    putParts(list,[piece(icoG(.95,0).scale(1.15,.55,1),.45,'#8c9498',1,1),piece(icoG(.68,0).scale(1.1,.6,1),1.0,'#9aa2a4',1,1),piece(icoG(.44,0).scale(1,.9,1),1.4,'#a7afaf',1,1)]);
+  }
+  // Schneewehen und treibende Eisschollen.
+  if(name==='Schnee'||name==='Eissee'){
+    const list=spots(30,HW+14,HW+120,12);
+    mesh(icoG(1,0),mat,list,{sx:2.9,sy:.85,sz:2.4,jx:true,jz:true,lift:.4,colors:['#f2f8fa','#e6f0f4','#dbe9ef']});
+    if(name==='Eissee'){
+      const fl=spots(22,HW+18,HW+120,14),g=cylG(1,1.06,.42,7);g.translate(0,.3,0);
+      mesh(g,mat,fl,{sx:3.3,sy:1,sz:2.7,jx:true,jz:true,colors:['#cfe8ef','#b8dce8','#e6f4f7']});
+    }
+  }
+  // Trockene, dornige Sträucher in heißen und kargen Biomen.
+  if(['Wüste','Roter Canyon','Savanne','Highlands'].includes(name)){
+    const list=spots(24,HW+18,HW+130,13),parts=[];
+    for(let k=0;k<9;k++){const g=coneG(.09,1.5,4);g.translate(0,.75,0);g.rotateZ(1.05);g.rotateY(k*.698);parts.push(piece(g,.05,k%2?'#8a7a4a':'#9c8a55',1.5,0))}
+    putParts(list,parts);
+  }
+  // Felsenpfeiler (Hoodoos) mit breitem Sockel und Deckel.
+  if(['Roter Canyon','Wüste','Hochgebirge','Alpenpässe'].includes(name)){
+    const list=spots(name==='Roter Canyon'?16:9,HW+40,HW+230,26);
+    for(const q of list)addSolidCollider(q.x,q.z,4.4,'Felsenpfeiler',{soft:true});
+    const a=name==='Roter Canyon'?'#a4623e':name==='Wüste'?'#b58a58':'#7d878d';
+    putParts(list,[piece(cylG(1.9,2.9,7,6),3.5,a,7,1),piece(cylG(1.1,1.5,4,6),9,a,4,1),piece(cylG(2.1,2.1,.9,6),11.1,'#8d5136',.9,1)]);
+  }
+  // Termitenhügel in der Savanne.
+  if(name==='Savanne'){
+    const list=spots(12,HW+30,HW+180,24);
+    for(const q of list)addSolidCollider(q.x,q.z,3.8,'Termitenhügel',{soft:true});
+    putParts(list,[piece(coneG(1.8,4.6,7),2.3,'#a4794e',4.6,1),piece(coneG(.7,2.2,5).translate(.9,0,.3),1.1,'#8e6742',2.2,1),piece(coneG(.6,1.8,5).translate(-.8,0,-.2),.9,'#b08858',1.8,1)]);
+  }
+  // Strohballen am Feldrand der Toskana.
+  if(name==='Toskana'){
+    const list=spots(9,HW+36,HW+190,26),g=cylG(1.25,1.25,2.9,8);g.rotateZ(Math.PI/2);g.translate(0,1.3,0);
+    for(const q of list)addSolidCollider(q.x,q.z,2.8,'Strohballen',{soft:true});
+    mesh(g,mat,list,{colors:['#d9bc6a','#cbaa58','#e2c97c']});
+  }
+  // Seerosen und Blüten auf feuchten Böden.
+  if(name==='Sumpf'||name==='Dschungel'){
+    const list=spots(name==='Sumpf'?26:16,HW+20,HW+120,10);
+    mesh(cylG(1.5,1.5,.14,8),mat,list,{sx:1.2,sy:1,sz:1,jx:true,jz:true,lift:.5,colors:['#4c7a3e','#5c8a44','#6b944a']});
+    mesh(sphG(.32,6,4),mat,list,{lift:1,colors:['#f2a0cc','#f7d7e8','#ff8fb3']});
+  }
+  // Abgestorbene Bäume als Totholz in kargen und kalten Biomen.
+  if(['Sumpf','Vulkan','Highlands','Schnee','Eissee','Herbstwald'].includes(name)){
+    const list=spots(12,HW+20,HW+140,22);
+    for(const q of list)addSolidCollider(q.x,q.z,4,'Totholz');
+    const parts=[piece(cylG(.42,.62,6.4,6),3.2,'#5a4a3e',6.4,1)];
+    for(let k=0;k<4;k++){const g=cylG(.12,.22,2.3,4);g.translate(0,1.15,0);g.rotateZ(1.12);g.rotateY(k*1.6+.4);parts.push(piece(g,2.2+k*.9,'#6b5747',2.3,0))}
+    putParts(list,parts);
+  }
+  // Obsidianscherben und glühende Schlote im Vulkan.
+  if(name==='Vulkan'){
+    const list=spots(30,HW+16,HW+120,12),g=coneG(.65,3.2,4);g.translate(0,1.6,0);
+    mesh(g,mat,list,{jx:true,jz:true,colors:['#2f2b2c','#413837','#5a4643']});
+    const vents=spots(10,HW+24,HW+150,30),glow=new T.MeshBasicMaterial({color:'#ff6a22'});
+    mesh(cylG(1.7,2,.7,7),mat,vents,{sx:1.4,sy:1,sz:1.4,colors:['#3a3230','#4a3c37']});
+    mesh(cylG(.95,.95,.14,7),glow,vents,{sx:1.3,sy:1,sz:1.3,lift:.72,colors:['#ffffff']});
+  }
+  // Moosige Steinruinen im Dschungel.
+  if(name==='Dschungel'){
+    const list=spots(7,HW+34,HW+170,30);
+    for(const q of list)addSolidCollider(q.x,q.z,4.5,'Ruine');
+    putParts(list,[piece(boxG(5.2,1.1,4.4),.55,'#6c7060',1.1,1),piece(boxG(1.4,5.2,1.4).rotateZ(.12),3.2,'#7d8168',5.2,1),piece(boxG(1.2,2.2,1.2).rotateX(.18),1.4,'#61665a',2.2,1),piece(icoG(1,0).scale(1.5,.5,1.3),1.2,'#4f7a45',1,1)]);
+  }
+  // Muscheln und Kiesel am Küstensaum.
+  if(name==='Küste'){
+    const list=spots(30,HW+14,HW+90,10);
+    mesh(sphG(.55,6,4).scale(1.2,.45,1).translate(0,.2,0),mat,list,{jx:true,jz:true,colors:['#eee4cf','#f4e5dc','#d9d0c0']});
+    const peb=spots(26,HW+12,HW+80,9);
+    mesh(icoG(1,0),mat,peb,{sx:1.5,sy:.9,sz:1.2,jx:true,jz:true,lift:.3,colors:pal.stone});
+  }
+  // Torfstapel in den Highlands.
+  if(name==='Highlands'){
+    const list=spots(8,HW+28,HW+150,24),parts=[];
+    for(let r=0;r<2;r++)for(let k=0;k<3;k++){const g=boxG(1.35,.62,1);g.translate((k-1)*1.5,0,(r-.5)*1.15);parts.push(piece(g,.31+r*.62,'#5a4632',.62,1))}
+    for(const q of list)addSolidCollider(q.x,q.z,3,'Torfstapel',{soft:true});
+    putParts(list,parts);
+  }
+  // Laubhaufen im Wald und Herbstwald.
+  if(name==='Wald'||name==='Herbstwald'){
+    const list=spots(18,HW+16,HW+100,12),g=icoG(1,0);g.scale(1.6,.42,1.3);
+    mesh(g,mat,list,{sx:1.4,sy:1,sz:1.3,jx:true,jz:true,lift:.2,colors:name==='Herbstwald'?['#a85a2c','#c67b34','#8f4a28']:['#7d6a3e','#94763f','#6b7238']});
   }
   // Kleine, seltene Streckenrand-Serviceobjekte: Kisten und Fässer, nicht in der Fahrspur.
   const service=spots(12,HW+24,HW+76,28);
@@ -21717,40 +21914,68 @@ function riverMat(){const k=BI.n==='Vulkan'?'lava':(BI.ice||BI.n==='Schnee')?'ic
   const o={map:wTex(k==='lava'?'#ff6a1a':k==='ice'?'#8fb4c6':'#2f6a8c',k==='lava'?'#ffd27a':'#bcd8e8'),transparent:true,opacity:k==='lava'?1:.88,side:T.DoubleSide};return rvC[k]||(rvC[k]=k==='lava'?new T.MeshBasicMaterial(o):new T.MeshLambertMaterial(o))}
 let fallM=null,radT=null;
 const fallFoamMat=new T.MeshBasicMaterial({color:'#e8f6ff',transparent:true,opacity:.3,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false}),fallFoam=[];
-function fallMat(){return fallM||(fallM=new T.MeshLambertMaterial({map:wTex('#a9cfe0','#e4f2f8'),transparent:true,opacity:.8,depthWrite:false,side:T.DoubleSide}))}
+function fallMat(){if(fallM)return fallM;const tx=wTex('#a9cfe0','#e4f2f8');tx.repeat.set(1.5,2.5);return fallM=new T.MeshBasicMaterial({map:tx,transparent:true,opacity:.86,depthWrite:false,side:T.DoubleSide})}
 function radTex(){if(radT)return radT;const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return radT=new T.CanvasTexture(c)}
-/* Wasserfall (v151): gestaffeltes Felsmassiv mit Simsen und Findlingen, drei
-   Wasserstrahlen, Gischtkante und Ring im Becken. Die Felsen sind zu einer
-   Geometrie mit Vertexfarben verschmolzen, die Strahlen teilen sich das
-   animierte Wasser-Material. Jeder Fall merkt sich seine Position, damit der
-   Motorraum-Sound ihn später orten kann. */
-function waterfall(i,s){const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h),g=new T.Group(),R=[];
-  const rock=h=>new T.Color(h);
-  const bx=(w,h,d,x,y,z,rz,c)=>{const q=new T.BoxGeometry(w,h,d);if(rz)q.rotateZ(rz);q.translate(x,y,z);R.push([q,0,c])};
+/* Wasserfall (v180): Der Fels sitzt im Gelände. Mehrere unregelmäßige Blöcke
+   bilden einen Hang, der unter die Erde reicht und über eine Schutthalde
+   ausläuft. Das Wasser fällt als gekrümmte, nach unten breiter werdende Bahn
+   aus einer Kerbe in ein unregelmäßiges Becken mit Gischt und Steinen. */
+function waterfall(i,s){
+  const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h),g=new T.Group(),R=[];
+  const C=(h,k)=>new T.Color(h).multiplyScalar(k||1);
+  const bx=(w,h,d,x,y,z,c,rz,rx)=>{const q=new T.BoxGeometry(w,h,d);if(rx)q.rotateX(rx);if(rz)q.rotateZ(rz);q.translate(x,y,z);R.push([q,0,c])};
   const ico=(sx,sy,sz,x,y,z,c)=>{const q=new T.IcosahedronGeometry(1,0);q.scale(sx,sy,sz);q.rotateY(Math.random()*6.283);q.translate(x,y,z);R.push([q,0,c])};
-  /* Felsmassiv: hohe Rückwand, zwei Flanken, zwei Simse und ein Sockel */
-  bx(80,116,42,0,58,-2,0,rock('#5f635a'));
-  bx(34,98,36,-36,47,2,.07,rock('#6c7066'));
-  bx(30,86,32,35,41,6,-.08,rock('#666a60'));
-  bx(60,12,20,0,98,10,0,rock('#757a6e'));
-  bx(46,9,18,-6,78,12,.03,rock('#6a6e63'));
-  bx(52,26,26,4,14,16,0,rock('#575b52'));
-  ico(15,11,13,-30,10,33,rock('#71756a'));
-  ico(12,9,11,28,8,35,rock('#686c61'));
-  ico(8,6,7,-8,6,31,rock('#7b7f73'));
-  ico(5,4,5,16,5,39,rock('#73776b'));
+  /* Hangseite und Bodenhöhe aus dem Gelände lesen, damit der Fels nicht schwebt. */
+  const off=HW+170;
+  const spot=(lt,of)=>{const x=p.x-fz*lt+fx*of,z=p.y+fx*lt+fz*of,y=(typeof tH==='function')?tH(x,z):NaN;return{x,z,y:Number.isFinite(y)?y:(rh[i]||0)}};
+  /* Abstand zur Strecke: bei engen Kehren kann die Straße näher kommen. Dann
+     lieber die andere Seite nehmen oder den Fall ganz weglassen. */
+  const clear=lt=>{let m=1e9;for(let j=0;j<pts.length;j+=4){const q=pts[j];if(!q)continue;const dx=p.x-fz*lt-q.x,dz=p.y+fx*lt-q.y,d=dx*dx+dz*dz;if(d<m)m=d}return Math.sqrt(m)};
+  const cA=clear(off),cB=clear(-off);
+  if(Math.max(cA,cB)<64)return;
+  const side=(cA>=64&&(cB<64||cA>=cB))?1:-1;
+  const base=spot(side*off,0);
+  const gy=Math.min(base.y,spot(side*off-52,34).y,spot(side*off+52,34).y,spot(side*off,78).y);
+  const n=typeof BI!=='undefined'&&BI?BI.n:'Wald',mossy=n==='Dschungel'||n==='Wald'||n==='Herbstwald';
+  const r0=mossy?'#8a8f7e':n==='Berge'?'#90948c':'#868b81';
+  /* 1. Felsvorsprung: breite Wand, zwei Flanken, Krone und lose Blöcke.
+     Der Sockel reicht unter die Erde, damit an Hängen keine Lücke entsteht. */
+  bx(20,32,14,-9,10,2,C(r0),.04,-.04);
+  bx(16,27,13,10,8,3.5,C(r0,1.04),-.05,-.03);
+  bx(11,21,12,20,5,5.5,C(r0,.95),-.16);
+  bx(10,18,11,-21,4,4.5,C(r0,.9),.18);
+  bx(38,4,16,0,27.5,1,C(r0,1.1));
+  bx(11,3,10,-12,21,6,C(r0,1.04),.06);
+  bx(9,3,9,12,17,7,C(r0,.98),-.05);
+  ico(8,6,7,17,2,13,C(r0,1.0));
+  ico(7,5,6,-18,1.5,14,C(r0,.92));
+  /* Nasse Streifen auf der Wand hinter dem Wasser */
+  bx(3,16,1.6,-2,8,9.2,C('#48524a'));
+  bx(2,11,1.6,3,6,9.3,C('#525c52'));
   const rm=new T.Mesh(mgeo(R),VM(0));rm.castShadow=true;rm.receiveShadow=true;g.add(rm);
-  /* Wasser: breiter Hauptstrahl plus zwei schmalere Arme, davor das Becken */
+  /* 2. Wasser: schmale Bahn, unten breiter, mit Überlaufkante */
   const wm=fallMat();
-  const sheet=(w,h,x,y,z,rz)=>{const f=new T.Mesh(new T.PlaneGeometry(w,h),wm);f.position.set(x,y,z);if(rz)f.rotation.z=rz;g.add(f)};
-  sheet(18,104,0,52,20.5);sheet(8,78,-12,42,20.9,.05);sheet(6.5,60,11.5,34,21.2,-.05);
-  const pl=new T.Mesh(new T.CircleGeometry(34,28),riverMat());pl.rotation.x=-Math.PI/2;pl.position.set(0,.9,47);g.add(pl);
-  /* Gischt: Ring im Becken, Schaumkante am Fuß, aufsteigende Schwaden */
-  const ring=new T.Mesh(new T.RingGeometry(26,36,30,1),fallFoamMat);ring.rotation.x=-Math.PI/2;ring.position.set(0,1.35,47);g.add(ring);fallFoam.push(ring);
-  for(let k=0;k<3;k++){const f=new T.Mesh(new T.PlaneGeometry(20-k*4,9-k*2),fallFoamMat);f.position.set((k-1)*1.5,4.6-k*1.2,21.2+k*.9);g.add(f);fallFoam.push(f)}
-  for(let k=0;k<6;k++){const sp=new T.Sprite(new T.SpriteMaterial({map:radTex(),color:'#ffffff',transparent:true,opacity:.3,depthWrite:false}));sp.scale.set(26+k*5,26+k*5,1);sp.position.set(k%2?12:-12,4+k*5,29+(k%3)*4);sp.userData.b0=sp.position.y;g.add(sp);mist.push(sp)}
-  place(g,i,s*(HW+170),0);g.rotation.y=Math.atan2(s*fz,-s*fx);
-  falls.push({x:g.position.x,z:g.position.z});
+  const sheet=(w,h,x,y,z,rz)=>{const geo=new T.PlaneGeometry(w,h,3,10),pos=geo.attributes.position;
+    for(let k=0;k<pos.count;k++){const vx=pos.getX(k),ty=pos.getY(k)/h+.5;
+      pos.setX(k,vx*(.62+.38*ty));pos.setZ(k,(1-ty)*(1-ty)*h*.075)}
+    geo.computeVertexNormals();const f=new T.Mesh(geo,wm);f.position.set(x,y,z);if(rz)f.rotation.z=rz;g.add(f)};
+  sheet(9,26,0,13,9.6);
+  sheet(3.5,16,-5,8,9.9,.03);
+  sheet(3,14,5,7,10.1,-.04);
+  const lip=new T.Mesh(new T.PlaneGeometry(9,3.4,2,1),wm);lip.rotation.x=-1.2;lip.position.set(0,26.6,6.4);g.add(lip);
+  /* 3. Becken: unregelmäßiger Rand, Gischt und Steine */
+  const pg=new T.CircleGeometry(9,18),pp=pg.attributes.position;
+  for(let k=1;k<pp.count;k++){const vx=pp.getX(k),vz=pp.getY(k),a=Math.atan2(vz,vx),r=.78+.36*Math.abs(Math.sin(a*3.1+1.7));pp.setX(k,vx*r);pp.setY(k,vz*r)}
+  const pl=new T.Mesh(pg,riverMat());pl.rotation.x=-Math.PI/2;pl.position.set(0,.25,17);g.add(pl);
+  const ring=new T.Mesh(new T.RingGeometry(4.4,9,22,1),fallFoamMat);ring.rotation.x=-Math.PI/2;ring.position.set(0,.5,17);g.add(ring);fallFoam.push(ring);
+  const foot=new T.Mesh(new T.PlaneGeometry(12,6,1,1),fallFoamMat);foot.position.set(0,1.2,11.6);g.add(foot);fallFoam.push(foot);
+  ico(3,2.2,3,-10.5,1.2,15,C(r0,.9));
+  ico(2.6,2,2.6,9.5,1,16,C(r0,1.02));
+  ico(2.6,1.8,2.6,-4,1,24,C(r0,.92));
+  /* 4. Nebel am Fuß */
+  for(let k=0;k<3;k++){const sp=new T.Sprite(new T.SpriteMaterial({map:radTex(),color:'#ffffff',transparent:true,opacity:.24,depthWrite:false}));sp.scale.set(7+k*2.5,7+k*2.5,1);sp.position.set(k%2?3.5:-3.5,2.5+k*3,14+(k%2)*2);sp.userData.b0=sp.position.y;g.add(sp);mist.push(sp)}
+  g.position.set(base.x,gy,base.z);g.rotation.y=Math.atan2(side*fz,-side*fx);
+  propG.add(g);falls.push({x:base.x,z:base.z});
 }
 const puddleM=new T.MeshBasicMaterial({color:'#0e2236',transparent:true,opacity:.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}),
   shaftM=new T.MeshBasicMaterial({map:grT,color:'#ffe2a8',transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false}),
@@ -21791,6 +22016,7 @@ function updateSplash(dt){const on=wet>.05&&!(pts[idx]&&pts[idx].cv),fx=Math.cos
   for(const a of['position','aCol','aS','aA'])spG.attributes[a].needsUpdate=true}
 function updateFlow(t,dt){for(const x of flowT)x.offset.y-=dt*.35;
   fallFoamMat.opacity=.26+.1*Math.sin(t*2.1)+.05*Math.sin(t*5.7);
+  if(fallM)fallM.color.copy(skyU.hor.value).lerp(FXT.set('#ffffff'),.4);
   mist.forEach((m,k)=>{m.material.opacity=.28+.12*Math.sin(t*1.7+k*2);m.position.y=(m.userData.b0!==undefined?m.userData.b0:5+k*4)+Math.sin(t+k)*2});
   const a=dripG.attributes.position;if(a){for(let k=0;k<dripPts.length;k++){const d=dripPts[k];a.array[k*3]=d.x;a.array[k*3+1]=d.b+104-((t*70+d.ph)%104);a.array[k*3+2]=d.z}a.needsUpdate=true}
   const ty=tod===0?1:tod===1?.5:0;shaftM.opacity=.2*ty;holeM.opacity=.9*ty;floorM.opacity=.25*ty}
@@ -21940,8 +22166,11 @@ function updateExitGlow(){
    Formen: Gipfel mit Schneekappen, Tafelberge, Dünen, Palmen, Akazien,
    Zypressen, Nadelbaumreihen, Vulkankegel mit Rauch, Eisrücken. */
 const HZ=new T.Color('#f6dcc4'),HZC=new T.Color('#c3d2dc'),bgMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,depthWrite:false}),bgG=new T.Group();
-const disc=new T.Mesh((()=>{const g=new T.CircleGeometry(5200,32);g.rotateX(-Math.PI/2);return g})(),new T.MeshBasicMaterial({fog:false}));
-bgG.add(disc);S.add(bgG);let bgM=null,bgBlend=null,bgY=0;const gcol=new T.Color('#789');
+/* v180: Keine Grundscheibe mehr unter der Kulisse. Die helle Scheibe lag 140–210 m
+   unter dem Auto und schnitt auf Abfahrten alles Gelände darunter ab – man sah
+   statt des Tals nur eine weiße Fläche. Der Himmelsdom deckt den Bereich unter
+   dem Horizont jetzt allein ab (gleiche Farbe, immer hinter dem Gelände). */
+S.add(bgG);let bgM=null,bgBlend=null,bgY=0;const gcol=new T.Color('#789');
 const BGC={
   'Wald':{g:'#5f8a5a',k:'forest',far:['#94a9ae',900,1500],mid:['#4c6f58',380,760],near:['#31503b',90,200]},
   'Küste':{g:'#6f9b9c',k:'coast',far:['#9fb9c2',700,1200],mid:['#73938a',280,560],near:['#5b7a72',70,150]},
@@ -22249,7 +22478,7 @@ function lighting(ic,wx,y){
   const inCaveNow=!!(caves||[]).find(c=>idx>=c.s&&idx<=c.e);dome.visible=ic<.96||inCaveNow;dome.position.copy(cam3.position);gu.t.value=performance.now()*.001;{const lp=.86+.14*Math.sin(gu.t.value*2.3);for(const m of lavaMats)m.color.setScalar(lp)}
   const lf=(tod===1?.7:tod===2?.28:wx?.85:1)*(1-.22*ic);
   bgMat.color.lerp(cc(tod===1?'#e0a58c':tod===2?'#2c3550':wx?'#c4a49a':'#e4e8ec'),smooth);
-  lightMixColor.copy(gcol).multiplyScalar(lf);disc.material.color.copy(skyU.hor.value).lerp(lightMixColor,.12);
+  lightMixColor.copy(gcol).multiplyScalar(lf);
   /* Die Kulisse nutzt eigene Materialien (wegen der Überblendung). Sie müssen
      die Tageszeit-Tönung von bgMat mitbekommen, sonst leuchten die Berge nachts. */
   if(bgM&&bgM.material!==bgMat)bgM.material.color.copy(bgMat.color);
