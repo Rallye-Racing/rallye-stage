@@ -1238,7 +1238,6 @@ window.pauseGiveUp=function(){
 let gfxAntialias=null,activeGfxAntialias=null; // null = automatische Geräteerkennung; WebGL-AA wird beim Rendererstart gesetzt
 let gfxAdvancedLighting=false; // Raytracing-inspirierte Echtzeitbeleuchtung mit weichen Lichtübergängen
 let gfxRenderScale=1,gfxFpsCap=0,gfxViewDist=1,gfxPropDensity=1,gfxAutoQ=true,gfxShowFps=false; // v85
-let gfxToon=false; // v180: Test – Cel-Shading (Cartoon-Look)
 /* v48: Visuelle Extras – jedes einzeln in den Grafikeinstellungen schaltbar */
 const FXHEAVY=!((navigator.hardwareConcurrency||4)<=4||(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches));
 let gfxSharp=FXHEAVY?1:0; // 0 Standard, 1 Scharf, 2 Maximal (Render-Auflösung)
@@ -1279,7 +1278,6 @@ try{
   const aa=localStorage.getItem('rallyGfxAntialias');
   if(aa==='1')gfxAntialias=true;else if(aa==='0')gfxAntialias=false;
   gfxAdvancedLighting=localStorage.getItem('rallyGfxAdvancedLighting')==='1';
-  gfxToon=localStorage.getItem('rallyToon')==='1'||/[?&]toon=1/.test(location.search);
   gfxShadowRes=[0,512,1024,2048,4096].includes(sr)?sr:2048;
   gfxShadowDist=Math.max(100,Math.min(2000,Number(localStorage.getItem('rallyGfxShadowDist')??300)||300));
   gfxGrassDist=Number(localStorage.getItem('rallyGfxGrassDist')??960);
@@ -1378,7 +1376,6 @@ function persistOptionsSettings(){
     localStorage.setItem('rallyGfxGrassDensity',String(gfxGrassDensity));
     localStorage.setItem('rallyGfxAntialias',gfxAntialias===null?'auto':(gfxAntialias?'1':'0'));
     localStorage.setItem('rallyGfxAdvancedLighting',gfxAdvancedLighting?'1':'0');
-    localStorage.setItem('rallyToon',gfxToon?'1':'0');
     localStorage.setItem('rallyGfxFx',JSON.stringify(FXC));
     localStorage.setItem('rallyGfxSharp',String(gfxSharp));
     localStorage.setItem('rallyCamDist',String(camDistScale));
@@ -1458,7 +1455,6 @@ window.setGfxFromUI=function(kind,value){
   if(gxExtraSet(kind,v))return;
   if(kind==='sharp'){gfxSharp=Math.max(0,Math.min(2,Math.round(v)));qMul=1;persistOptionsSettings();if(typeof resize==='function')resize();return}
   if(typeof kind==='string'&&kind.startsWith('fx:')){const fk=kind.slice(3);if(fk in FXC){FXC[fk]=!!v;persistOptionsSettings();if(typeof window.applyGfxSettings==='function')window.applyGfxSettings('fx')}return;}
-  if(kind==='toon'){gfxToon=!!v;persistOptionsSettings();if(typeof window.applyToonLook==='function')window.applyToonLook();return}
   if(kind==='antialias'){gfxAntialias=!!v;persistOptionsSettings();if(typeof window.updateGfxAAUI==='function')window.updateGfxAAUI();return;}
   if(kind==='advancedLighting'){gfxAdvancedLighting=!!v;persistOptionsSettings();if(typeof window.applyGfxSettings==='function')window.applyGfxSettings('advancedLighting');const info=document.getElementById('gfxAdvancedInfo');if(info)info.textContent=gfxAdvancedLighting?(LANG==='en'?'Advanced lighting is on: smoother light transitions, ambient bounce and cinematic highlight response. This is not hardware ray tracing.':'Erweiterte Beleuchtung ist aktiv: weichere Lichtübergänge, Umgebungsaufhellung und filmische Lichtreaktion. Kein echtes Hardware-Raytracing.'):(LANG==='en'?'Advanced lighting is off. The standard lighting profile is active.':'Erweiterte Beleuchtung ist aus. Die Standardbeleuchtung ist aktiv.');return;}
   if(kind==='shadowRes')gfxShadowRes=[0,512,1024,2048,4096][Math.max(0,Math.min(4,Math.round(v)))];
@@ -1472,7 +1468,7 @@ window.setGfxFromUI=function(kind,value){
   if(kind!=='cam'&&typeof window.applyGfxSettings==='function')window.applyGfxSettings(kind);
 };
 window.resetGfxSettings=function(){
-  gfxShadowRes=2048;gfxShadowDist=300;gfxGrassDist=960;gfxGrassDensity=100;gfxAntialias=null;gfxAdvancedLighting=false;gfxToon=false;if(typeof window.applyToonLook==='function')window.applyToonLook();gfxRenderScale=1;gfxFpsCap=0;gfxViewDist=1;gfxPropDensity=1;gfxAutoQ=true;gfxShowFps=false;if(gxFpsEl)gxFpsEl.style.display='none';FXRESET();persistOptionsSettings();
+  gfxShadowRes=2048;gfxShadowDist=300;gfxGrassDist=960;gfxGrassDensity=100;gfxAntialias=null;gfxAdvancedLighting=false;gfxRenderScale=1;gfxFpsCap=0;gfxViewDist=1;gfxPropDensity=1;gfxAutoQ=true;gfxShowFps=false;if(gxFpsEl)gxFpsEl.style.display='none';FXRESET();persistOptionsSettings();
   if(typeof window.applyGfxSettings==='function')window.applyGfxSettings();
   window.openGfxSettings();
 };
@@ -7613,8 +7609,7 @@ window.openGfxSettings=function(){
     sl('gxVd','vd','view',50,125,5,Math.round(gfxViewDist*100),Math.round(gfxViewDist*100)+' %',L('View distance (fog)','Sichtweite (Nebel)'))+
     sl('gxPd','pd','props',25,150,25,Math.round(gfxPropDensity*100),Math.round(gfxPropDensity*100)+' %',L('Rocks & flowers (next race)','Felsen & Blumen (ab nächstem Rennen)'))+
     '<div class="gx-h"><span>'+L('Sharpness','Bildschärfe')+'</span></div><div class="gx-r">'+[L('Standard','Standard'),L('Sharp','Scharf'),L('Maximum','Maximal')].map((t,i)=>seg('sharp',i,gfxSharp,t)).join('')+'</div>'+
-    '<div class="gx-h"><span>'+L('Visual extras','Visuelle Extras')+'</span></div><div class="gx-r">'+FXK.map(k=>ch(FXC[k],'fx:'+k,FS[k][LANG==='en'?0:1])).join('')+ch(gfxToon,'toon',L('🎨 Cartoon (cel shading)','🎨 Cartoon-Look (Cel-Shading)'))+'</div>'+
-    '<p class="gx-n">'+L('Test: hard light steps and stronger colours for a comic look. Switch it off again at any time.','Test: harte Lichtstufen und kräftigere Farben für einen Comic-Look. Jederzeit wieder abschaltbar.')+'</p>'+
+    '<div class="gx-h"><span>'+L('Visual extras','Visuelle Extras')+'</span></div><div class="gx-r">'+FXK.map(k=>ch(FXC[k],'fx:'+k,FS[k][LANG==='en'?0:1])).join('')+'</div>'+
     '</div></details>'+
     '<div style="display:flex;gap:8px"><button class="btn sec" onclick="resetGfxSettings()">'+L('Reset','Zurücksetzen')+'</button><button class="btn" onclick="finishGfxSettings()">'+L('Done','Fertig')+'</button></div><button class="btn sec" onclick="openSettings()">'+L('Back','Zurück')+'</button>');
 };
@@ -22839,50 +22834,7 @@ function blurAmount(){
   return k*k*(3-2*k);
 }
 
-/* ===== v180: Cel-Shading-Test (Cartoon-Look) =====
-   Der direkte Lichtanteil wird in drei harte Stufen gelegt, die Farben werden
-   etwas kräftiger. Das läuft über onBeforeCompile, damit alle vorhandenen
-   Materialien (Lambert, Phong, Standard) unverändert weiterlaufen. Umschaltbar
-   unter Grafik → Visuelle Extras. */
-const toonUniform={value:gfxToon?1:0};
-function toonPatchMaterial(m){
-  if(!m||!m.isMaterial||m.userData.toonPatched)return;
-  if(!(m.isMeshLambertMaterial||m.isMeshPhongMaterial||m.isMeshStandardMaterial||m.isMeshPhysicalMaterial))return;
-  m.userData.toonPatched=true;
-  const prev=m.onBeforeCompile;
-  m.onBeforeCompile=function(shader,renderer){
-    if(typeof prev==='function')prev.call(this,shader,renderer);
-    shader.uniforms.uToon=toonUniform;
-    shader.fragmentShader='uniform float uToon;\n'+shader.fragmentShader
-      .replace('#include <lights_fragment_end>',
-        '#include <lights_fragment_end>\n'+
-        'if(uToon>0.001){\n'+
-        '  float toonLum=dot(reflectedLight.directDiffuse,vec3(0.299,0.587,0.114));\n'+
-        '  if(toonLum>0.0015){reflectedLight.directDiffuse*=floor(toonLum*3.0+0.5)/(3.0*toonLum);}\n'+
-        '}')
-      .replace('#include <opaque_fragment>',
-        'if(uToon>0.001){\n'+
-        '  float toonGray=dot(outgoingLight,vec3(0.299,0.587,0.114));\n'+
-        '  outgoingLight=max(mix(vec3(toonGray),outgoingLight,1.35),vec3(0.0));\n'+
-        '}\n#include <opaque_fragment>');
-  };
-  m.customProgramCacheKey=()=>'toon|'+(typeof prev==='function'?prev.toString():'');
-  m.needsUpdate=true;
-}
-let toonSweepN=0;
-function toonSweep(){
-  try{S.traverse(o=>{const m=o.material;if(!m)return;if(Array.isArray(m))m.forEach(toonPatchMaterial);else toonPatchMaterial(m)})}
-  catch(e){console.warn('Cel-Shading',e)}
-}
-function toonApplyLook(){
-  toonUniform.value=gfxToon?1:0;
-  if(gfxToon)toonSweep();
-}
-window.applyToonLook=toonApplyLook;
-if(gfxToon)toonSweep();
-
 function render3d(){
-  if(gfxToon&&(++toonSweepN%90)===0)toonSweep();
   if(wPts!==pts||(!endlessRun&&wBI!==BI)){if(!worldBuildPromise&&(worldBuildFailedPts!==pts||worldBuildFailedBiome!==BI))ensureTrackWorldBuilt().catch(e=>console.warn('3D-Streckenaufbau',e));return;}
   if(!ini){ca=car.a;ini=1}
   let d=car.a-ca;d=Math.atan2(Math.sin(d),Math.cos(d));ca+=d*Math.min(1,frameDt*5);
