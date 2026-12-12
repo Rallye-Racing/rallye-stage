@@ -5138,6 +5138,9 @@ const SOLID_CELL=180,VEHICLE_COLLISION_RADIUS=18;
    hinter dem Band und werden in RAIL_COLLIDER_STEPS Schritten pro Bandsegment
    gesetzt, damit keine Lücke zum Durchrutschen entsteht. */
 const RAIL_VEHICLE_RADIUS=12.5,RAIL_COLLIDER_DEPTH=9,RAIL_COLLIDER_STEPS=4;
+/* Strohballen und Reifenstapel sind schmaler als Bäume: mit dem vollen
+   Fahrzeugradius blieb sonst ein großer unsichtbarer Abstand zum Ballen. */
+const BARRIER_VEHICLE_RADIUS=11;
 // Entlang ausgewählter Streckenabschnitte bleibt ein seitlicher Korridor frei
 // für Zuschauerbereiche und einzelne Meisterschaftsbanner.
 function inRallyClearZone(x,z,extra=0){
@@ -5191,8 +5194,9 @@ function rockHexOf(b){return (b&&(b.rockColor||ROCK_HEX[b.n]))||'#7d7f76';}
 function kdOf(b){return b&&b.ice?'ice':b&&b.n==='Schnee'?'snow':(b&&['Küste','Wüste','Vulkan','Savanne','Roter Canyon'].includes(b.n)?'sand':'grass');}
 function resetSolidColliders(){solidColliders=[];solidGrid.clear();solidGridReady=false;}
 function addSolidCollider(x,y,r,kind='Hindernis',opts){
-  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(r)||r<3)return;
-  solidColliders.push({x,y,r:Math.max(4,r),kind,soft:!!(opts&&opts.soft)});
+  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(r)||r<3)return null;
+  const o={x,y,r:Math.max(4,r),kind,soft:!!(opts&&opts.soft)};
+  solidColliders.push(o);return o;
 }
 function addSolidList(list,scale=.7,minR=3.5,kind='Fels'){
   for(const o of list||[]){const r=(o.r||0)*scale;if(r>=Math.min(minR,3.5))addSolidCollider(o.x,o.y,r,kind,r<6?{soft:true}:undefined);}
@@ -12115,8 +12119,11 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
 
   if (currP.cv && Math.abs(lat) > HW-10) {
     pushFromWall("Höhlenwand", HW-10, nx, ny, lat);
-  } else if (!airborne && tightNote && (lat * (-tightNote.dir)) > HW-6) {
-    pushFromWall("Bande", HW-6, nx, ny, lat);
+  } else if (!airborne && tightNote && (lat * (-tightNote.dir)) > HW-4) {
+    /* Nur noch eine letzte Sicherung: Die Strohballen selbst sind die Bande und
+       stehen bei HW+9. Vorher lag diese Wand bei HW-6 und hielt das Auto auf,
+       bevor es die Ballen überhaupt berühren konnte. */
+    pushFromWall("Bande", HW-4, nx, ny, lat);
   }
 
   function applyImpactDamage(sourceName, impactSpd, hitSide, isWall=false){
@@ -12243,7 +12250,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
              Fahrzeugseite (10,6). Am Band würde der Wagen dadurch sichtbar
              vorher auf dem Seitenstreifen halten. Für die Planke zählt die
              halbe Fahrzeugbreite plus etwas Luft. */
-          const mx=moveStartX-ob.x,my=moveStartY-ob.y,vr=ob.kind==='Leitplanke'?RAIL_VEHICLE_RADIUS:VEHICLE_COLLISION_RADIUS,R=ob.r+vr,c=mx*mx+my*my-R*R;
+          const mx=moveStartX-ob.x,my=moveStartY-ob.y,vr=ob.kind==='Leitplanke'?RAIL_VEHICLE_RADIUS:ob.kind==='Absperrung'?BARRIER_VEHICLE_RADIUS:VEHICLE_COLLISION_RADIUS,R=ob.r+vr,c=mx*mx+my*my-R*R;
           let u=0;
           if(c>0){
             const b=mx*sweepX+my*sweepY,disc=b*b-travel2*c;
@@ -12251,7 +12258,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
             u=(-b-Math.sqrt(disc))/travel2;
             if(u<0||u>1)continue;
           }
-          if(u<bestT){bestT=u;const px=moveStartX+sweepX*u,py=moveStartY+sweepY*u;hit={x:ob.x,y:ob.y,r:R,kind:ob.kind,wall:false,px:ob.x,py:ob.y,dx:px-ob.x,dy:py-ob.y};}
+          if(u<bestT){bestT=u;const px=moveStartX+sweepX*u,py=moveStartY+sweepY*u;hit={x:ob.x,y:ob.y,r:R,kind:ob.kind,wall:false,px:ob.x,py:ob.y,dx:px-ob.x,dy:py-ob.y,ob};}
         }
       };
       if(solidGridReady){
@@ -12303,6 +12310,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
         /* Frontal (hf~1) bremst stark, streifend (hf~0) behaelt das Auto Tempo und rutscht entlang. */
         const hf=Math.abs(nx*c+ny*s),tf=.95-.36*hf*(impactSpd/(impactSpd+140)),crumple=1-.16*hf*Math.min(1,impactSpd/320);
         car.vx=(vN*nx+txv*tf)*crumple;car.vy=(vN*ny+tyv*tf)*crumple;
+        if(hit.ob)pushBarrierProps(hit.ob,nx,ny,impactSpd);
         crashSpinKick(nx,ny,impactSpd);crashDebris(hit.px+(hit.wall?0:-nx*hit.r*.5),hit.py+(hit.wall?0:-ny*hit.r*.5),nx,ny,impactSpd,hit.wall);
         const carSide=((-s)*(-nx)+c*(-ny))>=0?1:-1;
         applyImpactDamage(hit.kind,impactSpd,carSide,hit.wall);
@@ -17098,50 +17106,88 @@ function addRivers(){
   if(RIVER_CANYON[BI.n])addCanyonRiverRun(BI,0,pts.length-8);
 }
 /* Rallye-Streckenrand statt Bauzaun: Strohballen und alte Reifenstapel.
-   Wird sowohl für enge Kurven als auch für die Zuschauerlinie benutzt. */
+   Wird sowohl für enge Kurven als auch für die Zuschauerlinie benutzt.
+   Die Ballen haben jetzt die Größe echter Rundballen, stehen dicht an dicht
+   und geben bei einem Treffer ein Stück nach (pushBarrierProps). */
+const RALLY_HAY_R=6.2,RALLY_HAY_LEN=11.6,RALLY_TYRE_R=3.6,RALLY_TYRE_H=2.7;
+let _barrierMatrixObj=null;
 function addRallyBarrierProps(list){
   if(!list||!list.length)return;
   const hay=[],tyres=[];
   list.forEach((d,i)=>((i%3)===2?tyres:hay).push(d));
   const o=new T.Object3D();
   if(hay.length){
-    const m=new T.InstancedMesh(new T.CylinderGeometry(3.15,3.15,7.6,10),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),hay.length);
+    const m=new T.InstancedMesh(new T.CylinderGeometry(RALLY_HAY_R,RALLY_HAY_R*1.03,RALLY_HAY_LEN,12),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),hay.length);
     hay.forEach((b,i)=>{
-      o.position.set(b.x,(b.y||0)+3.15,b.z);
+      const sc=1.03+.05*(i%3),len=.93+.07*(i%3),py=(b.y||0)+RALLY_HAY_R*sc;
+      o.position.set(b.x,py,b.z);
       o.rotation.set(0,-(b.h||0),Math.PI/2);
-      o.scale.set(1,.94+.12*(i%3),1);o.updateMatrix();m.setMatrixAt(i,o.matrix);
+      o.scale.set(sc,len,sc);o.updateMatrix();m.setMatrixAt(i,o.matrix);
       m.setColorAt(i,new T.Color(i%2?'#caa457':'#b9944a'));
+      if(b.col){b.col.bparts=[{mesh:m,k:i,x:b.x,y:py,z:b.z,ry:-(b.h||0),rz:Math.PI/2,sx:sc,sy:len,sz:sc}];b.col.homeX=b.x;b.col.homeZ=b.z}
     });
     m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
   }
   if(tyres.length){
-    const m=new T.InstancedMesh(new T.CylinderGeometry(2.5,2.7,2.05,12),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),tyres.length*3);
+    const m=new T.InstancedMesh(new T.CylinderGeometry(RALLY_TYRE_R,RALLY_TYRE_R*1.04,RALLY_TYRE_H,14),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),tyres.length*3);
     let k=0;
     tyres.forEach((b,j)=>{
+      const parts=b.col?[]:null;
       for(let s=0;s<3;s++){
-        o.position.set(b.x+(s%2?.35:-.3),(b.y||0)+1.2+s*2.0,b.z+(s===1?.4:-.25));
-        o.rotation.set(0,-(b.h||0)+s*.22+(j%2)*.12,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
-        m.setColorAt(k++,new T.Color(s%2?'#1b1e1b':'#262a24'));
+        const px=b.x+(s%2?.42:-.36),pz=b.z+(s===1?.5:-.32),py=(b.y||0)+1.35+s*(RALLY_TYRE_H*.94),ry=-(b.h||0)+s*.22+(j%2)*.12;
+        o.position.set(px,py,pz);o.rotation.set(0,ry,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
+        m.setColorAt(k,new T.Color(s%2?'#1b1e1b':'#262a24'));
+        if(parts)parts.push({mesh:m,k,x:px,y:py,z:pz,ry,rz:0,sx:1,sy:1,sz:1});
+        k++;
       }
+      if(parts&&parts.length){b.col.bparts=parts;b.col.homeX=b.x;b.col.homeZ=b.z}
     });
     m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
   }
 }
+/* Ein Treffer schiebt Ballen oder Reifenstapel ein kurzes Stück vom Auto weg.
+   Der Kollider wandert mit; die Rasterzelle ist grob genug, damit die Suche
+   ihn ohne Neuaufbau des Rasters wiederfindet. */
+function pushBarrierProps(ob,nx,ny,spd){
+  const parts=ob&&ob.bparts;if(!parts||!parts.length)return;
+  const hx=Number.isFinite(ob.homeX)?ob.homeX:ob.x,hz=Number.isFinite(ob.homeZ)?ob.homeZ:ob.y;
+  const away=Math.hypot(ob.x-hx,ob.y-hz),cap=9;
+  const nl=Math.hypot(nx,ny)||1;
+  const d=Math.min(cap-away,Math.max(1.4,Math.min(6,Math.abs(spd)*.045)));
+  if(!(d>.05))return;
+  /* nx zeigt vom Hindernis zum Auto – der Ballen muss in die Gegenrichtung. */
+  nx/=nl;ny/=nl;
+  ob.x-=nx*d;ob.y-=ny*d;
+  const dx=ob.x-hx,dz=ob.y-hz;
+  const o=_barrierMatrixObj||(_barrierMatrixObj=new T.Object3D());
+  const meshes=new Set();
+  for(const p of parts){
+    o.position.set(p.x+dx,p.y,p.z+dz);
+    o.rotation.set(0,p.ry,p.rz);
+    o.scale.set(p.sx,p.sy,p.sz);
+    o.updateMatrix();p.mesh.setMatrixAt(p.k,o.matrix);
+    meshes.add(p.mesh);
+  }
+  for(const m of meshes)m.instanceMatrix.needsUpdate=true;
+}
 function addBarriers(){
-  const A=[],B=[];
+  const list=[];
   for(const n of (typeof notes!=='undefined'?notes:[])){
     if(!n.isTight)continue;
-    for(let i=n.s;i<=n.e;i+=2){
+    for(let i=n.s;i<=n.e;i++){
       const p=pts[i];if(!p||p.cv)continue;const lat=-(HW+9)*n.dir;
       const fx=p.x-Math.sin(p.h)*lat,fz=p.y+Math.cos(p.h)*lat;
       if(inRallyClearZone(fx,fz,14))continue;
-      ((i>>1)&1?A:B).push({x:fx,z:fz,h:p.h,y:rh[i]||0,pz:Math.atan2((rh[i+2]||rh[i]||0)-(rh[i]||0),2*STEP)});
+      list.push({x:fx,z:fz,h:p.h,y:rh[i]||0,pz:Math.atan2((rh[i+2]||rh[i]||0)-(rh[i]||0),2*STEP)});
     }
   }
-  for(const b of [...A,...B])addSolidCollider(b.x,b.z,14,'Absperrung');
-  addRallyBarrierProps([...A,...B]);
+  for(const b of list){
+    b.col=addSolidCollider(b.x,b.z,RALLY_HAY_R,'Absperrung');
+    if(b.col){b.col.homeX=b.x;b.col.homeZ=b.z}
+  }
+  addRallyBarrierProps(list);
 }
 /* Bäume eines Biomstils auf eine Positionsliste setzen. Im Endlos-Modus wird das
    je Biomzone aufgerufen, damit jede Zone ihre eigenen Baumarten trägt. */
@@ -20498,6 +20544,9 @@ function makeGhostCar(team,label){
           if(!m)return m;
           let c=matMap.get(m);
           if(!c){c=m.clone();matMap.set(m,c);}
+          /* Geisterlook: die ganze Karosserie bleibt leicht durchsichtig. */
+          c.transparent=true;
+          if(!(c.opacity<.55))c.opacity=.55;
           if(tex&&c.map===lanciaBodyLiveryTexture){c.map=tex;c.needsUpdate=true;}
           else if(!tex&&c.color&&c.map===lanciaBodyLiveryTexture)c.color.set(color);
           return c;
