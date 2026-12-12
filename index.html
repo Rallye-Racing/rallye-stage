@@ -216,6 +216,9 @@ body.play #revBtn{display:block}
 #big{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:110px;color:#fff;text-shadow:0 8px 0 #101913,0 14px 32px rgba(0,0,0,.65);opacity:0}
 #big.go{animation:pulse .9s ease-out}
 @keyframes pulse{0%{opacity:1;transform:translate(-50%,-50%) scale(1.3)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(.9)}}
+#hitFx{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,120,70,.05) 8%,rgba(226,52,24,.6) 58%,rgba(126,10,5,.96) 100%)}
+#hitFx.on{animation:hitpulse .82s ease-out}
+@keyframes hitpulse{0%{opacity:1}24%{opacity:.82}58%{opacity:.42}100%{opacity:0}}
 #toast{position:absolute;left:50%;top:34%;transform:translateX(-50%);font-size:26px;color:#fff4e0;background:rgba(16,24,18,.82);padding:6px 18px;border-radius:99px;border:1px solid rgba(255,184,46,.45);box-shadow:0 10px 28px rgba(0,0,0,.5);text-shadow:0 2px 6px rgba(0,0,0,.7);opacity:0;white-space:nowrap}
 #toast.go{animation:tp 1.3s ease-out}
 @keyframes tp{0%{opacity:0;transform:translateX(-50%) translateY(8px) scale(.92)}14%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}72%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.96)}}
@@ -695,6 +698,7 @@ th{background:rgba(0,0,0,.25);color:var(--accent);font-weight:500;letter-spacing
   <div id="ovHud"></div>
 <div id="padStatus" aria-live="polite"></div>
   <div id="big"></div>
+  <div id="hitFx" aria-hidden="true"></div>
   <div id="toast"></div>
 </div>
 <button id="perfHud" type="button" aria-expanded="true" aria-label="Messanzeige für Draw Calls und Frame-Zeit" title="Draw Calls &amp; Frame-Zeit · F9 zum Umschalten">DC – · – ms · – FPS</button>
@@ -1474,7 +1478,10 @@ window.resetGfxSettings=function(){
 };
 window.resetGameplaySettings=function(){camDistScale=1;egoShake=1;ghostRivals=3;
   gameDifficulty='adaptive';assistBrake=false;assistLine=false;steerSens=1;padDeadzone=.14;ghostMine=true;noteDetail=1;
+  wheelPref='auto';wheelSwapPedals=false;
+  try{localStorage.removeItem('rallyBinds')}catch(e){}binds=loadBinds();bindCapture=null;
   gyroSteer=false;gyroSens=1;gyroInvert=false;gyroLook=true;try{gyroDetach()}catch(e){}
+  try{localStorage.removeItem('rallyWheelMode');localStorage.removeItem('rallyWheelSwap')}catch(e){}
   try{localStorage.setItem('rallyDifficulty','adaptive')}catch(e){}persistAssistSettings();if(typeof window.setCamModeFromUI==='function')window.setCamModeFromUI(0);if(typeof window.setTerrainSetting==='function')window.setTerrainSetting('auto');persistOptionsSettings();window.openGameplaySettings();};
 window.finishGfxSettings=function(){
   const ok=persistOptionsSettings();
@@ -1617,6 +1624,84 @@ addEventListener('resize',resize);resize();
 /* Eingaben: Tastatur, Touch und Gamepad teilen dieselben Fahraktionen.
    In Menüs bedient der Controller einen sichtbaren virtuellen Mauszeiger. */
 const keys={},touch={l:0,r:0,g:0,h:0};
+/* ===== Tastenbelegung =====
+   Aktionen statt fester Tasten: Gas, Bremse, Lenkung und die Nebentasten
+   lassen sich frei belegen. Fuer Handbremse, Rueckwaertsgang und Overboost
+   gilt zusaetzlich eine Taste am Controller/Lenkrad. */
+const BIND_ACTIONS=[
+  {id:'gas',n:'Gas'},
+  {id:'brake',n:'Bremse'},
+  {id:'left',n:'Links lenken'},
+  {id:'right',n:'Rechts lenken'},
+  {id:'handbrake',n:'Handbremse',pad:true},
+  {id:'reverse',n:'Rückwärtsgang',pad:true},
+  {id:'overboost',n:'Overboost',pad:true},
+  {id:'announce',n:'Ansage an/aus'},
+  {id:'restart',n:'Rennen neu starten'},
+  {id:'pause',n:'Pause'}
+];
+const BIND_DEFAULTS={
+  gas:['KeyW','ArrowUp'],brake:['KeyS','ArrowDown'],left:['KeyA','ArrowLeft'],right:['KeyD','ArrowRight'],
+  handbrake:['Space'],reverse:['KeyB'],overboost:['KeyE','ShiftLeft','ShiftRight'],
+  announce:['KeyM'],restart:['KeyR'],pause:['Escape','KeyP']
+};
+const PAD_DEFAULTS={handbrake:0,reverse:1,overboost:4};
+let binds=null,bindCapture=null;
+function loadBinds(){
+  let saved={};try{saved=JSON.parse(localStorage.getItem('rallyBinds')||'{}')||{}}catch(e){}
+  const out={};
+  for(const a of BIND_ACTIONS){
+    const s=saved[a.id]||{},d=BIND_DEFAULTS[a.id]||[];
+    out[a.id]={keys:Array.isArray(s.keys)&&s.keys.length?s.keys.slice(0,3):d.slice(),pad:(a.pad&&Number.isInteger(s.pad)&&s.pad>=0)?s.pad:(PAD_DEFAULTS[a.id]??-1)};
+  }
+  return out;
+}
+binds=loadBinds();
+function saveBinds(){try{localStorage.setItem('rallyBinds',JSON.stringify(binds))}catch(e){}}
+function bindKeys(id){return (binds[id]&&binds[id].keys)||[]}
+function bindCodes(id){return bindKeys(id).join(',')}
+function actionDown(id){const ks=bindKeys(id);for(let i=0;i<ks.length;i++)if(keys[ks[i]])return true;return false}
+function actionHit(id,code){return bindKeys(id).indexOf(code)>=0}
+function keyLabel(code){
+  if(!code)return '—';
+  const map={Space:'Leertaste',Escape:'Esc',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',ShiftLeft:'Umschalt L',ShiftRight:'Umschalt R',ControlLeft:'Strg L',ControlRight:'Strg R',AltLeft:'Alt L',AltRight:'Alt R',Enter:'Enter',Tab:'Tab',Backquote:'´',Minus:'-',Equal:'+',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Backslash:'\\'};
+  if(map[code])return map[code];
+  try{if(typeof howtoLabel!=='undefined'&&howtoLabel[code])return howtoLabel[code]}catch(e){}
+  return code.replace(/^Key/,'').replace(/^Digit/,'').replace(/^Numpad/,'Num ');
+}
+function bindLabel(id){const ks=bindKeys(id);return ks.length?ks.map(keyLabel).join(' / '):'—'}
+function padActionHit(id,pad){const b=binds[id]&&binds[id].pad;return b>=0?padButtonPressed(pad,b):false}
+function setKeyBind(id,code){
+  /* Tastentausch: Die Taste wandert zur gewaehlten Aktion, die alte Taste
+     der Aktion springt dorthin zurueck, damit keine Aktion leer bleibt. */
+  const old=bindKeys(id)[0]||'';
+  for(const a of BIND_ACTIONS){
+    if(a.id===id)continue;
+    const ks=binds[a.id].keys,i=ks.indexOf(code);
+    if(i>=0){ks.splice(i,1);if(old&&ks.length===0)ks.push(old)}
+  }
+  binds[id].keys=[code];saveBinds();
+}
+function bindRowsHtml(){
+  return BIND_ACTIONS.map(a=>{
+    const act=!!(bindCapture&&bindCapture.action===a.id);
+    return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)">'+
+      '<span style="flex:1 1 auto;font-size:12px">'+a.n+'</span>'+
+      '<b style="font:700 11px ui-monospace,monospace;color:#ffd9a0;min-width:76px;text-align:right">'+(act?'…':bindLabel(a.id))+'</b>'+
+      (a.pad?'<small style="opacity:.65;min-width:52px;text-align:right">Pad '+(binds[a.id].pad>=0?binds[a.id].pad:'—')+'</small>':'')+
+      '<button class="btn sm '+(act?'':'sec')+'" style="padding:3px 8px" onclick="window.bindAction(\''+a.id+'\')">'+(act?'Taste drücken…':'Belegen')+'</button>'+
+    '</div>';
+  }).join('');
+}
+function refreshBindUI(){const el=document.getElementById('bindList');if(el)el.innerHTML=bindRowsHtml()}
+window.bindAction=function(id){
+  bindCapture=(bindCapture&&bindCapture.action===id)?null:{action:id};
+  refreshBindUI();
+};
+window.resetBindings=function(){
+  try{localStorage.removeItem('rallyBinds')}catch(e){}
+  binds=loadBinds();bindCapture=null;refreshBindUI();
+};
 /* Zuletzt benutztes Eingabegerät – steuert die Keybind-Hinweise in Training & Tutorial. */
 let lastInputSource='keys';
 function noteInputSource(src){
@@ -1657,7 +1742,7 @@ function padMenuVisible(){
 }
 /* Kanten-Scrollen: Steht der Cursor am Bildschirmrand, scrollt der Bereich unter
    ihm automatisch weiter (Maus und virtueller Controller-Zeiger). */
-const edgePointer={x:0,y:0,active:false};
+const edgePointer={x:0,y:0,active:false,push:0};
 function nearestScrollableAt(x,y,axis){
   let el=document.elementFromPoint(x,y);
   while(el&&el!==document.body&&el!==document.documentElement){
@@ -1669,6 +1754,10 @@ function nearestScrollableAt(x,y,axis){
 }
 function edgeScrollTick(dt){
   if(!padMenuVisible()||!edgePointer.active||!dt)return;
+  /* Nur scrollen, solange der Zeiger wirklich bewegt wird. Sonst zieht ein
+     ruhender Zeiger am Rand (z. B. bei angeschlossenem Lenkrad) das Menue
+     dauerhaft nach oben. */
+  if(performance.now()-edgePointer.push>150)return;
   const x=edgePointer.x,y=edgePointer.y,edge=34,max=1150;
   let vx=0,vy=0;
   if(x<edge)vx=-max*(edge-x)/edge;else if(x>innerWidth-edge)vx=max*(x-(innerWidth-edge))/edge;
@@ -1676,7 +1765,7 @@ function edgeScrollTick(dt){
   if(vx){const el=nearestScrollableAt(x,y,'x');if(el)el.scrollLeft+=vx*dt;}
   if(vy){const el=nearestScrollableAt(x,y,'y');if(el)el.scrollTop+=vy*dt;}
 }
-addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.pointerType==='pen'){edgePointer.x=e.clientX;edgePointer.y=e.clientY;edgePointer.active=true;}},{passive:true});
+addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.pointerType==='pen'){edgePointer.x=e.clientX;edgePointer.y=e.clientY;edgePointer.active=true;edgePointer.push=performance.now();}},{passive:true});
 addEventListener('mouseout',e=>{if(!e.relatedTarget)edgePointer.active=false;});
 function setPadCursorVisible(visible){
   const el=$('padCursor');
@@ -1690,6 +1779,8 @@ function padDispatchPointer(el,type,x,y){
 function movePadCursor(pad,dt){
   const cursor=$('padCursor');
   if(!cursor)return;
+  /* Waehrend des Belegens keine Menue-Klicks ausloesen. */
+  if(bindCapture){setPadCursorVisible(true);padPrev.activate=padButtonPressed(pad,0)||padButtonPressed(pad,9);return}
   if(!padMenuVisible()){
     setPadCursorVisible(false);padMenuWasOpen=false;
     if(padDragTarget){padDispatchPointer(padDragTarget,'pointerup',padCursorX,padCursorY);padDragTarget=null}
@@ -1702,9 +1793,15 @@ function movePadCursor(pad,dt){
     else{padCursorX=innerWidth*.5;padCursorY=innerHeight*.5;}
     padCursorReady=true;
   }
-  const ax=Number(pad.axes&&pad.axes[0])||0, ay=Number(pad.axes&&pad.axes[1])||0;
-  const dx=(padButtonPressed(pad,15)?1:0)-(padButtonPressed(pad,14)?1:0);
-  const dy=(padButtonPressed(pad,13)?1:0)-(padButtonPressed(pad,12)?1:0);
+  /* Beim Lenkrad ist Achse 1 das Gaspedal – der Menue-Zeiger folgt dort nur dem D-Pad. */
+  const ax=wheelActive?0:(Number(pad.axes&&pad.axes[0])||0), ay=wheelActive?0:(Number(pad.axes&&pad.axes[1])||0);
+  /* Manche Lenkraeder (z. B. MOZA) legen das D-Pad auf b4-b7 statt auf b12-b15. */
+  const dR=padButtonPressed(pad,15)||(wheelActive&&padButtonPressed(pad,5));
+  const dL=padButtonPressed(pad,14)||(wheelActive&&padButtonPressed(pad,7));
+  const dD=padButtonPressed(pad,13)||(wheelActive&&padButtonPressed(pad,6));
+  const dU=padButtonPressed(pad,12)||(wheelActive&&padButtonPressed(pad,4));
+  const dx=(dR?1:0)-(dL?1:0);
+  const dy=(dD?1:0)-(dU?1:0);
   const dz=.18;
   const shape=v=>Math.abs(v)<=dz?0:Math.sign(v)*Math.pow((Math.abs(v)-dz)/(1-dz),1.15);
   const mx=dx||shape(ax),my=dy||shape(ay);
@@ -1714,6 +1811,7 @@ function movePadCursor(pad,dt){
   padCursorY=Math.max(3,Math.min(innerHeight-3,padCursorY+my*speed*step));
   cursor.style.left=padCursorX+'px';cursor.style.top=padCursorY+'px';
   edgePointer.x=padCursorX;edgePointer.y=padCursorY;edgePointer.active=true;
+  if(mx||my)edgePointer.push=performance.now();
   setPadCursorVisible(true);
 
   const hit=document.elementFromPoint(padCursorX,padCursorY);
@@ -1721,8 +1819,10 @@ function movePadCursor(pad,dt){
   if(hover!==padCursorHover){if(padCursorHover)padCursorHover.classList.remove('pad-hover');padCursorHover=hover||null;if(padCursorHover)padCursorHover.classList.add('pad-hover');}
 
   // Rechter Stick scrollt den Bereich unter dem virtuellen Mauszeiger horizontal und vertikal.
-  const scrollX=Number(pad.axes&&pad.axes[2])||0;
-  const scrollY=Number(pad.axes&&pad.axes[3])||0;
+  /* Am Lenkrad liegen auf den Achsen 2 und 3 Pedale, kein rechter Stick –
+     diese Achsen duerfen das Menue nicht scrollen. */
+  const scrollX=wheelActive?0:(Number(pad.axes&&pad.axes[2])||0);
+  const scrollY=wheelActive?0:(Number(pad.axes&&pad.axes[3])||0);
   let scX=hit,scY=hit;
   while(scX&&scX!==document.body&&scX!==document.documentElement&&scX.scrollWidth<=scX.clientWidth+2)scX=scX.parentElement;
   while(scY&&scY!==document.body&&scY!==document.documentElement&&scY.scrollHeight<=scY.clientHeight+2)scY=scY.parentElement;
@@ -1776,54 +1876,197 @@ function movePadCursor(pad,dt){
    fruehere MutationObserver auf #ov setzte den Zeiger nach jedem Neuaufbau eines
    Menues zurueck auf den ersten Knopf – nach einer Auswahl sprang er dadurch
    wieder nach oben. */
+/* ===== Lenkrad-Support =====
+   Ein Lenkrad meldet sich als Gamepad ohne Standard-Layout. Gas und Bremse
+   liegen dann nicht auf den Triggern, sondern auf freien Achsen – je nach
+   Hersteller auf anderen. Bekannte Lenkräder haben feste Achsnummern; sonst
+   werden Pedalachsen an ihrer Ruhelage am Achsenende erkannt und eingelernt. */
+const WHEEL_ID_RE=/wheel|lenkrad|driving force|force feedback|g25|g27|g29|g920|g923|rs50|g pro|t150|t300|t500|tmx|ts-?pc|ts-?xw|t248|t598|thrustmaster|fanatec|csl|club ?sport|dd ?pro|moza|gudsen|346e|simagic|simucube|asetek|cammus|pxn|cons?pit|leo bodnar|openffboard/i;
+const WHEEL_LAYOUTS=[
+  {re:/c24f|c266|c299|c29b|g25\b|g27\b|g29\b|g923.*(playstation|ps4)/i,gas:2,brake:5,rest:1,name:'Logitech G25/G27/G29/G923'},
+  {re:/c262|c26e|g920\b|g923.*xbox/i,gas:1,brake:2,rest:1,name:'Logitech G920/G923'},
+  {re:/c268|c272|c276|g pro\b|rs50/i,gas:3,brake:4,rest:-1,name:'Logitech G PRO'},
+  {re:/044f:|thrustmaster|t150|t300|t500|tmx\b|ts-?pc|ts-?xw|t248|t598/i,gas:5,brake:1,rest:1,name:'Thrustmaster'},
+  {re:/346e|moza|gudsen/i,gas:2,brake:5,rest:-1,name:'MOZA R5/R9/R12'},
+  {re:/pxn/i,gas:2,brake:5,rest:-1,name:'PXN'},
+  {re:/turtle ?beach/i,gas:3,brake:4,rest:-1,name:'Turtle Beach'}
+];
+let wheelPref='auto',wheelSwapPedals=false;
+try{
+  const wm=localStorage.getItem('rallyWheelMode');
+  if(wm==='auto'||wm==='on'||wm==='off')wheelPref=wm;
+  wheelSwapPedals=localStorage.getItem('rallyWheelSwap')==='1';
+}catch(e){}
+let wheelActive=false,wheelDeviceName='',padPedalInfo='';
+const wheelCal={key:'',axes:[]};
+function wheelLayoutFor(id){const s=String(id||'');for(const l of WHEEL_LAYOUTS)if(l.re.test(s))return l;return null}
+function wheelModeLabel(){return wheelPref==='on'?'An':wheelPref==='off'?'Aus':'Automatisch'}
+function wheelInfoText(){
+  if(!activePadId)return 'Kein Controller im Browser sichtbar. Lenkrad anschließen, im MOZA Pit House den PC-Modus wählen (nicht Xbox-Modus) und ein Pedal treten – danach „Geräte-Test“ öffnen.';
+  if(!wheelActive)return 'Verbunden: '+String(activePadId).slice(0,48)+' (kein Lenkrad erkannt). Modus „An“ erzwingt die Lenkrad-Steuerung.';
+  return 'Erkannt: '+wheelDeviceName+(padPedalInfo?' · '+padPedalInfo:'')+(wheelSwapPedals?' · Pedale getauscht':'');
+}
+window.cycleWheelMode=function(){
+  wheelPref=wheelPref==='auto'?'on':wheelPref==='on'?'off':'auto';
+  try{localStorage.setItem('rallyWheelMode',wheelPref)}catch(e){}
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+window.toggleWheelSwap=function(){
+  wheelSwapPedals=!wheelSwapPedals;
+  try{localStorage.setItem('rallyWheelSwap',wheelSwapPedals?'1':'0')}catch(e){}
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+/* Geraete-Test: zeigt live, welche Controller der Browser sieht und welche
+   Achsen/Tasten sich bewegen. Damit laesst sich ein unbekanntes Lenkrad
+   zuordnen, ohne die Entwicklerkonsole zu oeffnen. */
+window.openPadTest=function(){
+  let el=document.getElementById('padTest');
+  if(!el){
+    el=document.createElement('div');el.id='padTest';
+    el.style.cssText='position:fixed;right:12px;top:52px;z-index:400;max-width:min(380px,92vw);max-height:70vh;overflow:auto;padding:12px 14px;border:1px solid rgba(123,211,165,.5);border-radius:12px;background:rgba(8,18,15,.96);color:#d9ffe9;font:12px/1.45 ui-monospace,monospace;box-shadow:0 8px 30px rgba(0,0,0,.45)';
+    document.body.appendChild(el);
+  }
+  if(el._timer)clearInterval(el._timer);
+  const draw=()=>{
+    let pads=[];try{pads=Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(p=>p&&p.connected)}catch(e){}
+    const close='<button class="btn sm sec" onclick="window.closePadTest()">Schließen</button>';
+    if(!pads.length){el.innerHTML='<b>Kein Controller im Browser sichtbar.</b><br>1. Im MOZA Pit House den PC-Modus wählen, nicht Xbox.<br>2. USB neu einstecken.<br>3. Ein Pedal treten oder eine Taste drücken.<br><br>'+close;return}
+    el.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>Controller-Test</b>'+close+'</div>'+pads.map(p=>{
+      const ax=Array.from(p.axes||[]).map((v,j)=>'<span style="color:'+(Math.abs(v)>.2?'#ffd23f':'#8fbfa4')+'">a'+j+': '+Number(v).toFixed(2)+'</span>').join(' · ');
+      const btn=Array.from(p.buttons||[]).map((b,j)=>b&&(b.pressed||Number(b.value)>.5)?j:null).filter(v=>v!=null);
+      return '<div style="margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12)"><b>'+(p.id||'?')+'</b><br>Mapping: '+(p.mapping||'roh')+' · Achsen: '+(p.axes||[]).length+' · Tasten: '+(p.buttons||[]).length+'<br>'+ax+'<br>Tasten: '+(btn.length?btn.join(', '):'—')+'</div>';
+    }).join('')+'<p style="opacity:.7;margin-top:8px">Lenkrad drehen und Pedal treten: Die Werte müssen sich ändern.</p>';
+  };
+  draw();el._timer=setInterval(draw,120);
+};
+window.closePadTest=function(){const el=document.getElementById('padTest');if(el){if(el._timer)clearInterval(el._timer);el.remove()}};
+/* Ruhelage einlernen: ein Pedal steht unbelastet an einem Achsenende und
+   bewegt sich von dort weg. Die ersten Bilder messen diese Ruhelage; meldet
+   der Treiber sie erst spaeter, wird sie beim ruhigen Endwert nachgezogen. */
+function wheelAxisTick(pad){
+  const axes=pad.axes||[];
+  if(wheelCal.key!==(pad.id||'')||wheelCal.axes.length!==axes.length){
+    wheelCal.key=pad.id||'';
+    wheelCal.axes=Array.from(axes,()=>({sum:0,n:0,rest:null,last:null,still:0}));
+  }
+  for(let i=0;i<axes.length;i++){
+    const st=wheelCal.axes[i],v=Number(axes[i])||0;
+    if(st.rest==null&&st.n<12){st.sum+=v;st.n++;}
+    else if(st.rest==null&&Math.abs(st.sum/Math.max(1,st.n))>.72)st.rest=st.sum/Math.max(1,st.n);
+    if(st.rest==null){
+      if(st.last!=null&&Math.abs(v-st.last)<.006)st.still++;else st.still=0;
+      if(st.still>=25&&Math.abs(v)>.72)st.rest=v;
+    }
+    st.last=v;
+  }
+}
+function wheelPedalPressure(axes,i,fallbackRest,preferRest){
+  const st=wheelCal.axes[i];
+  /* Bekannte Lenkraeder haben eine feste Ruhelage; nur unbekannte werden eingelernt. */
+  let rest=(preferRest!=null&&Number.isFinite(preferRest))?preferRest:(st&&st.rest!=null?st.rest:null);
+  if(rest==null||Math.abs(rest)<=.6)rest=fallbackRest;
+  const v=Number(axes[i])||0;
+  const p=rest>=0?(rest-v)/Math.max(.35,rest+1):(v-rest)/Math.max(.35,1-rest);
+  return Math.max(0,Math.min(1,p));
+}
 function pollGamepad(dt=0){
   let pad=null;
   try{
     const list=navigator.getGamepads?navigator.getGamepads():[];
-    if(activePadIndex>=0&&list[activePadIndex]&&list[activePadIndex].connected)pad=list[activePadIndex];
-    if(!pad){pad=Array.from(list).find(g=>g&&g.connected)||null;if(pad)activePadIndex=pad.index;}
+    const pads=Array.from(list||[]).filter(g=>g&&g.connected);
+    const wheelPad=g=>!!wheelLayoutFor(g.id)||WHEEL_ID_RE.test(g.id||'');
+    if(activePadIndex>=0)pad=pads.find(g=>g.index===activePadIndex)||null;
+    /* Bei mehreren Geraeten (Lenkrad und Pad) faehrt das Lenkrad. */
+    if(!pad||(!wheelPad(pad)&&pads.some(wheelPad)))pad=pads.find(wheelPad)||pad||pads[0]||null;
+    if(pad)activePadIndex=pad.index;
   }catch(e){pad=null;}
   if(!pad){
-    if(padWasConnected){padWasConnected=false;activePadIndex=-1;activePadId='';const el=$('padStatus');if(el)el.style.display='none';toast('🎮 Controller getrennt');refreshSchoolInputHint();}
+    if(padWasConnected){padWasConnected=false;activePadIndex=-1;activePadId='';wheelActive=false;wheelDeviceName='';padPedalInfo='';const el=$('padStatus');if(el)el.style.display='none';toast('🎮 Controller getrennt');refreshSchoolInputHint();}
     padInput.steer=padInput.gas=padInput.brake=0;padInput.handbrake=padInput.overboost=false;
     setPadCursorVisible(false);padCursorReady=false;padPrev.activate=false;
     return;
   }
+  const wl=wheelLayoutFor(pad.id);
+  /* Unbekanntes Lenkrad: rohe Achsen ohne Standard-Layout sind ein sicheres Zeichen. */
+  const rawWheel=!!wl||WHEEL_ID_RE.test(pad.id||'')||((pad.mapping||'')!=='standard'&&(pad.axes||[]).length>=4);
+  wheelActive=wheelPref==='on'||(wheelPref!=='off'&&rawWheel);
+  wheelDeviceName=wl?wl.name:(pad.id||'Gamepad');
   if(!padWasConnected||activePadId!==pad.id){
     padWasConnected=true;activePadId=pad.id||'Gamepad';
     const el=$('padStatus');if(el){el.style.display='none';el.innerHTML='';}
     padCursorReady=false;
-    toast('🎮 Controller verbunden – Fahrsteuerung aktiv');
+    toast(wheelActive?'🏎️ Lenkrad verbunden – Pedale werden erkannt':'🎮 Controller verbunden – Fahrsteuerung aktiv');
     refreshSchoolInputHint();
   }
-  const axis=Number(pad.axes&&pad.axes[0])||0;
-  const dz=padDeadzone,mag=Math.abs(axis);
+  const axes=pad.axes||[];
+  wheelAxisTick(pad);
+  const axis=Number(axes[0])||0;
+  /* Am Lenkrad ist ein feiner Totbereich richtig; Gaspedal-Achse nicht als Lenkung deuten. */
+  const dz=wheelActive?Math.min(padDeadzone,.04):padDeadzone,mag=Math.abs(axis);
   const analogSteer=mag>dz?Math.sign(axis)*Math.min(1,(mag-dz)/(1-dz)):0;
   const dpadLeft=padButtonPressed(pad,14),dpadRight=padButtonPressed(pad,15);
   padInput.steer=Math.max(-1,Math.min(1,analogSteer+(dpadRight?1:0)-(dpadLeft?1:0)));
-  padInput.gas=padButtonValue(pad,7);   // rechter Trigger
-  padInput.brake=padButtonValue(pad,6); // linker Trigger
-  padInput.handbrake=padButtonPressed(pad,0); // A / Cross
-  padInput.overboost=padButtonPressed(pad,4); // LB / L1
+  let gas=padButtonValue(pad,7),brake=padButtonValue(pad,6); // Trigger als Basis
+  padPedalInfo='';
+  if(wheelActive){
+    let gasIdx=-1,brakeIdx=-1,fallback=1;
+    if(wl){gasIdx=wl.gas;brakeIdx=wl.brake;fallback=wl.rest}
+    else{
+      const cand=[];
+      for(let i=1;i<axes.length;i++){const st=wheelCal.axes[i];if(st&&st.rest!=null&&Math.abs(st.rest)>.6)cand.push(i)}
+      if(cand.length){gasIdx=cand[0];brakeIdx=cand.length>1?cand[1]:-1}
+    }
+    if(wheelSwapPedals&&gasIdx>=0&&brakeIdx>=0){const t=gasIdx;gasIdx=brakeIdx;brakeIdx=t}
+    const prefer=wl?fallback:null;
+    if(gasIdx>=0&&gasIdx<axes.length){gas=Math.max(gas,wheelPedalPressure(axes,gasIdx,fallback,prefer));padPedalInfo='Gas: Achse '+gasIdx}
+    if(brakeIdx>=0&&brakeIdx<axes.length&&brakeIdx!==gasIdx){brake=Math.max(brake,wheelPedalPressure(axes,brakeIdx,fallback,prefer));padPedalInfo+=(padPedalInfo?' · ':'')+'Bremse: Achse '+brakeIdx}
+    if(!padPedalInfo)padPedalInfo='Gas/Bremse: Trigger';
+  }
+  padInput.gas=gas;padInput.brake=brake;
+  padInput.handbrake=padActionHit('handbrake',pad)||(wheelActive&&padButtonPressed(pad,2)); // A/Cross, am Lenkrad auch X/Quadrat
+  padInput.overboost=padActionHit('overboost',pad); // Standard: LB / L1
   if(padInput.gas>.15||padInput.brake>.15||Math.abs(padInput.steer)>.2||padInput.handbrake||padButtonPressed(pad,9))noteInputSource('pad');
   // B / Kreis schaltet den Rückwärtsgang (nur im Fahrbetrieb).
-  const revPad=padButtonPressed(pad,1);
+  const revPad=padActionHit('reverse',pad);
   if(revPad&&!padPrev.rev&&state==='play')toggleReverseGear();
   padPrev.rev=revPad;
+  /* Controller-Taste fuer die Belegung aufnehmen. */
+  if(bindCapture){
+    const act=BIND_ACTIONS.find(a=>a.id===bindCapture.action);
+    if(act&&act.pad){
+      const now=Array.from(pad.buttons||[],b=>!!(b&&(b.pressed||Number(b.value)>.5)));
+      if(!bindCapture.startPad)bindCapture.startPad=now.slice();
+      for(let i=0;i<now.length;i++){
+        if(bindCapture.startPad[i]){if(!now[i])bindCapture.startPad[i]=false;continue}
+        if(now[i]){binds[act.id].pad=i;saveBinds();bindCapture=null;refreshBindUI();try{toast('🎮 '+act.n+' → Taste '+i)}catch(err){};break}
+      }
+    }
+  }
   movePadCursor(pad,dt);
 }
 addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;});
 addEventListener('gamepaddisconnected',e=>{if(e.gamepad.index===activePadIndex){activePadIndex=-1;}});
 addEventListener('keydown',e=>{
   if(e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName))return;
+  /* Naechste Taste fuer die Tastenbelegung aufnehmen. */
+  if(bindCapture){
+    e.preventDefault();
+    if(e.stopImmediatePropagation)e.stopImmediatePropagation();
+    if(e.code==='Escape'){bindCapture=null;refreshBindUI();return}
+    if(e.repeat)return;
+    const id=bindCapture.action,label=(BIND_ACTIONS.find(a=>a.id===id)||{}).n||id;
+    bindCapture=null;setKeyBind(id,e.code);refreshBindUI();
+    try{toast('⌨️ '+label+' → '+keyLabel(e.code))}catch(err){}
+    return;
+  }
   keys[e.code]=1;
   noteInputSource('keys');
-  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
-  if(e.code==='KeyM')toggleVoice();
-  if((e.code==='Escape'||e.code==='KeyP')&&!e.repeat){try{if(typeof RP==='undefined'||!RP.active)window.togglePause();}catch(err){}}
+  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(e.code)||BIND_ACTIONS.some(a=>actionHit(a.id,e.code)))e.preventDefault();
+  if(actionHit('announce',e.code)&&!e.repeat)toggleVoice();
+  if(actionHit('pause',e.code)&&!e.repeat){try{if(typeof RP==='undefined'||!RP.active)window.togglePause();}catch(err){}}
   if(e.code==='KeyF'&&!window.CG&&!e.ctrlKey&&!e.metaKey&&!e.altKey){try{window.toggleFullscreen()}catch(err){}}
-  if(e.code==='KeyR'&&(state==='play'||state==='count'||state==='intro')&&!wmActive)window.requestStart();
-  if(e.code==='KeyB'&&!e.repeat&&state==='play'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleReverseGear();
+  if(actionHit('restart',e.code)&&!e.repeat&&(state==='play'||state==='count'||state==='intro')&&!wmActive)window.requestStart();
+  if(actionHit('reverse',e.code)&&!e.repeat&&state==='play'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleReverseGear();
   /* T spielt den Boxenstopp sofort vor, damit sich die Crew-Animation ohne
      langes Etappenrennen ansehen lässt. */
   if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(window.pitDemoToggle)window.pitDemoToggle()}
@@ -2793,7 +3036,7 @@ window.loadFromSlot=async function(slot){
 let newCareerTutorialStep=0, tutorialBackFn=null, tutorialWM=false;
 const NEW_CAREER_TUTORIAL=[
   {icon:'🏁',title:'Willkommen bei Rallye Stage!',body:'Du startest eine neue Karriere. Dieses Tutorial führt dich einmal komplett durch das Spiel: Steuerung, Anzeigen, Garage mit Kaufempfehlungen, das <b>Training</b> zum Üben und deine erste <b>Meisterschaft</b>. Am Ende startest du direkt deinen ersten Meisterschaftslauf – jederzeit kannst du auch überspringen.'},
-  {icon:'🎮',title:'So steuerst du dein Rallyeauto',body:'<b>W / ↑</b> Gas geben &nbsp;·&nbsp; <b>S / ↓</b> Bremsen (hält an) &nbsp;·&nbsp; <b>B</b> oder der Rückwärts-Button = Rückwärtsgang<br><b>A / D</b> oder <b>← / →</b> lenken<br><b>Leertaste</b> Handbremse – in engen Kehren kurz antippen, dann zieht das Heck herum<br><b>E / Shift</b> Overboost, sofern freigeschaltet<br><b>C</b> Kamera durchschalten · <b>M</b> Ansage an/aus · <b>R</b> Neustart<br><small>Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.</small>'},
+  {icon:'🎮',title:'So steuerst du dein Rallyeauto',body:'<b>W / ↑</b> Gas geben &nbsp;·&nbsp; <b>S / ↓</b> Bremsen (hält an) &nbsp;·&nbsp; <b>B</b> oder der Rückwärts-Button = Rückwärtsgang<br><b>A / D</b> oder <b>← / →</b> lenken<br><b>Leertaste</b> Handbremse – in engen Kehren kurz antippen, dann zieht das Heck herum<br><b>E / Shift</b> Overboost, sofern freigeschaltet<br><b>C</b> Kamera durchschalten · <b>M</b> Ansage an/aus · <b>R</b> Neustart<br><small>Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Lenkrad: Pedale werden automatisch erkannt. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.</small>'},
   {icon:'📟',title:'Die Anzeigen im Rennen',body:'<b>„◀ Kehre 200 m“</b> = Kurve in 200 m, der Pfeil zeigt die Richtung.<br><b>🛠️ Zustand</b> = wie heil dein Auto ist. Unter etwa 35 % verliert es Leistung – dann lieber Tempo raus.<br><b>⛽ Tank</b> = Sprit. Leer bedeutet Notlauf, vor langen Etappen mehr tanken.<br><b>🏁 Balken oben</b> = wie viel Etappe noch vor dir liegt.'},
   {icon:'🔧',title:'Garage: Reifen, Motor, Chassis & Aero',body:'In der <b>Garage</b> kaufst und verbesserst du deine Bauteile. Zum Start sind die <b>Reifen</b> freigeschaltet; mit jedem abgeschlossenen Rennwochenende kommt eine Kategorie dazu (Motor → Chassis → Aero). Über der Liste findest du direkt die <b>Forschung</b> und einen Knopf, der die beste Ausrüstung aus deinem Besitz für Strecke und Wetter wählt. Der Tankregler entscheidet, wie weit du kommst: lange Etappen brauchen mehr Liter.'},
   {icon:'🔬',title:'Forschung & Entwicklung',body:'Mit Forschungspunkten (FP) schaltest du Upgrades und neue Teile frei, etwa die zweite Fertigungsstufe für höhere Teile-Level. Testläufe und Rennen bringen Telemetriepunkte (TP). Schau regelmäßig in die Forschung – dort liegt dein langfristiger Tempogewinn.'},
@@ -3389,7 +3632,7 @@ function resTick(dt){
   resBuild=dist<HW?Math.min(10,resBuild+dt*0.4):Math.max(0,resBuild-dt*3);
 }
 function resRunReset(){resOver=100;resOverOn=false;resOverLock=false;resAdapt=0;resCalm=0;resGrace=0;resGraceCd=0;resClean=0;resPushT=0;resPushUsed=false;resTipHp=false;lastOvHtml='';}
-function resOverWant(){return !!resV('works_engine')&&!resOverLock&&resOver>0&&!!(keys.ShiftLeft||keys.ShiftRight||keys.KeyE||touch.o||(typeof padInput!=='undefined'&&padInput.overboost))}
+function resOverWant(){return !!resV('works_engine')&&!resOverLock&&resOver>0&&!!(actionDown('overboost')||touch.o||(typeof padInput!=='undefined'&&padInput.overboost))}
 /* Tier-5-Spezial-Features: Chamäleon-Reifen, Overboost, Nano-Werkstatt (Race Engineer: Cut-Gnadenfrist + Push-Call) */
 function resSpecials(dt,gas,vf,vr,on,air,st){
   const cc=Math.cos(car.a), ss=Math.sin(car.a), maxV=405*SPD_K*st.topSpd/st.aeroDrag;
@@ -4876,6 +5119,11 @@ let solidColliders=[],solidGrid=new Map(),fenceGrid=new Map(),solidGridReady=fal
 /* v120: Flüsse. Segmente liegen in einem groben Raster, damit tH() sie schnell findet. */
 let riverSegs=[],riverGrid=new Map(),rivers=[];const RC=96;
 const SOLID_CELL=180,VEHICLE_COLLISION_RADIUS=18;
+/* Leitplanke: schmalerer Kontaktradius als der runde Fahrzeugradius, damit die
+   Fahrzeugseite am sichtbaren Band hält. Die Kollider sitzen RAIL_COLLIDER_DEPTH
+   hinter dem Band und werden in RAIL_COLLIDER_STEPS Schritten pro Bandsegment
+   gesetzt, damit keine Lücke zum Durchrutschen entsteht. */
+const RAIL_VEHICLE_RADIUS=12.5,RAIL_COLLIDER_DEPTH=9,RAIL_COLLIDER_STEPS=4;
 // Entlang ausgewählter Streckenabschnitte bleibt ein seitlicher Korridor frei
 // für Zuschauerbereiche und einzelne Meisterschaftsbanner.
 function inRallyClearZone(x,z,extra=0){
@@ -4942,8 +5190,11 @@ function addSoftList(list,scale=.72,minR=3.2,kind='Buschwerk'){
 }
 /* Bäume: dicke Stämme bleiben feste Wände, dünne/junge Exemplare geben nach. */
 function addTreeColliders(list,scale=.72,minR=8,softBelow=20){
+  /* Auch dünne Stämme bekommen einen weichen Kollider. Vorher fielen Bäume
+     unter 8 Einheiten Radius komplett durch – man fuhr mitten durch den Stamm. */
+  const minAll=Math.min(minR,3.6);
   for(const o of list||[]){
-    const r=(o.r||0)*scale;if(r<minR)continue;
+    const r=(o.r||0)*scale;if(r<minAll)continue;
     if(r<softBelow)addSolidCollider(o.x,o.y,r,'Jungbaum',{soft:true});
     else addSolidCollider(o.x,o.y,r,'Baum');
   }
@@ -6204,6 +6455,10 @@ function makeGrass(){document.body.classList.toggle('biome-wuste',!!(BI&&BI.n===
 
 /* Zustand */
 let state='menu',t=0,pen=0,idx=0,dist=0,hitCd=0,softCd=0,cutCd=0,cutTime=0,cutWarned=false,cdT=0,cdLast=4;
+/* Geländehöhe für die Fahrphysik. tH liegt in einem inneren Block des
+   Weltaufbaus; update() kann es deshalb nicht direkt sehen. Die Referenz wird
+   nach der Definition gesetzt und von der Hangprüfung benutzt. */
+let tHRef=null;
 let demoI=-1,demoD=0,demoV=0; // Attract-Modus: Wagen fährt im Menü-Hintergrund die Strecke
 let mmDemoCls=false;
 let introT=0,introBeep='',cdHudOff=false,introHud=null,introRestore3D=null,introLastShot='',startCamHandoff=null;
@@ -6668,13 +6923,13 @@ body.cg-howto #rallyIntro .ri-brand,body.cg-howto #rallyIntro .ri-sub,body.cg-ho
   if(touchUi){
     body='<div class="ht-touch">'+(de?'Rechtes Pedal gedrückt halten':'Hold the right pedal')+'</div>';
   }else{
-    const key=(cls,codes,ltr,arrow,txt)=>'<div class="ht-k '+cls+'"><kbd data-codes="'+codes+'" data-ltr="'+ltr+'"><b>'+howtoLabel[ltr]+'</b><i>'+arrow+'</i></kbd><span>'+txt+'</span></div>';
+    const key=(cls,codes,lbl,arrow,txt)=>'<div class="ht-k '+cls+'"><kbd data-codes="'+codes+'"><b>'+lbl+'</b><i>'+arrow+'</i></kbd><span>'+txt+'</span></div>';
     body='<div class="ht-keys"><div class="ht-wasd">'+
-      key('ht-w ht-gas','KeyW,ArrowUp','KeyW','↑','Gas')+
-      key('ht-a','KeyA,ArrowLeft','KeyA','←',de?'Links':'Left')+
-      key('ht-s','KeyS,ArrowDown','KeyS','↓',de?'Bremse':'Brake')+
-      key('ht-d','KeyD,ArrowRight','KeyD','→',de?'Rechts':'Right')+
-      '</div><div class="ht-k ht-space"><kbd data-codes="Space"><b>'+(de?'LEERTASTE':'SPACE')+'</b></kbd><span>'+(de?'Handbremse':'Handbrake')+'</span></div></div>';
+      key('ht-w ht-gas',bindCodes('gas'),keyLabel(bindKeys('gas')[0]),'↑','Gas')+
+      key('ht-a',bindCodes('left'),keyLabel(bindKeys('left')[0]),'←',de?'Links':'Left')+
+      key('ht-s',bindCodes('brake'),keyLabel(bindKeys('brake')[0]),'↓',de?'Bremse':'Brake')+
+      key('ht-d',bindCodes('right'),keyLabel(bindKeys('right')[0]),'→',de?'Rechts':'Right')+
+      '</div><div class="ht-k ht-space"><kbd data-codes="'+bindCodes('handbrake')+'"><b>'+keyLabel(bindKeys('handbrake')[0]).toUpperCase()+'</b></kbd><span>'+(de?'Handbremse':'Handbrake')+'</span></div></div>';
   }
   el.innerHTML=goal+body;
   document.body.appendChild(el);
@@ -6695,7 +6950,7 @@ function howtoTick(){
   const noGoal=state==='play';                                 // Ziel-Zeile nur im Countdown
   if(noGoal!==howtoNoGoal){howtoNoGoal=noGoal;howtoEl.classList.toggle('ht-nogoal',noGoal)}
   for(const k of howtoKeys){let on=false;for(const c of k.codes)if(keys[c]){on=true;break}if(on!==k.on){k.on=on;k.el.classList.toggle('on',on)}}
-  const gasNow=!!(keys.ArrowUp||keys.KeyW||touch.g)||padInput.gas>.1;
+  const gasNow=!!(actionDown('gas')||touch.g)||padInput.gas>.1;
   if(state==='play'&&gasNow&&howtoGasAt<0){howtoGasAt=performance.now();howtoEl.classList.add('ht-went')}
   if(howtoGasAt>=0&&performance.now()-howtoGasAt>3500)howtoStop(true);
 }
@@ -6928,7 +7183,7 @@ body.tut-on #rallyIntro .ri-shot,body.tut-on #rallyIntro .ri-line,body.tut-on #r
 /* Tasten je nach Eingabegerät: Tastatur, Controller oder Touch. */
 function tutKeys(kind){
   const pad=tutPadSeen,K=(t,c,cls)=>'<kbd class="p'+(cls?' '+cls:'')+'" data-c="'+c+'">'+t+'</kbd>',or='<em>/</em>';
-  const L=(typeof howtoLabel!=='undefined')?howtoLabel:{KeyW:'W',KeyA:'A',KeyS:'S',KeyD:'D'};
+  const L={KeyW:keyLabel(bindKeys('gas')[0]||'KeyW'),KeyA:keyLabel(bindKeys('left')[0]||'KeyA'),KeyS:keyLabel(bindKeys('brake')[0]||'KeyS'),KeyD:keyLabel(bindKeys('right')[0]||'KeyD')};
   if(pad)return {gas:K('RT','gas'),steer:K('◀ L ▶','steer','w'),brake:K('LT','brake'),hb:K('A','hb')}[kind]||'';
   return {
     gas:K(L.KeyW,'KeyW')+or+K('↑','ArrowUp'),
@@ -6938,10 +7193,10 @@ function tutKeys(kind){
   }[kind]||'';
 }
 function tutInput(){
-  const gas=Math.max((keys.ArrowUp||keys.KeyW||touch.g)?1:0,padInput.gas);
-  const brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
-  const steer=((keys.ArrowRight||keys.KeyD||touch.r)?1:0)-((keys.ArrowLeft||keys.KeyA||touch.l)?1:0)+padInput.steer;
-  const hb=!!(keys.Space||touch.h||padInput.handbrake);
+  const gas=Math.max(actionDown('gas')||touch.g?1:0,padInput.gas);
+  const brake=Math.max(actionDown('brake')?1:0,padInput.brake);
+  const steer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0)+padInput.steer;
+  const hb=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
   return {gas,brake,steer,hb,kmh:Math.hypot(car.vx,car.vy)*0.32};
 }
 function tutNextCurve(maxSv,maxM){
@@ -7111,7 +7366,7 @@ function tutTick(dt){
      schaltet auf Trigger- und Tasten-Symbole, Tastatur zurück auf W/A/S/D. */
   {
     const padAct=padInput.gas>.15||padInput.brake>.15||Math.abs(padInput.steer)>.2||padInput.handbrake||padInput.overboost;
-    const keyAct=!!(keys.KeyW||keys.ArrowUp||keys.KeyS||keys.ArrowDown||keys.KeyA||keys.KeyD||keys.ArrowLeft||keys.ArrowRight||keys.Space);
+    const keyAct=actionDown('gas')||actionDown('brake')||actionDown('left')||actionDown('right')||actionDown('handbrake');
     if(padAct){tutPadAt=performance.now();if(!tutPadSeen){tutPadSeen=true;tutStepKey=''}}
     else if(keyAct&&tutPadSeen&&performance.now()-tutPadAt>1400){tutPadSeen=false;tutStepKey=''}
   }
@@ -7426,6 +7681,19 @@ window.openGameplaySettings=function(){
       '<input type="range" min="50" max="150" step="5" value="'+Math.round(steerSens*100)+'" style="width:100%" oninput="window.setAssistValue(\'steer\',this.value)">'+
       '<label style="'+lab+'">🎮 Gamepad-Totzone: <b id="padDzValue">'+Math.round(padDeadzone*100)+' %</b></label>'+
       '<input type="range" min="0" max="35" step="1" value="'+Math.round(padDeadzone*100)+'" style="width:100%" oninput="window.setAssistValue(\'padDz\',this.value)">'+
+      '<label style="'+lab+'">🏎️ Lenkrad & Pedale: <b>'+wheelModeLabel()+'</b></label>'+
+      '<p style="'+hint+'">'+wheelInfoText()+'</p>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+        '<button class="btn sm sec" onclick="window.cycleWheelMode()">Lenkrad-Modus: '+wheelModeLabel()+'</button>'+
+        '<button class="btn sm sec" onclick="window.toggleWheelSwap()">🔁 Pedale tauschen</button>'+
+        '<button class="btn sm sec" onclick="window.openPadTest()">🎮 Geräte-Test</button>'+
+      '</div>'+
+      '<label style="'+lab+'">⌨️ Tastenbelegung</label>'+
+      '<p style="'+hint+'">Aktion wählen, dann eine Taste drücken. Esc bricht ab. Handbremse, Rückwärtsgang und Overboost lassen sich auch mit einer Taste an Controller oder Lenkrad belegen.</p>'+
+      '<div id="bindList" style="max-width:560px">'+bindRowsHtml()+'</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
+        '<button class="btn sm sec" onclick="window.resetBindings()">↺ Standard-Belegung</button>'+
+      '</div>'+
       '<label style="'+lab+'">🎙️ Ansagen & Geister</label>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
         '<button class="btn sm '+(voice?'':'sec')+'" onclick="window.setVoice('+(!voice)+')">'+(voice?'🔊':'🔇')+' Sprachansagen</button>'+
@@ -9940,11 +10208,14 @@ function sndEvent(name,v){
       case 'gateFail':sndTone('square',240,150,.22,.07);break;
       case 'warn':sndTone('square',1250,1250,.09,.06);sndTone('square',1250,1250,.09,.06,.16);break;
       case 'crash':{
+        /* Aufprall in mehreren Lagen: Volumen und Härte folgen dem Schaden. */
         const d=Math.max(2,v||10),k=Math.min(1,d/34);
-        sndNoise(.16+k*.3,'lowpass',2200,200,.14+k*.28,.8);
-        sndTone('sine',130,38,.22+k*.2,.2+k*.25);
-        sndTone('square',340,170,.12,.04+k*.06);            // Blech-Knall
-        sndNoise(.28,'bandpass',3200,1400,.05+k*.07,3,.02);   // Splitter
+        sndNoise(.55+k*.45,'lowpass',1500,110,.26+k*.30,.9);           // dumpfer Wumms
+        sndTone('sine',118,32,.3+k*.28,.3+k*.3);                       // Karosserie
+        sndNoise(.2+k*.16,'bandpass',2400+Math.random()*900,900,.16+k*.12,2.2); // Blech knirscht
+        sndTone('square',300+Math.random()*120,150,.13,.06+k*.07);      // Knall
+        sndNoise(.3,'highpass',3600,7800,.07+k*.1,2,.04);               // Splitter
+        sndNoise(.5,'bandpass',1800,300,.05+k*.05,1.4,.06);            // nachhallendes Poltern
         break}
       case 'scrape':sndNoise(.34,'bandpass',2800,1900,.09,2.4);sndTone('sawtooth',900,640,.26,.018);break;
       case 'land':sndTone('sine',125,42,.2,.24);sndNoise(.17,'lowpass',1400,260,.13,.7);break;
@@ -10329,6 +10600,8 @@ function fmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padSta
    ohne dass eine Sekunde kürzer wird. fmt() bleibt für alle anderen Stellen. */
 function fmtCs(s){const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(2)}
 function toast(m){const e=$('toast');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
+/* Roter Randblitz beim Aufprall – reine Compositor-Animation, kein Text. */
+function crashFlash(){const e=document.getElementById('hitFx');if(!e)return;e.classList.remove('on');void e.offsetWidth;e.classList.add('on')}
 function big(m){const e=$('big');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
 
 let raceStartBusy=false;
@@ -10463,6 +10736,9 @@ function dnfCause(reason){
   if(LANG==='de')return r;
   if(r==='Rennen aufgegeben')return 'Race retired';
   if(r==='Tank leer (Kein Sprit mehr)')return 'Out of fuel';
+  if(r==='Aufprall')return 'Impact';
+  if(r==='Schaden')return 'Damage';
+  if(r==='Kontakt')return 'Contact';
   const m=/^(.*)-(Schaden|Aufprall|Kontakt)$/.exec(r);
   if(m)return tr(m[1])+' · '+(m[2]==='Schaden'?'damage':(m[2]==='Aufprall'?'impact':'contact'));
   return tr(r);
@@ -11139,16 +11415,24 @@ window.continueTeamContract=function(){
    Hintergrund echtes Gameplay zu sehen ist. Ohne Physik-, Wertungs- oder Speicherlogik. */
 function menuDemo(dt){
   const n=pts.length;if(n<8)return;
-  if(demoI<0||demoI>=n){demoI=Math.floor(n*(.08+Math.random()*.28));cameraReady=false}
+  /* Kein Rundkurs-Abschluss: Vorher lief der Wagen vom letzten Punkt gerade
+     über die ganze Karte zurück zum Start. Große Lücken behandeln wir wie
+     einen Streckensprung und beginnen dort einen neuen Abschnitt. */
+  const maxSpan=260;
+  const newRun=()=>{demoI=Math.floor(n*(.08+Math.random()*.28));demoD=0;cameraReady=false};
+  const span=()=>{const p=pts[demoI],q=pts[demoI+1];return Math.max(1,Math.hypot(q.x-p.x,q.y-p.y))};
+  if(demoI<0||demoI>=n-1)newRun();
+  if(span()>maxSpan)newRun();
   demoV=Math.min(300,demoV+dt*60);
-  let a=pts[demoI%n],b=pts[(demoI+1)%n];
-  let seg=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+  let a=pts[demoI],b=pts[demoI+1];
+  let seg=span();
   demoD+=demoV*dt;
   let guard=0;
   while(demoD>=seg&&guard++<8){
-    demoD-=seg;demoI=(demoI+1)%n;
-    a=pts[demoI];b=pts[(demoI+1)%n];
-    seg=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+    demoD-=seg;demoI++;
+    if(demoI>=n-1||span()>maxSpan){newRun();a=pts[demoI];b=pts[demoI+1];seg=span();break}
+    a=pts[demoI];b=pts[demoI+1];
+    seg=span();
   }
   const t=Math.min(1,demoD/seg);
   car.x=a.x+(b.x-a.x)*t;car.y=a.y+(b.y-a.y)*t;
@@ -11219,10 +11503,9 @@ function schoolDoneCount(){return SCHOOL_LESSONS.filter(l=>(schoolMedals[l.id]||
 function inputDeviceHint(){
   const pad=lastInputSource==='pad';
   const touchUi=lastInputSource==='touch'||(!pad&&(document.body.classList.contains('cg-touch')||!!(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches)));
-  if(pad)return 'Controller/Lenkrad: RT Gas · LT Bremse · linke Achse lenken · A/Cross Handbremse · B/Kreis Rückwärtsgang';
+  if(pad)return wheelActive?'Lenkrad: Lenkrad drehen = lenken · Gas/Bremse-Pedale · A/Cross Handbremse · B/Kreis Rückwärtsgang':'Controller: RT Gas · LT Bremse · linke Achse lenken · A/Cross Handbremse · B/Kreis Rückwärtsgang';
   if(touchUi)return 'Touch: rechtes Pedal Gas · linkes Pedal Bremse · Lenkrad unten · Rückwärts-Button';
-  const L=(typeof howtoLabel!=='undefined')?howtoLabel:{KeyW:'W',KeyA:'A',KeyS:'S',KeyD:'D'};
-  return 'Tastatur: '+L.KeyW+'/'+L.KeyA+'/'+L.KeyS+'/'+L.KeyD+' fahren · Leertaste Handbremse · B Rückwärtsgang · C Kamera';
+  return 'Tastatur: '+bindLabel('gas')+' Gas · '+bindLabel('left')+'/'+bindLabel('right')+' lenken · '+bindLabel('brake')+' Bremse · '+bindLabel('handbrake')+' Handbremse · '+bindLabel('reverse')+' Rückwärtsgang · '+bindLabel('pause')+' Pause';
 }
 function refreshSchoolInputHint(){const el=document.getElementById('schoolInputHint');if(el)el.textContent=inputDeviceHint();}
 window.openSchool=function(){
@@ -11460,11 +11743,11 @@ function update(dt){
   chameleonTick(dt);
   let gas=0,brake=0,hb=0,tgt=0;
   if(play){
-    gas=Math.max((keys.ArrowUp||keys.KeyW||touch.g)?1:0,padInput.gas);
-brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
+    gas=Math.max(actionDown('gas')||touch.g?1:0,padInput.gas);
+brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     if(brake>0.02)gas=0; // Die Bremse hat Vorrang vor dem Gas.
-    hb=!!(keys.Space||touch.h||padInput.handbrake);
-    const digitalSteer=((keys.ArrowRight||keys.KeyD||touch.r)?1:0)-((keys.ArrowLeft||keys.KeyA||touch.l)?1:0);
+    hb=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
+    const digitalSteer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0);
     tgt=Math.max(-1,Math.min(1,(digitalSteer+padInput.steer+gyroValue())*steerSens));
     if(resOverWant())gas=1;
   }
@@ -11821,7 +12104,10 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
       car.hp = Math.max(0, car.hp - scrapeDmg);
       if(raceStats)raceStats.scrapes++;
       sndEvent('scrape');
-      if(car.hp <= 0) triggerDNF(sourceName + "-Schaden");
+      /* Leichtes Schrammen: kein Blitz, aber ein kurzer Ruck und Funken. */
+      try{if(typeof window.rallyScrapeFx==='function')window.rallyScrapeFx(car.x,car.y,hitSide)}
+      catch(e){}
+      if(car.hp <= 0) triggerDNF("Schaden");
       return;
     }
 
@@ -11835,6 +12121,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
     car.hp = Math.max(0, car.hp - dmg);
     if(raceStats)raceStats.crashes++;
     sndEvent('crash',dmg);
+    /* Aufprall sichtbar machen: Staub und Funken am Einschlagpunkt, roter
+       Randblitz, Kamera-Ruck und Karosserie-Stoß. Kein Text mit Schaden oder
+       Verursacher – die Wirkung soll die Rückmeldung tragen. */
+    const _cf=Math.cos(car.a),_sf=Math.sin(car.a),_hs=hitSide||0;
+    const _hx=car.x+_cf*18-_sf*_hs*16,_hz=car.y+_sf*18+_cf*_hs*16;
+    try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(_hx,_hz,impactSpd,isWall,_hs)}catch(e){}
+    crashFlash();
+    for(let _k=0;_k<20;_k++)fx.push({x:_hx,y:_hz,vx:(Math.random()-.5)*200,vy:(Math.random()-.5)*200,col:isWall&&_k%3===0?'#ffd45a':'#b8a58a',sz:2.4+Math.random()*3,life:.4+Math.random()*.45});
 
     let lostWheel = false;
     const currentMissing = 4 - (car.wheels[0]+car.wheels[1]+car.wheels[2]+car.wheels[3]);
@@ -11844,18 +12138,14 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
       const res = detachWheel(hitSide);
       if(res !== false){
         lostWheel = true;
-        const wNames=['Vorne Links','Vorne Rechts','Hinten Links','Hinten Rechts'];
-        toast("💥 Rad ab ("+wNames[res]+")! Drall! -"+dmg+"%");
+        toast("💥 Rad ab! Drall!");
         say("Reifen verloren!");
       }
-    }
-    if(!lostWheel){
-      toast("💥 "+sourceName+"! -"+dmg+"% Zustand");
     }
 
     if(car.hp <= 0){
       car.hp = 0;
-      triggerDNF(sourceName + "-Aufprall");
+      triggerDNF("Aufprall");
     }
   }
 
@@ -11924,7 +12214,11 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
             if(su<softT){softT=su;const spx=moveStartX+sweepX*su,spy=moveStartY+sweepY*su;softHit={x:ob.x,y:ob.y,r:ob.r,kind:ob.kind,wall:false,px:spx,py:spy,dx:spx-ob.x,dy:spy-ob.y};}
             continue;
           }
-          const mx=moveStartX-ob.x,my=moveStartY-ob.y,R=ob.r+VEHICLE_COLLISION_RADIUS,c=mx*mx+my*my-R*R;
+          /* Leitplanken: Der runde Fahrzeug-Radius (18) ist breiter als die
+             Fahrzeugseite (10,6). Am Band würde der Wagen dadurch sichtbar
+             vorher auf dem Seitenstreifen halten. Für die Planke zählt die
+             halbe Fahrzeugbreite plus etwas Luft. */
+          const mx=moveStartX-ob.x,my=moveStartY-ob.y,vr=ob.kind==='Leitplanke'?RAIL_VEHICLE_RADIUS:VEHICLE_COLLISION_RADIUS,R=ob.r+vr,c=mx*mx+my*my-R*R;
           let u=0;
           if(c>0){
             const b=mx*sweepX+my*sweepY,disc=b*b-travel2*c;
@@ -12000,24 +12294,40 @@ brake=Math.max((keys.ArrowDown||keys.KeyS)?1:0,padInput.brake);
           car.hp=Math.max(0,car.hp-dmg);
           if(raceStats)raceStats.scrapes++;
           for(let k=0;k<7;k++)fx.push({x:softHit.px+(Math.random()-.5)*22,y:softHit.py+(Math.random()-.5)*22,vx:(Math.random()-.5)*95,vy:(Math.random()-.5)*95,col:softHit.wall?'#c9a878':'#8fbe63',sz:2.2+Math.random()*2.4,life:.34});
-          if(softHit.wall&&Math.random()<.3)toast('🪵 '+softHit.kind+' durchbrochen · -'+dmg+'%');
-          else if(spdNow>150&&Math.random()<.18)toast('🌿 '+softHit.kind+' durchpflügt · -'+dmg+'%');
-          if(car.hp<=0){car.hp=0;triggerDNF(softHit.kind+'-Kontakt');}
+          if(car.hp<=0){car.hp=0;triggerDNF('Kontakt');}
         }
       }
     }
   }
 
-  // Auf sehr steilen Geländeflanken kann das Fahrzeug nicht weiter bergauf fahren.
-  // Die 3D-Fahrzeughöhe folgt zusätzlich der tatsächlichen Terrainoberfläche (carY()).
-  if(!airborne&&dist>HW+36&&typeof tH==='function'&&rh.length>=6){
-    const gx=(tH(car.x+14,car.y)-tH(car.x-14,car.y))/28;
-    const gy=(tH(car.x,car.y+14)-tH(car.x,car.y-14))/28;
+  /* Hangneigung neben der Strecke. Zwei Stufen:
+     1) Ab etwa 20 Grad zieht die Schwerkraft hangabwärts. Der Wagen verliert
+        bergauf spürbar Tempo.
+     2) Ab etwa 32 Grad ist die Böschung zu steil. Der Wagen rollt zurück statt
+        die Wand hochzuklettern. Vorher lag diese Sperre erst bei 50 Grad und
+        wurde über 18 Einheiten (±9) gemittelt – dadurch kroch das Auto an fast
+        senkrechten Hängen nach oben.
+     Reine Fahrt auf der Straße bleibt unberührt. */
+  if(!airborne&&tHRef&&dist>HW+22){
+    const gx=(tHRef(car.x+9,car.y)-tHRef(car.x-9,car.y))/18;
+    const gy=(tHRef(car.x,car.y+9)-tHRef(car.x,car.y-9))/18;
     const grade=Math.hypot(gx,gy);
-    if(grade>1.18){
+    if(grade>.33){
       const ux=gx/grade,uy=gy/grade,vUp=car.vx*ux+car.vy*uy;
-      if(vUp>8){car.x=moveStartX;car.y=moveStartY;car.vx-=vUp*ux;car.vy-=vUp*uy;car.vx*=.88;car.vy*=.88;
-        if(vUp>100)applyImpactDamage('Steiler Geländehang',vUp,1,true);
+      /* Ab 32 Grad keine Bergauf-Bewegung mehr: die Hangkomponente wird
+         vollständig entfernt. Dadurch kriecht der Wagen auch bei kleiner
+         Restgeschwindigkeit nicht mehr die Böschung hoch. */
+      if(grade>.62&&vUp>0){
+        car.vx-=ux*vUp;car.vy-=uy*vUp;
+      }
+      /* Schwerkraft zieht immer hangabwärts, auch im Stand. Vorher wirkte sie
+         nur bergauf; dadurch blieb der Wagen am Steilhang kleben, statt
+         zurückzurollen. */
+      const pull=Math.min(1.4,grade)*52*dt;
+      car.vx-=ux*pull;car.vy-=uy*pull;
+      if(grade>.62&&vUp>150){
+        car.vx-=ux*vUp*.05;car.vy-=uy*vUp*.05;
+        applyImpactDamage('Steiler Geländehang',vUp,1,true);
       }
     }
   }
@@ -13308,7 +13618,7 @@ const I18N={en:{
 exact:{'Zeit':'Time','Zustand':'Condition','⛽ Tank':'⛽ Fuel','Ansage: an':'Announcer: on','Ansage: aus':'Announcer: off','🏳️ Aufgeben':'🏳️ Give up','Sicher? Nochmal tippen':'Sure? Tap again','Rennen aufgegeben':'Race abandoned'}};
 const EN_TUT=[
 ['Welcome to Rallye Stage!','You are starting a new career. This tutorial walks you through the whole game: controls, on-screen displays, the garage with buying advice, the <b>Rallye School</b> for practice and your first <b>championship</b>. At the end you start your first championship round – you can skip at any time.'],
-['How to drive your rally car','<b>W / ↑</b> accelerate · <b>S / ↓</b> brake (car stops fully) · <b>B</b> or the reverse button = reverse gear<br><b>A / D</b> or <b>← / →</b> steer<br><b>Space</b> handbrake – tap it briefly in tight corners to swing the rear round<br><b>E / Shift</b> overboost, if unlocked<br><b>C</b> cycle camera · <b>M</b> announcer on/off · <b>R</b> restart<br><small>Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Brake before the corner, not in it – clean is faster than wild.</small>'],
+['How to drive your rally car','<b>W / ↑</b> accelerate · <b>S / ↓</b> brake (car stops fully) · <b>B</b> or the reverse button = reverse gear<br><b>A / D</b> or <b>← / →</b> steer<br><b>Space</b> handbrake – tap it briefly in tight corners to swing the rear round<br><b>E / Shift</b> overboost, if unlocked<br><b>C</b> cycle camera · <b>M</b> announcer on/off · <b>R</b> restart<br><small>Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Wheel: pedals are detected automatically. Brake before the corner, not in it – clean is faster than wild.</small>'],
 ['The on-screen displays','<b>“◀ Hairpin 200 m”</b> = corner in 200 m, the arrow shows the direction.<br><b>🛠️ Condition</b> = how intact your car is. Below about 35 % it loses power – ease off.<br><b>⛽ Fuel</b> = empty means limp mode, fill up more before long stages.<br><b>🏁 Bar at the top</b> = how much stage is still ahead.'],
 ['Garage: tyres, engine, chassis & aero','In the <b>garage</b> you buy and improve your parts. <b>Tyres</b> are unlocked from the start; every completed race weekend adds one category (engine → chassis → aero). Above the list you also find <b>research</b> and a button that picks the best equipment you own for the stage and weather. The fuel slider decides how far you get: long stages need more litres.'],
 ['Research & development','Research points (RP) unlock upgrades and new parts, such as the second manufacturing stage for higher part levels. Test runs and races give telemetry points (TP). Check research regularly – that is where your long-term pace comes from.'],
@@ -13432,7 +13742,7 @@ Object.assign(I18N.en,{
 "oder der Rückwärts-Button = Rückwärtsgang": "or the reverse button = reverse gear",
 "Handbremse – in engen Kehren kurz antippen, dann zieht das Heck herum": "Handbrake – tap it briefly in tight hairpins to swing the rear around",
 "Ansage an/aus ·": "Announcer on/off ·",
-"Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.": "Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Important: brake before the corner, not in it – clean is faster than wild.",
+"Handy/Tablet: Touch-Tasten am unteren Rand. Gamepad: Trigger = Gas/Bremse, A/Cross = Handbremse. Lenkrad: Pedale werden automatisch erkannt. Wichtig: vor der Kurve bremsen, nicht in der Kurve – sauber ist schneller als wild.": "Phone/tablet: touch buttons at the bottom. Gamepad: triggers = throttle/brake, A/Cross = handbrake. Wheel: pedals are detected automatically. Important: brake before the corner, not in it – clean is faster than wild.",
 "Die Anzeigen im Rennen": "The in-race displays",
 "= Kurve in 200 m, der Pfeil zeigt die Richtung.": "= corner in 200 m, the arrow shows the direction.",
 "= wie heil dein Auto ist. Unter etwa 35 % verliert es Leistung – dann lieber Tempo raus.": "= how intact your car is. Below about 35 % it loses power – better ease off.",
@@ -15240,7 +15550,7 @@ function rcEdge(j,s,w,y,K){
   /* Kante links(-1)/rechts(+1) an Ring j: lateraler Offset mit Kurven-Begrenzung + Höhe */
   const ww=typeof w==='function'?w(j,s):w;
   const p=pts[j],o=s>0?(K.kp[j]>1e-5?Math.min(ww,Math.max(ww*.2,.96/K.kp[j])):ww):(K.km[j]>1e-5?Math.min(ww,Math.max(ww*.2,.96/K.km[j])):ww);
-  return [p.x-Math.sin(p.h)*s*o,y+(rh[j]||0),p.y+Math.cos(p.h)*s*o];
+  return [p.x-Math.sin(p.h)*s*o,y+(rh[j]||0)+(CSL[j]||0)*(-s*o),p.y+Math.cos(p.h)*s*o];
 }
 function ribbon(w,y,color,every,hFn){
   const P=[],I=[],UV=[],NN=[],K=ribbonCurv();let n=0;
@@ -15376,6 +15686,24 @@ function rampTex(){
    lang aus. Das Gelaende (tH) folgt der Strassenhoehe, die Kuppe waechst also als Huegel aus der
    Landschaft. Kuppe bei 45 Einheiten hinter dem Rampenpunkt = dort, wo der Sprung ausgeloest wird. */
 const JUMP_RISE=110,JUMP_FALL=230,JUMP_CREST=45;
+/* v121: Die Trasse liegt nur noch flach im Gelaende. Statt einer 4,5 hohen
+   Kante neben der Fahrbahn faellt der Boden am Rand nur leicht ab und geht
+   dann in die Landschaft ueber. ROADBED = Abfall bis zum Uebergang, ROAD_EDGE_DROP
+   = Abfall direkt an der Fahrbahnkante. */
+const ROADBED=2.2,ROAD_EDGE_DROP=.55,ROAD_TILT_MAX=.06;
+function roadBedDrop(lateral){return (ROAD_EDGE_DROP+(ROADBED-ROAD_EDGE_DROP)*sm(HW+8,HW+70,lateral))*(1-sm(HW+60,HW+260,lateral))}
+/* Querneigung der Strecke: Neigung des Gelaendes links/rechts der Trasse.
+   Damit legt sich die Fahrbahn in die Landschaft, statt eben zu bleiben. */
+function buildCrossSlope(){
+  const n=pts.length,off=HW+170,raw=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const p=pts[i],nx=-Math.sin(p.h),nz=Math.cos(p.h);
+    const hL=hill(p.x+nx*off,p.y+nz*off,TGK),hR=hill(p.x-nx*off,p.y-nz*off,TGK);
+    raw[i]=Math.max(-ROAD_TILT_MAX,Math.min(ROAD_TILT_MAX,(hR-hL)/(2*off)));
+  }
+  CSL=new Float32Array(n);
+  for(let i=0;i<n;i++){let a=0,c=0;for(let q=Math.max(0,i-14);q<=Math.min(n-1,i+14);q++){a+=raw[q];c++}CSL[i]=a/c}
+}
 function jumpCrestH(al,H){
   if(al<=JUMP_CREST-JUMP_RISE||al>=JUMP_CREST+JUMP_FALL)return 0;
   if(al<=JUMP_CREST){const u=(al-(JUMP_CREST-JUMP_RISE))/JUMP_RISE;return H*Math.pow(u,1.5)}
@@ -15463,7 +15791,7 @@ function cave(c,wd){
   }
 }
 /* ===== Höhenprofil: Strecke steigt/fällt, Gelände ist hügelig und fällt am Straßenrand ab ===== */
-let rh=[],GR=new Map(),tcx=1e9,tcz=1e9,pc=0,M1=new Set(),M2=new Set(),grass3=null,grassGeoShared=null,grassMat=null;const CS=300,GC=18;let GRR=Number(gfxGrassDist);if(!isFinite(GRR))GRR=960;GRR=Math.max(0,Math.min(2000,GRR));const grassDensityFactor=()=>Math.max(.25,Math.min(2,(Number(gfxGrassDensity)||100)/100)),grassSlots=()=>Math.ceil(3*grassDensityFactor()),grassChance=()=>Math.min(1,3*grassDensityFactor()/grassSlots());let GN=Math.max(250,Math.ceil(36000*(GRR/960)**2*grassDensityFactor()));const gGrU={value:GRR};
+let rh=[],CSL=[],GR=new Map(),tcx=1e9,tcz=1e9,pc=0,M1=new Set(),M2=new Set(),grass3=null,grassGeoShared=null,grassMat=null;const CS=300,GC=18;let GRR=Number(gfxGrassDist);if(!isFinite(GRR))GRR=960;GRR=Math.max(0,Math.min(2000,GRR));const grassDensityFactor=()=>Math.max(.25,Math.min(2,(Number(gfxGrassDensity)||100)/100)),grassSlots=()=>Math.ceil(3*grassDensityFactor()),grassChance=()=>Math.min(1,3*grassDensityFactor()/grassSlots());let GN=Math.max(250,Math.ceil(36000*(GRR/960)**2*grassDensityFactor()));const gGrU={value:GRR};
 const sm=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)};
 let TGK=1,TGX=0,TGZ=0,TGO={x:0,y:0};const hill=(x,z,k)=>{const K=k===undefined?TGK:k;return K*.8*(28*Math.sin(x*.0031+1.1)*Math.cos(z*.0027+.4)+16*Math.sin((x+z)*.0072+2)+8*Math.sin(x*.015-z*.012))+TGX*(x-TGO.x)+TGZ*(z-TGO.y)};
 /* ===== Landschafts-Großformen =====
@@ -15593,6 +15921,10 @@ function seaMix(x,z,h){
   if(!seaG)return h;const sv=seaAt(x,z);if(sv<=.5)return h;
   const k=sm(.5,1,sv);tSea=k;return h*(1-k)+(seaY-7)*k;
 }
+/* v180: Brücken. Das Gelände unter einem Brückendeck wird abgesenkt, sonst
+   liegt der Boden (Gitterweite ~24 m) über dem Deck und wächst sichtbar durch.
+   Einträge: Mittelpunkt, Höhe der Fahrbahn, Tangente und halbe Abmessungen. */
+const bridgeCuts=[];
 let _tHSegMarks=new Uint32Array(0),_tHSegStamp=0;
 function tH(x,z){
   tCut=0;tSea=0;const cx=Math.floor(x/CS),cz=Math.floor(z/CS);
@@ -15620,6 +15952,8 @@ function tH(x,z){
   const lf=landForm(x,z,st);
   if(bi<0)return riverCarve(x,z,seaMix(x,z,hill(x,z)+lf+(trackSlopes&&CBG?baseC(x,z):0)));
   const d=Math.sqrt(bd2);
+  const lp=pts[bi],lq=pts[bi+1];
+  const latS=(x-(lp.x+(lq.x-lp.x)*bestT))*Math.sin(lp.h)-(z-(lp.y+(lq.y-lp.y)*bestT))*Math.cos(lp.h);
   let kk=TGK;
   if(RLF_PTS.length===pts.length){const kl=RLF_PTS[bi]||TGK;kk=kl+(TGK-kl)*sm(HW+300,HW+900,d)}
   const hl=hill(x,z,kk);
@@ -15631,7 +15965,9 @@ function tH(x,z){
   tCut=cf*sm(HW+60,HW+100,d);
   const mound=ck*78*sm(HW+22,HW+142,d)*(1-sm(HW+360,HW+760,d));
   const slp=Math.min(trackSlopes?2.2:8,Math.abs(h1-h0)/STEP*28);
-  let res=hh0*f+(trackSlopes&&CBG?baseC(x,z)*(1-f):0)+hl*w-(4.5+slp-1.5*sm(HW,HW+40,d))*(1-w)+wall+mound;
+  const tilt=(CSL[bi]||0)*latS*(1-w);
+  const drop=(ROAD_EDGE_DROP+(ROADBED-ROAD_EDGE_DROP)*sm(HW+8,HW+70,d)+slp)*(1-w);
+  let res=hh0*f+(trackSlopes&&CBG?baseC(x,z)*(1-f):0)+tilt+hl*w-drop+wall+mound;
   /* Großformen erst ab deutlichem Straßenabstand: die Trasse bleibt unberührt. */
   if(lf){const lm=sm(HW+90,HW+320,d);res+=lf*lm;tLf=lf*lm;tLfSlope*=lm}
   if(PL.length){
@@ -15645,8 +15981,18 @@ function tH(x,z){
       res+=(target-res)*mix;
     }
   }
+  /* Brücken: Boden unter dem Deck auf Fahrbahnhöhe -3 ziehen (das Deck ist 7
+     dick, der Boden verschwindet also darin) und an den Rändern weich auslaufen. */
+  for(let bi=0;bi<bridgeCuts.length;bi++){
+    const b=bridgeCuts[bi],dx=x-b.x,dz=z-b.z;
+    if(dx*dx+dz*dz>b.r2)continue;
+    const al=dx*b.cx+dz*b.sx,lt=-dx*b.sx+dz*b.cx;
+    const k=(1-sm(b.hl,b.hl+20,Math.abs(al)))*(1-sm(b.hw,b.hw+34,Math.abs(lt)));
+    if(k>0){const floor=b.y+al*b.gr-3;if(res>floor)res+=(floor-res)*k;}
+  }
   return riverCarve(x,z,seaMix(x,z,res));
 }
+tHRef=tH;
 function terrainVertexTint(wx,wz,h,cut,sea){
   const rn=Math.sin(wx*12.9898+wz*78.233)*43758.5453;
   const v=.9+.1*Math.sin(wx*.009)*Math.cos(wz*.011)+.1*Math.max(-1,Math.min(1,h/60))+(rn-Math.floor(rn)-.5)*.035;
@@ -15837,18 +16183,37 @@ function treeGeo(fc,style='pine'){
       pads.forEach((v,i)=>leaf(v[0],v[1],v[2],v[3],v[4],v[5],[leafDark,leafMid,leafLight][i%3],1));
       for(let j=0;j<6;j++){const a=j*2.399;leaf(Math.cos(a)*.42,4.08+(j%3)*.42,Math.sin(a)*.42,.17,.18,.18,j%2?leafLight:leafMid,0)}
     }else{
-      // Nadelbaum: lockere, versetzte Astetagen statt gestapelter Kegel.
-      trunk(5.35,.16,wood);
-      for(let tier=0;tier<5;tier++){
-        const y=1.05+tier*.83,span=1.20-tier*.17;
-        for(let j=0;j<5;j++){
-          const a=j*Math.PI*2/5+tier*.39,dx=Math.cos(a)*span,dz=Math.sin(a)*span;
-          limb(0,y,0,dx,-.16,dz,.082,woodLight);
-          leaf(dx*.88,y-.05,dz*.88,.31-tier*.025,.25-tier*.015,.30-tier*.02,j%2?leafMid:leafDark,0);
+      // Kiefer/Pinie: hoher, freier Stamm und eine geschlossene, kegelige Krone.
+      // Die Krone besteht aus überlappenden Nadelästen: breit am Stamm, spitz nach
+      // außen, leicht hängend. So entsteht eine Pinien-Silhouette ohne einzelne
+      // Punkte auf den Astspitzen.
+      const woodPine=new T.Color('#5a4130'),woodPineL=new T.Color('#856444');
+      trunk(6.15,.185,woodPine);
+      for(let j=0;j<3;j++){const a=j*2.1+.4;limb(0,.35,0,Math.cos(a)*.44,.30,Math.sin(a)*.44,.10,woodPineL)}
+      // Der Stamm läuft sichtbar bis in die Krone weiter.
+      add(new T.CylinderGeometry(.055,.145,2.5,5),4.95,woodPineL,2.5,0);
+      const dirQ=(dx,dy,dz)=>new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(dx,dy,dz).normalize());
+      const bough=(y,ang,len,rad,drop,c)=>{
+        const dx=Math.cos(ang),dz=Math.sin(ang),g=new T.ConeGeometry(rad,len,5,1);
+        g.translate(0,len*.5,0);   // breite Seite am Stamm, Spitze außen
+        g.scale(1,1,.5);           // flach gedrückt -> hängender Nadelast
+        g.applyQuaternion(dirQ(dx,-drop,dz));
+        g.translate(dx*rad*.3,y,dz*rad*.3);
+        parts.push([g,0,c,1,0]);
+      };
+      const tiers=7;
+      for(let tier=0;tier<tiers;tier++){
+        const u=tier/(tiers-1),y=1.95+u*3.70;
+        const len=1.62*(1-u*.76),rad=.54*(1-u*.55);
+        cone(0,y-.10,0,len*.52+.06,len*.55,tier%2?leafMid:leafDark,6); // dichter Kern der Etage
+        for(let j=0;j<6;j++){
+          const a=j*Math.PI/3+tier*.5;
+          bough(y,a,len*(.90+(j%3)*.06),rad,.17+(j%2)*.06,j%2?leafMid:leafDark);
         }
       }
-      leaf(0,4.95,0,.24,.48,.24,leafLight,0);
-      leaf(0,4.36,0,.38,.52,.38,leafMid,0);
+      // Spitze: kurze Äste, die steil nach oben zeigen, plus eine feine Spitze.
+      for(let j=0;j<4;j++)bough(5.60,j*1.571+.55,.62,.24,-1.45,j%2?leafLight:leafMid);
+      cone(0,5.90,0,.24,1.05,leafLight,6);
     }
   }else if(style==='pine'||style==='spruce'){
     const dark=fc.clone().offsetHSL(-.015,.02,-.055),light=fc.clone().offsetHSL(.015,.02,.075),mid=fc;
@@ -15895,13 +16260,36 @@ function treeGeo(fc,style='pine'){
       for(let j=0;j<4;j++)limb(0,3.5,0,Math.cos(j*1.57)*.48,.42,Math.sin(j*1.57)*.48,.045,barkLight);
     }
   }else if(style==='acacia'){
-    const wood=new T.Color('#76563a'),leaf1=fc.clone().offsetHSL(.015,0,-.05),leaf2=fc.clone().offsetHSL(.035,.04,.08);
-    trunk(3.8,.16,wood);
-    for(let j=0;j<6;j++){const a=j*Math.PI/3,dx=Math.cos(a),dz=Math.sin(a);limb(0,2.8,0,dx*1.15,1.1,dz*1.15,.09,wood)}
-    // flache, schirmartige Akazienkrone aus mehreren unregelmäßigen Polstern
-    crown(0,4.2,0,1.28,.34,1.08,leaf1,1);
-    for(let j=0;j<7;j++){const a=j*Math.PI*2/7,rr=.82;crown(Math.cos(a)*rr,4.15+(j%2)*.1,Math.sin(a)*rr,.58,.31,.56,j%2?leaf2:leaf1,1)}
-    for(let j=0;j<5;j++){const a=j*2.4;crown(Math.cos(a)*.42,4.43,Math.sin(a)*.42,.3,.18,.28,leaf2,0)}
+    // Afrikanische Akazie: schlanker Stamm, gegabelte Äste und ein breiter,
+    // mehrlagiger Schirm. Die Krone liegt flach über den Ästen.
+    const wood=new T.Color('#6f5237'),woodL=new T.Color('#8a6a48');
+    const leaf1=fc.clone().offsetHSL(.015,0,-.05),leaf2=fc.clone().offsetHSL(.035,.04,.08),leaf3=fc.clone().offsetHSL(-.01,.02,-.02);
+    trunk(4.0,.17,wood);
+    for(let k=0;k<2;k++){
+      const s=k?1:-1;
+      limb(s*.05,3.2,0,s*.72,1.30,.14,.13,wood);
+      limb(s*.64,4.28,.12,s*.34,.62,.20,.09,woodL);
+      limb(s*.52,4.30,-.14,s*.48,.55,-.24,.09,woodL);
+    }
+    const pads=[[0,4.95,0,1.52,.32,1.28],[-1.02,4.85,.16,.86,.29,.78],[1.02,4.87,-.18,.88,.29,.80],[.08,5.02,1.02,.80,.27,.72],[.08,5.02,-1.04,.78,.27,.70],[.54,5.16,.44,.60,.23,.54],[-.54,5.16,-.44,.58,.23,.52]];
+    pads.forEach((v,i)=>crown(v[0],v[1],v[2],v[3],v[4],v[5],[leaf1,leaf2,leaf3][i%3],1));
+    for(let j=0;j<6;j++){const a=j*1.047+.2;crown(Math.cos(a)*1.16,4.70+(j%2)*.12,Math.sin(a)*1.10,.28,.15,.26,j%2?leaf3:leaf2,0)}
+  }else if(style==='baobab'){
+    // Afrikanischer Affenbrotbaum: breiter Flaschenstamm, knorrige Äste und
+    // kleine Blattbüschel nur an den Astspitzen.
+    const wood=new T.Color('#8a6c4c'),woodD=new T.Color('#6f5539'),woodL=new T.Color('#a4835e');
+    const leaf1=fc.clone().offsetHSL(.01,0,-.05),leaf2=fc.clone().offsetHSL(.03,.04,.08);
+    add(new T.CylinderGeometry(.42,1.05,4.6,9,3),2.3,wood,4.6,1);
+    add(new T.CylinderGeometry(.72,1.02,1.3,9,2),.65,woodD,1.3,1);
+    add(new T.CylinderGeometry(.30,.44,1.7,8),5.4,woodL,1.7,0);
+    for(let j=0;j<3;j++){
+      const a=j*2.094+.5,dx=Math.cos(a),dz=Math.sin(a);
+      limb(0,5.95,0,dx*1.02,.92,dz*1.02,.29,wood);
+      limb(dx*.98,6.72,dz*.98,dx*.58,.86,dz*.58,.17,woodL);
+      crown(dx*1.72,7.66+(j%2)*.22,dz*1.72,.60,.30,.54,j%2?leaf1:leaf2,1);
+    }
+    crown(0,7.94,0,.70,.34,.64,leaf1,1);
+    for(let j=0;j<5;j++){const a=j*1.256+.2;crown(Math.cos(a)*1.5,7.52+(j%2)*.2,Math.sin(a)*1.5,.40,.21,.36,j%2?leaf2:leaf1,0)}
   }else if(style==='cactus'){
     const green=fc.clone(),highlight=fc.clone().offsetHSL(.015,-.04,.12),spine=new T.Color('#d8d0a1');
     add(new T.CylinderGeometry(.22,.3,4.3,9,3),2.15,green,4.3,1);
@@ -16027,6 +16415,21 @@ function endlessGrassPresenceAt(x,z){
   const d=Math.hypot(x-q.x,z-q.y),mix=1-vegStep(ENDURANCE_BIOME_END_LEAD,ENDURANCE_BIOME_END_LEAD+ENDURANCE_BIOME_BLEND,d);
   return current+(density(next.biome)-current)*mix;
 }
+/* ===== Kein Gras in der Boxengasse =====
+   Die Box liegt seitlich der Strecke; der Rasenfilter M1 deckt nur den
+   Fahrbahnrand ab. Dieses Rechteck in Streckenkoordinaten (längs/seitwärts,
+   Ursprung = Fahrbahnmitte der Box) hält Asphalt, Boxenfläche und Garage frei.
+   Es wird beim Aufbau und beim Versetzen der Box neu gesetzt. */
+let pitGrassRect=null;
+function pitGrassRectAt(cx,cy,h,lat){
+  const half=172;
+  return{cx,cy,ca:Math.cos(h),sa:Math.sin(h),x0:-half,x1:half,z0:HW-10,z1:(lat||HW)+PIT_LANE_DEPTH+92};
+}
+function inPitGrassZone(x,z,pad){
+  const r=pitGrassRect;if(!r)return false;
+  const p=pad||0,dx=x-r.cx,dz=z-r.cy,lx=dx*r.ca+dz*r.sa,lz=-dx*r.sa+dz*r.ca;
+  return lx>r.x0-p&&lx<r.x1+p&&lz>r.z0-p&&lz<r.z1+p;
+}
 function grassChunkData(cgx,cgz){
   const slots=grassSlots(),chance=grassChance(),m=[],c=[],gcl=new T.Color();
   const chunkBase=endlessRun?(endlessGrassBaseAt((cgx+.5)*GCELL,(cgz+.5)*GCELL)||grassBase):grassBase;
@@ -16053,7 +16456,7 @@ function grassChunkData(cgx,cgz){
       const x=(ix+gHf(ix,iz,k))*GC,z=(iz+gHf(iz,ix,k+7))*GC;
       const localChance=chance*(endlessRun&&altContinuousRun?endlessGrassPresenceAt(x,z):1);
       if(gHf(ix,iz,k+41)>localChance)continue;
-      if(M1.has(mk(x,z))||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
+      if(M1.has(mk(x,z))||inPitGrassZone(x,z,2)||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
       m.push(9+gHf(ix,iz,k+3)*8,8+gHf(ix,iz,k+5)*10,x,tH(x,z)-.6,z);
       if(base){gcl.copy(base).offsetHSL((gHf(ix,iz,k+21)-.5)*.07,0,(gHf(ix,iz,k+33)-.5)*.16);c.push(gcl.r,gcl.g,gcl.b)}
     }
@@ -16070,6 +16473,18 @@ function addGrassChunk(key,gx,gz){
   if(d.c.length){mesh.setColorAt(0,new T.Color(1,1,1));const ca=mesh.instanceColor.array;for(let i=0;i<n*3;i++)ca[i]=d.c[i];mesh.instanceColor.needsUpdate=true}
   mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.name='Grass-View-Chunk';
   grass3.add(mesh);e.m=mesh;e.n=n;
+}
+/* Graszellen im Bereich der Box verwerfen, damit sie ohne Büschel neu aufgebaut
+   werden. Nötig, weil das Gras beim Aufbau der Box meist schon gestreamt ist. */
+function clearGrassAtPit(){
+  if(!pitGrassRect||!grassCells.size)return;
+  let hit=false;
+  for(const [key,e] of grassCells){
+    if(!inPitGrassZone(e.x,e.z,GCELL))continue;
+    if(e.m){grass3.remove(e.m);if(e.m.dispose)e.m.dispose()}
+    grassCells.delete(key);hit=true;
+  }
+  if(hit)_sgDone=false;
 }
 function clearGrassChunks(){
   for(const e of grassCells.values())if(e.m){if(grass3)grass3.remove(e.m);if(e.m.dispose)e.m.dispose()}
@@ -16130,12 +16545,44 @@ window.applyGfxSettings=function(kind){
     if(!kind||kind==='advancedLighting'||kind==='fx')applyAdvancedLightingCfg();
   }catch(e){console.warn('Grafikeinstellungen konnten nicht angewendet werden',e)}
 };
-const VM=sm=>new T.MeshLambertMaterial({color:'#fff',vertexColors:true,flatShading:!sm});
+/* v154: Prozedurale Oberflächentextur für Vegetation und Requisiten. Sie ist
+   fast weiß und trägt nur feine Flecken und Äderchen. Die Vertex-Farben bleiben
+   also die Grundfarbe; die Textur bricht nur die einfarbigen Flächen auf. Die
+   UVs kommen aus mgeo und folgen der Lage der Fläche in der Geometrie. */
+let vegTexCache=null;
+function vegTex(){
+  if(vegTexCache)return vegTexCache;
+  const Z=256,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d');
+  g.fillStyle='#f4f4f4';g.fillRect(0,0,Z,Z);
+  for(let i=0;i<760;i++){
+    const x=Math.random()*Z,y=Math.random()*Z,r=1+Math.random()*6.5,v=Math.random();
+    g.fillStyle=v>.52?`rgba(255,255,255,${.03+v*.07})`:`rgba(35,35,30,${.025+(1-v)*.065})`;
+    g.beginPath();g.arc(x,y,r,0,6.283);g.fill();
+  }
+  g.lineCap='round';
+  for(let i=0;i<220;i++){
+    const x=Math.random()*Z,y=Math.random()*Z,l=3+Math.random()*9,a=Math.random()*6.283;
+    g.strokeStyle=Math.random()<.5?'rgba(30,30,25,.055)':'rgba(255,255,255,.09)';
+    g.lineWidth=.5+Math.random()*.9;
+    g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l);g.stroke();
+  }
+  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;
+  vegTexCache=t;return t;
+}
+const VM=sm=>new T.MeshLambertMaterial({color:'#fff',vertexColors:true,flatShading:!sm,map:vegTex()});
+/* Schneeauflage: In Schnee- und Eisbiomen bekommen alle nach oben zeigenden
+   Flächen der Assets einen weißen Belag (Bäume, Büsche, Felsen, Dächer, Tiere).
+   Das passiert beim Verschmelzen der Bauteile und kostet zur Laufzeit nichts. */
 function mgeo(parts){
-  const P=[],N=[],C=[];
+  const P=[],N=[],C=[],UV=[],snowy=(typeof BI!=='undefined'&&BI&&BI.snow)?1:0;
   for(const[geo,y,c,h,dk]of parts){geo.translate(0,y,0);const q=geo.toNonIndexed(),p=q.attributes.position,n=q.attributes.normal;
-    for(let i=0;i<p.count;i++){P.push(p.getX(i),p.getY(i),p.getZ(i));N.push(n.getX(i),n.getY(i),n.getZ(i));const s=dk?.62+.5*(p.getY(i)-(y-h/2))/h:1;C.push(c.r*s,c.g*s,c.b*s)}}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('normal',new T.Float32BufferAttribute(N,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));return g;
+    for(let i=0;i<p.count;i++){const px=p.getX(i),py=p.getY(i),pz=p.getZ(i),ny=n.getY(i);
+      P.push(px,py,pz);N.push(n.getX(i),ny,n.getZ(i));const s=dk?.62+.5*(py-(y-h/2))/h:1;
+      let r=c.r*s,g=c.g*s,b=c.b*s;
+      if(snowy&&ny>.15){const w=Math.min(1,(ny>=.60?1:(ny-.15)/.45)+.10)*(.9+.1*Math.sin(px*1.9+pz*2.3+py*1.3));
+        r+=(.93-r)*w;g+=(.96-g)*w;b+=(1-b)*w}
+      C.push(r,g,b);UV.push(px*.5,pz*.5)}}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('normal',new T.Float32BufferAttribute(N,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));return g;
 }
 function putI(geo,list,fy,fs,cast,v,pal,sm){
   if(PL.length)list=list.filter(t=>t.keep||!inPool(t.x,t.y));if(!list.length)return;const m=inst(geo,VM(sm),list,fy,fs);
@@ -16188,15 +16635,44 @@ function stdTrees(list,b,fc){
   putI(treeGeo(fcs[1],'meadow-round'),T3[1],1.02,.92,1,.4,TP,1);
   putI(treeGeo(fcs[2],'meadow-layered'),T3[2],1.00,.86,1,.4,TP,1);
 }
+/* v153: Neues Buschmodell. Vorher waren es zwei glatte Kugeln. Jetzt tragen
+   sichtbare Zweige mehrere kantige Blattpolster, unten dunkler, oben heller.
+   Zwei Varianten brechen die Wiederholung auf. */
+function bushGeo(fc,variant){
+  const parts=[],dark=fc.clone().offsetHSL(-.018,-.03,-.085),mid=fc.clone(),light=fc.clone().offsetHSL(.02,.03,.085);
+  const wood=new T.Color(variant?'#6f5a42':'#5e4a36'),woodL=wood.clone().offsetHSL(0,0,.09);
+  const add=(g,y,c,h,dk)=>parts.push([g,y,c,h,dk]);
+  const stems=variant?4:3;
+  for(let j=0;j<stems;j++){
+    const a=j*Math.PI*2/stems+.35,len=1.35+(j%2)*.4,g=new T.CylinderGeometry(.05,.105,len,4);
+    g.translate(0,len/2,0);g.rotateZ(Math.cos(a)*.36);g.rotateX(Math.sin(a)*.36);
+    add(g,.04,j%2?wood:woodL,len,0);
+  }
+  const pads=variant
+    ?[[0,1.28,0,1.12,.76,1.02],[.82,1.02,.20,.78,.62,.72],[-.74,1.14,-.24,.82,.58,.76],[.10,.96,.84,.70,.56,.66],[-.12,1.66,-.26,.64,.54,.60]]
+    :[[0,1.20,0,1.02,.72,.95],[-.68,.98,.24,.76,.58,.70],[.64,1.08,-.28,.72,.60,.68],[.04,1.60,.16,.60,.50,.58]];
+  pads.forEach((v,i)=>{
+    const c=[light,mid,dark][i%3];
+    add(new T.IcosahedronGeometry(1,1).scale(v[3],v[4],v[5]).translate(v[0],0,v[2]),v[1],c,v[4]*2,1);
+  });
+  for(let j=0;j<3;j++){
+    const a=j*2.1+.4,g=new T.ConeGeometry(.05,.55,4);
+    g.translate(0,.28,0);g.rotateZ(Math.cos(a)*.4);g.rotateX(Math.sin(a)*.4);
+    add(g,1.78+(j%2)*.12,j%2?woodL:wood,.55,0);
+  }
+  const g=mgeo(parts);g.userData.isFoliage=1;return g;
+}
 /* Dekoration des Standardwaldes (Büsche, Felsbrocken, Blumen, Leitpfosten). */
 function stdDeco(fc,kd){
   const C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
   const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col(rockHexOf(BI));
-  const decoBushes=scat(4200,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
-  putI(mgeo([[new T.IcosahedronGeometry(1,1),.6,bc,1.2,1],[new T.IcosahedronGeometry(.7,1),1,bc.clone().offsetHSL(0,0,.05),1,1]]),decoBushes,.7,1,0,.5,TP,1);
-  const looseRocks=scat(2600,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
+  const decoBushes=scat(1400,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
+  const dbA=[],dbB=[];decoBushes.forEach((t,i)=>(i&1?dbB:dbA).push(t));
+  putI(bushGeo(bc,0),dbA,.7,1,0,.5,TP,1);
+  putI(bushGeo(bc,1),dbB,.7,1,0,.5,TP,1);
+  const looseRocks=scat(700,HW+16,HW+350,[3,16]).filter(t=>!inPool(t.x,t.y));addSolidList(looseRocks,.82,3.5,'Fels');
   putI(mgeo([[new T.DodecahedronGeometry(1,0),.3,rc,1,1],[new T.DodecahedronGeometry(.6,0),.5,rc.clone().offsetHSL(0,0,-.05),1,1]]),looseRocks,.6,.9,1,.5);
-  if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(6000,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
+  if(kd==='grass')putI(mgeo([[new T.IcosahedronGeometry(.6,0),2.2,C('#ffffff'),1,0]]),scat(1600,HW+16,HW+260,[1.2,2.2]),1,1.2,0,.2,['#ffffff','#ffd84a','#ff8fb3','#b58cff','#ff6a4a'].map(C));
   if(kd!=='snow'&&kd!=='ice')putI(mgeo([[new T.CylinderGeometry(1,1,1.7,8).rotateZ(Math.PI/2),.95,C('#f2c75c'),1.9,1]]),scat(180,HW+24,HW+170,[5,8]),1,1,1,.3);
   const po=[];const plo=scatSpan?Math.max(4,scatSpan[0]):4,phi=scatSpan?Math.min(pts.length-4,scatSpan[1]):pts.length-4;
   for(let i=plo;i<phi;i+=5){const p=pts[i],s=(i/5|0)%2?1:-1;if(cvk[i]>.02)continue;
@@ -16447,6 +16923,7 @@ function buildCanyonBridge(i,lev){
   const k=Math.max(1,Math.round(span/(2*STEP)));
   const ia=Math.max(0,i-k),ib=Math.min(rh.length-1,i+k);
   const grade=(ib>ia&&rh[ia]!==undefined&&rh[ib]!==undefined)?Math.atan2(rh[ib]-rh[ia],(ib-ia)*STEP):0;
+  bridgeCuts.push({x:p.x,z:p.y,y,cx:Math.cos(p.h),sx:Math.sin(p.h),gr:Math.tan(grade),hl:106,hw:HW+16,r2:(106+40)*(106+40)+(HW+16+40)*(HW+16+40)});
   const g=new T.Group();
   g.position.set(p.x,y,p.y);g.rotation.order='YZX';g.rotation.set(0,-p.h,grade);
   // Decksplatte unter der Fahrbahn: die Straße liegt auf, statt über der Schlucht zu schweben.
@@ -16569,7 +17046,7 @@ function addCanyonRiverRun(b,lo,hi){
   buildCanyonBridge(i,lev);
 }
 function addRivers(){
-  rivers=[];riverSegs=[];riverGrid.clear();
+  rivers=[];riverSegs=[];riverGrid.clear();bridgeCuts.length=0;
   if(pts.length<60)return;
   if(endlessRun){
     /* Vorher entschied nur das Startbiom über Flüsse – lag es im Wald, liefen
@@ -16639,9 +17116,15 @@ function biomeTrees(st,b,fo,fc){
     put(palmParts(greens[1]),pl,1.05,.95,1,.25,null);
     putI(treeGeo(greens[0],'wind'),rg,1.0,.9,1,.3,null,1);
   }else if(st==='desert'){
-    putI(treeGeo(C(nm==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),trees,.82,.76,1,.25,null,1);
+    // Wüste: Kakteen plus einzelne vertrocknete Bäume als Silhouette.
+    const [ca,dr]=split(trees,[.82,.18]);
+    putI(treeGeo(C(nm==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),ca,.82,.76,1,.25,null,1);
+    putI(treeGeo(C(nm==='Wüste'?'#7a6650':'#6b5a4a'),'dead'),dr,1.02,.8,1,.3,null,1);
   }else if(st==='savanna'){
-    putI(treeGeo(C('#8f9a3e'),'acacia'),trees,1.02,.98,1,.3,null,1);
+    // Savanne: Akazien und Baobabs gemischt.
+    const [ac,ba]=split(trees,[.62,.38]);
+    putI(treeGeo(C('#8f9a3e'),'acacia'),ac,1.02,.98,1,.3,null,1);
+    putI(treeGeo(C('#8a9a44'),'baobab'),ba,1.08,.86,1,.3,null,1);
   }
 }
 /* Büsche, Felsen, Blumen und Gräser eines Biomstils (ohne Bäume). */
@@ -16649,35 +17132,35 @@ function biomeDeco(st,fc,kd){
   const C=x=>col(x),P=T;
   const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
-  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,3.2,'Buschwerk');put([[Ic(1,1).scale(1,.75,1),.6,colr,1.2,1],[Ic(.7,1).translate(.6,0,.2),.5,colr.clone().offsetHSL(0,0,.05),1,1]],list,.7,1,cast?1:0,.5,null)};
+  const bushes=(n,a,b,mm,colr,cast)=>{const list=scat(n,a,b,mm);addSoftList(list,.72,3.2,'Buschwerk');const A=[],B=[];list.forEach((t,i)=>(i&1?B:A).push(t));putI(bushGeo(colr,0),A,.7,1,cast?1:0,.5,null,1);putI(bushGeo(colr,1),B,.7,1,cast?1:0,.5,null,1)};
   const rocks=(n,a,b,mm,colr)=>{const list=scat(n,a,b,mm).filter(t=>!inPool(t.x,t.y));addSolidList(list,.78,3.5,'Fels');put([[new P.DodecahedronGeometry(1,0),.3,colr,1,1],[new P.DodecahedronGeometry(.6,0).translate(.8,0,.3),.2,colr.clone().offsetHSL(0,0,-.05),1,1]],list,.6,.95,1,.5,null)};
 
   if(st==='volcano'){
-    rocks(3400,HW+16,HW+420,[3,17],C('#2c2725'));rocks(900,HW+40,HW+500,[6,20],C('#4a3a33'));
-    put([[Co(.5,2.4,5),1.2,C('#201b1a'),2.4,1]],scat(1100,HW+30,HW+420,[4,11]),1,.9,1,.3,null);
+    rocks(1200,HW+16,HW+420,[3,17],C('#2c2725'));rocks(300,HW+40,HW+500,[6,20],C('#4a3a33'));
+    put([[Co(.5,2.4,5),1.2,C('#201b1a'),2.4,1]],scat(450,HW+30,HW+420,[4,11]),1,.9,1,.3,null);
   }else if(st==='swamp'){
     const reedParts=[0,1,2,3,4].map(k=>[Co(.045,1.5,4).translate(Math.cos(k*1.3)*.25,0,Math.sin(k*1.3)*.25),.75,C(k%2?'#8a8d4a':'#a09a58'),1.5,0]);reedParts.push([Cy(.06,.06,.32,5).translate(.05,0,.02),1.45,C('#5a3b22'),.3,0]);
-    put(reedParts,[...scat(2600,HW+20,HW+280,[7,14]),...(PL.reeds||[])],1,.7,0,.2,null);
-    bushes(700,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(400,HW+30,HW+300,[3,9],C('#6a6d60'));
+    put(reedParts,[...scat(1100,HW+20,HW+280,[7,14]),...(PL.reeds||[])],1,.7,0,.2,null);
+    bushes(280,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(160,HW+30,HW+300,[3,9],C('#6a6d60'));
   }else if(st==='jungle'){
-    put([0,1,2,3,4,5].map(i=>{const g=Co(.13,1.1,4);g.translate(0,.55,0);g.rotateZ(-1.2);g.rotateY(i*1.047);return [g,.25,C('#3fa04a'),1.1,0]}),scat(3600,HW+16,HW+260,[6,13]),.8,1.2,0,.35,null);
-    bushes(1800,HW+18,HW+300,[5,11],C('#2f8a3c'),0);
-    put([[Ic(.6,0),1.4,C('#ffffff'),1,0]],scat(1500,HW+16,HW+240,[1.4,2.6]),1,1.2,0,.2,['#ff5a3c','#ffd23a','#ff7ab0','#ff8a2a'].map(C));
+    put([0,1,2,3,4,5].map(i=>{const g=Co(.13,1.1,4);g.translate(0,.55,0);g.rotateZ(-1.2);g.rotateY(i*1.047);return [g,.25,C('#3fa04a'),1.1,0]}),scat(1400,HW+16,HW+260,[6,13]),.8,1.2,0,.35,null);
+    bushes(650,HW+18,HW+300,[5,11],C('#2f8a3c'),0);
+    put([[Ic(.6,0),1.4,C('#ffffff'),1,0]],scat(550,HW+16,HW+240,[1.4,2.6]),1,1.2,0,.2,['#ff5a3c','#ffd23a','#ff7ab0','#ff8a2a'].map(C));
   }else if(st==='coast'){
-    bushes(2600,HW+18,HW+320,[5,12],C('#879078'),0);
-    put([0,1,2,3,4].map(i=>{const g=Co(.1,1,4);g.translate(0,.5,0);g.rotateZ(-.5);g.rotateY(i*1.256);return [g,.1,C(i%2?'#a69f78':'#8f9674'),1,0]}),scat(1450,HW+16,HW+260,[5,10]),.9,1.1,0,.3,null);
-    rocks(950,HW+20,HW+300,[3,12],C('#d2c5a8'));
+    bushes(900,HW+18,HW+320,[5,12],C('#879078'),0);
+    put([0,1,2,3,4].map(i=>{const g=Co(.1,1,4);g.translate(0,.5,0);g.rotateZ(-.5);g.rotateY(i*1.256);return [g,.1,C(i%2?'#a69f78':'#8f9674'),1,0]}),scat(650,HW+16,HW+260,[5,10]),.9,1.1,0,.3,null);
+    rocks(350,HW+20,HW+300,[3,12],C('#d2c5a8'));
   }else if(st==='desert'){
-    const cactusList=scat(1100,HW+30,HW+520,[8,15]);
+    const cactusList=scat(700,HW+30,HW+520,[8,15]);
     addSolidList(cactusList,.4,3,'Kaktus');
     putI(treeGeo(C(BI.n==='Wüste'?'#64734b':'#4c8a4b'),'cactus'),cactusList,.82,.76,1,.25,null,1);
-    put([[Ic(.55,1).scale(1,1.1,1),.6,C(BI.n==='Wüste'?'#89925a':'#5c9a4a'),1.2,1],[Ic(.18,0),1.25,C('#e86a9a'),.3,0]],scat(700,HW+28,HW+500,[4,8]),1,1,0,.25,null);
-    put([0,1,2].map(i=>[Ic(.5,1).scale(1,1.2,.25).rotateY(i*1.1).translate(i*.25-.25,0,0),.6+i*.55,C(BI.n==='Wüste'?'#94915e':'#6aa05a'),1,0]),scat(500,HW+28,HW+500,[5,10]),1,1,0,.25,null);
-    put([[Cy(.1,.18,2.2,5),1.1,C('#7a6648'),2.2,0],[Cy(.04,.07,1.1,4).rotateZ(.8).translate(.45,0,0),1.7,C('#7a6648'),1.1,0],[Cy(.04,.07,1,4).rotateZ(-.8).translate(-.4,0,0),1.5,C('#86724f'),1,0]],scat(90,HW+60,HW+500,[10,18]),1,.9,1,.3,null);
-    bushes(320,HW+30,HW+480,[3,7],C(BI.n==='Wüste'?'#a18f58':'#8a8a52'),0);
-    rocks(2200,HW+20,HW+520,[4,22],C('#b58a58'));rocks(500,HW+50,HW+560,[10,26],C('#9c7448'));
+    put([[Ic(.55,1).scale(1,1.1,1),.6,C(BI.n==='Wüste'?'#89925a':'#5c9a4a'),1.2,1],[Ic(.18,0),1.25,C('#e86a9a'),.3,0]],scat(280,HW+28,HW+500,[4,8]),1,1,0,.25,null);
+    put([0,1,2].map(i=>[Ic(.5,1).scale(1,1.2,.25).rotateY(i*1.1).translate(i*.25-.25,0,0),.6+i*.55,C(BI.n==='Wüste'?'#94915e':'#6aa05a'),1,0]),scat(200,HW+28,HW+500,[5,10]),1,1,0,.25,null);
+    put([[Cy(.1,.18,2.2,5),1.1,C('#7a6648'),2.2,0],[Cy(.04,.07,1.1,4).rotateZ(.8).translate(.45,0,0),1.7,C('#7a6648'),1.1,0],[Cy(.04,.07,1,4).rotateZ(-.8).translate(-.4,0,0),1.5,C('#86724f'),1,0]],scat(40,HW+60,HW+500,[10,18]),1,.9,1,.3,null);
+    bushes(140,HW+30,HW+480,[3,7],C(BI.n==='Wüste'?'#a18f58':'#8a8a52'),0);
+    rocks(750,HW+20,HW+520,[4,22],C('#b58a58'));rocks(180,HW+50,HW+560,[10,26],C('#9c7448'));
   }else if(st==='savanna'){
-    bushes(2600,HW+18,HW+330,[5,11],C('#9a9a50'),0);rocks(1500,HW+20,HW+400,[3,14],C('#a89870'));
+    bushes(900,HW+18,HW+330,[5,11],C('#9a9a50'),0);rocks(520,HW+20,HW+400,[3,14],C('#a89870'));
   }
 }
 function biomeProps(st,fo,fc,kd){biomeTrees(st,BI,fo,fc);biomeDeco(st,fc,kd);}
@@ -16972,6 +17455,31 @@ function buildPitBox(){
   band(HW-7,L+PIT_LANE_DEPTH+8,new T.MeshLambertMaterial({color:'#3b3f44',polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),.16,false);
   band(HW-7,HW-4.2,new T.MeshBasicMaterial({color:'#e9ecef'}),.3,false);
   band(L+PIT_LANE_DEPTH+8,L+PIT_LANE_DEPTH+44,new T.MeshLambertMaterial({color:'#6b6152'}),0,true);
+  /* Einfahrt der Boxengasse: Streifen auf Straße und Asphalt zeigen, wo die
+     Gasse anfängt. Vorher war die Mündung nur eine Kante im Belag und beim
+     Anfahren kaum zu sehen. Die Streifen liegen flach auf dem Boden und
+     folgen der Straßenhöhe. */
+  {
+    const paint=new T.MeshBasicMaterial({color:'#ffd23f',side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+    const white=new T.MeshBasicMaterial({color:'#f2f4f6',side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+    const quad=(aA,aB,zA,zB,mat,yOff)=>{
+      const pos=[aA,colY(aA)+yOff,zA,aB,colY(aB)+yOff,zA,aB,colY(aB)+yOff,zB,aA,colY(aA)+yOff,zB];
+      const geo=new T.BufferGeometry();
+      geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      geo.setIndex([0,1,2,0,2,3]);geo.computeVertexNormals();
+      const m=new T.Mesh(geo,mat);m.receiveShadow=true;g.add(m);return m;
+    };
+    const mouth=-apronHalf;
+    /* Schraffurfeld auf der Fahrbahn: zeigt schon aus der Entfernung, wo die
+       Gasse abzweigt. Es liegt am rechten Fahrbahnrand neben der Ideallinie. */
+    for(let k=0;k<6;k++){const a0=mouth-32+k*6.4;quad(a0,a0+3.4,HW-34,HW-6,paint,.31);}
+    /* Leitstriche weiter zurück, damit die Einfahrt früh zu sehen ist. */
+    for(let k=0;k<4;k++){const a0=mouth-52-k*16;quad(a0,a0+9,HW-15,HW-8,paint,.31);}
+    /* Schrägstreifen im Trichter, quer über den Asphalt der Gasse. */
+    for(let k=0;k<5;k++){const a0=mouth+k*11;quad(a0,a0+5.5,HW-6,L-8,paint,.33);}
+    /* Durchgezogene Querlinie als Beginn der Gasse. */
+    quad(mouth-2,mouth+2,HW-6,L-8,white,.35);
+  }
   /* Markierte Boxenfläche, flach auf dem Asphalt – kein Podest. */
   {
     const c=document.createElement('canvas');c.width=256;c.height=160;
@@ -17020,6 +17528,7 @@ function buildPitBox(){
   });
   const hose=[];for(let i=0;i<12;i++){const m=new T.Mesh(new T.CylinderGeometry(.7,.7,1,6),lam('#222'));m.visible=false;g.add(m);hose.push(m)}
   pitRig={g,crew,hose,nozzleMesh:fuelNozzle,wheels:null,body:null,idle:false,cx:sp.cx,cy:sp.cy,h:sp.h,lat:sp.lat,nozzle:new T.Vector3(rigX,30,rigZ-6)};
+  pitGrassRect=pitGrassRectAt(sp.px,sp.py,sp.h,sp.lat);clearGrassAtPit();
   if(pitWorkerTemplate)for(const c of crew)pitWorkerMount(c,pitWorkerTemplate);
   else ensurePitWorkerTemplate();
   return g;
@@ -17519,8 +18028,7 @@ function carY(){
   const lateral=Number.isFinite(dist)?dist:0;
   const ground=(typeof tH==='function')?tH(car.x,car.y):NaN;
   if(!Number.isFinite(ground))return roadY;
-  const roadBedRaise=4.5*(1-sm(HW+60,HW+260,lateral));
-  const terrainY=ground+roadBedRaise;
+  const terrainY=ground+roadBedDrop(lateral);
   const blend=sm(HW-8,HW+82,lateral);
   return roadY+(terrainY-roadY)*blend;
 }
@@ -17798,7 +18306,7 @@ function addMicroLandscapeProps(){
     m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
     m.frustumCulled=false;m.castShadow=false;m.receiveShadow=false;world.add(m);
   }
-  const mat=new T.MeshLambertMaterial({color:'#ffffff',flatShading:true});
+  const mat=new T.MeshLambertMaterial({color:'#ffffff',flatShading:true,map:vegTex()});
   // Kleine facettierte Steine und Geröll als Grunddetail in jedem Biom.
   const stoneN=name==='Wald'||name==='Herbstwald'?72:96;
   const stones=spots(stoneN,HW+16,HW+112,13);
@@ -17843,6 +18351,127 @@ function addMicroLandscapeProps(){
     const slag=spots(76,HW+14,HW+112,12);
     for(const q of slag)addSolidCollider(q.x,q.z,Math.max(3.4,2.5*q.scale),'Schlacke',{soft:true});
     mesh(new T.DodecahedronGeometry(1,0),mat,slag,{sx:3.1,sy:2.3,sz:2.8,jx:true,jz:true,lift:1,colors:['#393433','#514039','#74503e','#8a5b42']});
+  }
+  /* ===== v152: Zusätzliche Assets für jedes Biom =====
+     Jedes Biom bekommt zwei bis vier eigene Kleindetails. Alle Teile laufen als
+     InstancedMesh; zusammengesetzte Formen teilen sich einen Vertex-Color-
+     Werkstoff. Dadurch kostet die zusätzliche Vegetation nur wenige Draw-Calls. */
+  const C=x=>new T.Color(x);
+  const cylG=(a,b,h,n)=>new T.CylinderGeometry(a,b,h,n||6);
+  const coneG=(r,h,n)=>new T.ConeGeometry(r,h,n||5);
+  const icoG=(r,d)=>new T.IcosahedronGeometry(r,d==null?1:d);
+  const sphG=(r,w,h)=>new T.SphereGeometry(r,w||7,h||5);
+  const boxG=(a,b,c)=>new T.BoxGeometry(a,b,c);
+  const matV=new T.MeshLambertMaterial({color:'#ffffff',flatShading:true,vertexColors:true,map:vegTex()});
+  const piece=(g,y,c,h,dk)=>[g,y,C(c),h||1,dk||0];
+  const putParts=(list,parts,opt)=>{if(!list.length)return;mesh(mgeo(parts),matV,list,Object.assign({colors:['#ffffff']},opt||{}))};
+
+  // Baumstümpfe mit Wurzelteller und Stockausschlag.
+  if(['Wald','Herbstwald','Dschungel','Sumpf','Toskana'].includes(name)){
+    const list=spots(name==='Dschungel'?18:14,HW+20,HW+140,17);
+    for(const q of list)addSolidCollider(q.x,q.z,3.2,'Baumstumpf',{soft:true});
+    const parts=[piece(cylG(.95,.8,3.4,7),1.7,'#6b4f36',3.4,1),piece(cylG(1.02,1.02,.22,7),3.5,'#b09a76',.22,0)];
+    for(let k=0;k<4;k++){const g=cylG(.16,.3,1.3,4);g.translate(0,.65,0);g.rotateZ(1.15);g.rotateY(k*1.57);parts.push(piece(g,.3,'#7a5b3e',1.3,0))}
+    putParts(list,parts);
+  }
+  // Farnbüschel aus geneigten Wedeln.
+  if(['Wald','Herbstwald','Dschungel','Sumpf','Highlands','Toskana','Küste'].includes(name)){
+    const list=spots(name==='Dschungel'?40:name==='Wald'?30:18,HW+15,HW+95,9);
+    const parts=[];
+    for(let k=0;k<7;k++){const g=coneG(.26,2.7,4);g.translate(0,1.35,0);g.rotateZ(.95);g.rotateY(k*.897);parts.push(piece(g,.1,'#4f7c3d',2.7,0))}
+    parts.push(piece(icoG(.5,0),.3,'#3f6333',1,1));
+    putParts(list,parts);
+  }
+  // Steinmännchen als Wegweiser im Hochgebirge.
+  if(['Berge','Hochgebirge','Alpenpässe','Highlands','Schnee','Eissee'].includes(name)){
+    const list=spots(10,HW+18,HW+130,20);
+    for(const q of list)addSolidCollider(q.x,q.z,3.4,'Steinmännchen',{soft:true});
+    putParts(list,[piece(icoG(.95,0).scale(1.15,.55,1),.45,'#8c9498',1,1),piece(icoG(.68,0).scale(1.1,.6,1),1.0,'#9aa2a4',1,1),piece(icoG(.44,0).scale(1,.9,1),1.4,'#a7afaf',1,1)]);
+  }
+  // Schneewehen und treibende Eisschollen.
+  if(name==='Schnee'||name==='Eissee'){
+    const list=spots(30,HW+14,HW+120,12);
+    for(const q of list)addSolidCollider(q.x,q.z,Math.max(4,2.2*q.scale),'Schneewehe',{soft:true});
+    mesh(icoG(1,0),mat,list,{sx:2.9,sy:.85,sz:2.4,jx:true,jz:true,lift:.4,colors:['#f2f8fa','#e6f0f4','#dbe9ef']});
+    if(name==='Eissee'){
+      const fl=spots(22,HW+18,HW+120,14),g=cylG(1,1.06,.42,7);g.translate(0,.3,0);
+      mesh(g,mat,fl,{sx:3.3,sy:1,sz:2.7,jx:true,jz:true,colors:['#cfe8ef','#b8dce8','#e6f4f7']});
+    }
+  }
+  // Trockene, dornige Sträucher in heißen und kargen Biomen.
+  if(['Wüste','Roter Canyon','Savanne','Highlands'].includes(name)){
+    const list=spots(24,HW+18,HW+130,13),parts=[];
+    for(const q of list)addSolidCollider(q.x,q.z,3.4,'Dornbusch',{soft:true});
+    for(let k=0;k<9;k++){const g=coneG(.09,1.5,4);g.translate(0,.75,0);g.rotateZ(1.05);g.rotateY(k*.698);parts.push(piece(g,.05,k%2?'#8a7a4a':'#9c8a55',1.5,0))}
+    putParts(list,parts);
+  }
+  // Felsenpfeiler (Hoodoos) mit breitem Sockel und Deckel.
+  if(['Roter Canyon','Wüste','Hochgebirge','Alpenpässe'].includes(name)){
+    const list=spots(name==='Roter Canyon'?16:9,HW+40,HW+230,26);
+    for(const q of list)addSolidCollider(q.x,q.z,4.4,'Felsenpfeiler',{soft:true});
+    const a=name==='Roter Canyon'?'#a4623e':name==='Wüste'?'#b58a58':'#7d878d';
+    putParts(list,[piece(cylG(1.9,2.9,7,6),3.5,a,7,1),piece(cylG(1.1,1.5,4,6),9,a,4,1),piece(cylG(2.1,2.1,.9,6),11.1,'#8d5136',.9,1)]);
+  }
+  // Termitenhügel in der Savanne.
+  if(name==='Savanne'){
+    const list=spots(12,HW+30,HW+180,24);
+    for(const q of list)addSolidCollider(q.x,q.z,3.8,'Termitenhügel',{soft:true});
+    putParts(list,[piece(coneG(1.8,4.6,7),2.3,'#a4794e',4.6,1),piece(coneG(.7,2.2,5).translate(.9,0,.3),1.1,'#8e6742',2.2,1),piece(coneG(.6,1.8,5).translate(-.8,0,-.2),.9,'#b08858',1.8,1)]);
+  }
+  // Strohballen am Feldrand der Toskana.
+  if(name==='Toskana'){
+    const list=spots(9,HW+36,HW+190,26),g=cylG(1.25,1.25,2.9,8);g.rotateZ(Math.PI/2);g.translate(0,1.3,0);
+    for(const q of list)addSolidCollider(q.x,q.z,2.8,'Strohballen',{soft:true});
+    mesh(g,mat,list,{colors:['#d9bc6a','#cbaa58','#e2c97c']});
+  }
+  // Seerosen und Blüten auf feuchten Böden.
+  if(name==='Sumpf'||name==='Dschungel'){
+    const list=spots(name==='Sumpf'?26:16,HW+20,HW+120,10);
+    mesh(cylG(1.5,1.5,.14,8),mat,list,{sx:1.2,sy:1,sz:1,jx:true,jz:true,lift:.5,colors:['#4c7a3e','#5c8a44','#6b944a']});
+    mesh(sphG(.32,6,4),mat,list,{lift:1,colors:['#f2a0cc','#f7d7e8','#ff8fb3']});
+  }
+  // Abgestorbene Bäume als Totholz in kargen und kalten Biomen.
+  if(['Sumpf','Vulkan','Highlands','Schnee','Eissee','Herbstwald'].includes(name)){
+    const list=spots(12,HW+20,HW+140,22);
+    for(const q of list)addSolidCollider(q.x,q.z,4,'Totholz');
+    const parts=[piece(cylG(.42,.62,6.4,6),3.2,'#5a4a3e',6.4,1)];
+    for(let k=0;k<4;k++){const g=cylG(.12,.22,2.3,4);g.translate(0,1.15,0);g.rotateZ(1.12);g.rotateY(k*1.6+.4);parts.push(piece(g,2.2+k*.9,'#6b5747',2.3,0))}
+    putParts(list,parts);
+  }
+  // Obsidianscherben und glühende Schlote im Vulkan.
+  if(name==='Vulkan'){
+    const list=spots(30,HW+16,HW+120,12),g=coneG(.65,3.2,4);g.translate(0,1.6,0);
+    for(const q of list)addSolidCollider(q.x,q.z,3.4,'Obsidianscherbe');
+    mesh(g,mat,list,{jx:true,jz:true,colors:['#2f2b2c','#413837','#5a4643']});
+    const vents=spots(10,HW+24,HW+150,30),glow=new T.MeshBasicMaterial({color:'#ff6a22'});
+    for(const q of vents)addSolidCollider(q.x,q.z,4.4,'Schlot');
+    mesh(cylG(1.7,2,.7,7),mat,vents,{sx:1.4,sy:1,sz:1.4,colors:['#3a3230','#4a3c37']});
+    mesh(cylG(.95,.95,.14,7),glow,vents,{sx:1.3,sy:1,sz:1.3,lift:.72,colors:['#ffffff']});
+  }
+  // Moosige Steinruinen im Dschungel.
+  if(name==='Dschungel'){
+    const list=spots(7,HW+34,HW+170,30);
+    for(const q of list)addSolidCollider(q.x,q.z,4.5,'Ruine');
+    putParts(list,[piece(boxG(5.2,1.1,4.4),.55,'#6c7060',1.1,1),piece(boxG(1.4,5.2,1.4).rotateZ(.12),3.2,'#7d8168',5.2,1),piece(boxG(1.2,2.2,1.2).rotateX(.18),1.4,'#61665a',2.2,1),piece(icoG(1,0).scale(1.5,.5,1.3),1.2,'#4f7a45',1,1)]);
+  }
+  // Muscheln und Kiesel am Küstensaum.
+  if(name==='Küste'){
+    const list=spots(30,HW+14,HW+90,10);
+    mesh(sphG(.55,6,4).scale(1.2,.45,1).translate(0,.2,0),mat,list,{jx:true,jz:true,colors:['#eee4cf','#f4e5dc','#d9d0c0']});
+    const peb=spots(26,HW+12,HW+80,9);
+    mesh(icoG(1,0),mat,peb,{sx:1.5,sy:.9,sz:1.2,jx:true,jz:true,lift:.3,colors:pal.stone});
+  }
+  // Torfstapel in den Highlands.
+  if(name==='Highlands'){
+    const list=spots(8,HW+28,HW+150,24),parts=[];
+    for(let r=0;r<2;r++)for(let k=0;k<3;k++){const g=boxG(1.35,.62,1);g.translate((k-1)*1.5,0,(r-.5)*1.15);parts.push(piece(g,.31+r*.62,'#5a4632',.62,1))}
+    for(const q of list)addSolidCollider(q.x,q.z,3,'Torfstapel',{soft:true});
+    putParts(list,parts);
+  }
+  // Laubhaufen im Wald und Herbstwald.
+  if(name==='Wald'||name==='Herbstwald'){
+    const list=spots(18,HW+16,HW+100,12),g=icoG(1,0);g.scale(1.6,.42,1.3);
+    mesh(g,mat,list,{sx:1.4,sy:1,sz:1.3,jx:true,jz:true,lift:.2,colors:name==='Herbstwald'?['#a85a2c','#c67b34','#8f4a28']:['#7d6a3e','#94763f','#6b7238']});
   }
   // Kleine, seltene Streckenrand-Serviceobjekte: Kisten und Fässer, nicht in der Fahrspur.
   const service=spots(12,HW+24,HW+76,28);
@@ -18285,6 +18914,7 @@ window.moveEndurancePitBox=function(sp,hide){
   const c=GRPC.find(v=>v.g===pitRig.g);
   if(c){c.x=sp.px;c.z=sp.py;c.hid=false}
   pitRig.cx=sp.cx;pitRig.cy=sp.cy;pitRig.h=sp.h;pitRig.lat=sp.lat;pitRig.idle=false;
+  pitGrassRect=pitGrassRectAt(sp.px,sp.py,sp.h,sp.lat);clearGrassAtPit();
   pitRigPts=pts;
   try{R.shadowMap.needsUpdate=true}catch(e){}
   return true;
@@ -18357,20 +18987,48 @@ function updateRallyCrowdAnimation(){
 }
 function addAlpinePassDetails(){
   if(BI.n!=='Alpenpässe'&&BI.n!=='Hochgebirge'&&BI.n!=='Berge')return;
-  const rails=[],posts=[],reflect=[];
+  /* Leitplanke durchgängig: Wie beim Holzzaun verbindet jedes Segment zwei
+     aufeinanderfolgende Streckenpunkte. Vorher stand alle 3 Punkte ein 17
+     Einheiten langes Stück, dazwischen blieb eine sichtbare Lücke. Die Seite
+     bleibt innerhalb eines Abschnitts fest; nur an einer Lücke darf sie wechseln. */
+  const rails=[],posts=[],sd=Math.random()*7;
   const iLo=propSpan?Math.max(9,propSpan[0]):9,iHi=propSpan?Math.min(pts.length-8,propSpan[1]):pts.length-8;
-  for(let i=iLo;i<iHi;i+=3){
-    const p=pts[i];if(!p||p.cv||(cvk[i]||0)>.55)continue;
-    const side=(Math.sin(i*.037)+Math.cos(i*.013)>.05)?1:-1;
-    const off=HW+17,x=p.x-Math.sin(p.h)*off*side,z=p.y+Math.cos(p.h)*off*side,y=tH(x,z);
-    if(!Number.isFinite(y)||inRallyClearZone(x,z,12))continue;
-    rails.push({x,z,y,h:p.h,side});
-    if(i%2===0)posts.push({x,z,y,h:p.h,side});
-    reflect.push({x:p.x-Math.sin(p.h)*(HW+12)*side,z:p.y+Math.cos(p.h)*(HW+12)*side,y:tH(p.x-Math.sin(p.h)*(HW+12)*side,p.y+Math.cos(p.h)*(HW+12)*side),h:p.h,side});
+  let side=0;
+  for(let i=iLo;i<iHi-4;i+=4){
+    const p=pts[i],q=pts[i+4];
+    if(!p||!q||p.cv||q.cv||(cvk[i]||0)>.55||(cvk[i+4]||0)>.55){side=0;continue}
+    const s=side||(Math.sin(i*.0055+sd)>0?1:-1),off=HW+17;
+    const ax=p.x-Math.sin(p.h)*off*s,az=p.y+Math.cos(p.h)*off*s;
+    const bx=q.x-Math.sin(q.h)*off*s,bz=q.y+Math.cos(q.h)*off*s;
+    if(inRallyClearZone((ax+bx)*.5,(az+bz)*.5,12)||roadClearance(ax,az,i)<=HW+8||roadClearance(bx,bz,i+4)<=HW+8){side=0;continue}
+    const ay=tH(ax,az),by=tH(bx,bz);
+    if(!Number.isFinite(ay)||!Number.isFinite(by)){side=0;continue}
+    rails.push({ax,ay,az,bx,by,bz});
+    posts.push({x:ax,y:ay,z:az,h:p.h});
+    /* Leitplanke ist fest: Der Kollider sitzt etwas hinter dem sichtbaren Band,
+       damit die Fahrbahn frei bleibt. Er wird entlang des ganzen Bandsegments
+       gesetzt; einzelne Kreise alle 48 Einheiten liessen den Wagen zwischen
+       ihnen durchrutschen. */
+    /* Normal der Bandsehne, nicht der mittleren Streckenrichtung: auf Kurven
+       liegt der Kollider sonst nicht parallel zum sichtbaren Band. */
+    const dxs=bx-ax,dzs=bz-az,sl=Math.hypot(dxs,dzs)||1;
+    let nxm=-dzs/sl,nzm=dxs/sl;
+    if(nxm*(-Math.sin(p.h)*s)+nzm*(Math.cos(p.h)*s)<0){nxm=-nxm;nzm=-nzm}
+    for(let j=0;j<RAIL_COLLIDER_STEPS;j++){
+      const t=j/RAIL_COLLIDER_STEPS;
+      addSolidCollider(ax+(bx-ax)*t+nxm*RAIL_COLLIDER_DEPTH,az+(bz-az)*t+nzm*RAIL_COLLIDER_DEPTH,6,'Leitplanke');
+    }
+    side=s;
   }
   if(rails.length){
-    const mesh=new T.InstancedMesh(new T.BoxGeometry(17,3.4,1.8),new T.MeshStandardMaterial({color:'#aeb9bf',roughness:.44,metalness:.58}),rails.length),o=new T.Object3D();
-    rails.forEach((r,i)=>{o.position.set(r.x,r.y+8.5,r.z);o.rotation.set(0,-r.h,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)});mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;world.add(mesh);
+    const mesh=new T.InstancedMesh(new T.BoxGeometry(1,3.4,1.8),new T.MeshStandardMaterial({color:'#aeb9bf',roughness:.44,metalness:.58}),rails.length),o=new T.Object3D();
+    rails.forEach((r,i)=>{
+      const dx=r.bx-r.ax,dz=r.bz-r.az,L=Math.max(1,Math.hypot(dx,dz));
+      o.position.set((r.ax+r.bx)/2,(r.ay+r.by)/2+8.5,(r.az+r.bz)/2);
+      o.rotation.set(0,-Math.atan2(dz,dx),Math.atan2(r.by-r.ay,L));
+      o.scale.set(L,1,1);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;world.add(mesh);
   }
   if(posts.length){
     const mesh=new T.InstancedMesh(new T.BoxGeometry(2.1,10,2.2),new T.MeshStandardMaterial({color:'#6b7479',roughness:.7,metalness:.25}),posts.length),o=new T.Object3D();
@@ -18515,6 +19173,7 @@ async function build(){
    rh=pts.map((p,i)=>(TGA[0]*Math.sin(i*TGA[2]+p1)+TGA[1]*Math.sin(i*TGA[2]*2.9+p2))*sm(0,25,i)+TGX*(p.x-TGO.x)+TGZ*(p.y-TGO.y));
    if(trackSlopes&&trackSlopes.length===pts.length)rh=customHeights();else CBG=null;
    addJumpCrests();
+   buildCrossSlope();
    cvk=new Float32Array(pts.length);for(const c of (typeof caves!=='undefined'?caves:[]))for(let i=Math.max(0,c.s-14);i<=Math.min(pts.length-1,c.e+14);i++)cvk[i]=Math.max(cvk[i],sm(c.s-12,c.s+2,i)*(1-sm(c.e-2,c.e+12,i)));
    GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}
    if(endlessRun)FI=0;}
@@ -18525,17 +19184,17 @@ async function build(){
   const rk=BI.asphalt?'asphalt':BI.ice?'ice':desert?'sand':'dirt',rm=col(BI.road,'#444');
   const eg=BI.asphalt?col(BI.edge||BI.road,'#333'):BI.ice?col('#f4fbff'):rm.clone().lerp(col(BI.g,'#5a7'),.55);
   const edgeRibbonMat=new T.MeshLambertMaterial({color:eg,side:T.DoubleSide});
-  world.add(ribbon(HW+10,.05,edgeRibbonMat));
+  world.add(ribbon(HW+10,.05,edgeRibbonMat,null,(j,s)=>-(CSL[j]||0)*(HW+10)*s));
    const roadBase=endlessRun?'#f2ede2':(desert?'#c9a574':(BI.ice?'#bcd9e6':BI.road));
   const roadMat=new T.MeshPhongMaterial({map:tex(roadBase,rk),color:endlessRun?BI.road:'#fffaf0',specular:desert?'#241b12':'#171b20',shininess:desert?3:8,side:T.DoubleSide});
    if(desert){roadMat.emissive=new T.Color('#3e2810');roadMat.emissiveIntensity=.045;}
-  world.add(ribbon(HW,.15,roadMat));
+  world.add(ribbon(HW,.15,roadMat,null,(j,s)=>-(CSL[j]||0)*HW*s));
   const endlessLineMats=[];
   const lineTint=c=>{const lm=new T.MeshLambertMaterial({color:c,transparent:!!endlessRun,opacity:(endlessRun&&!BI.asphalt)?0:1});if(endlessRun)endlessLineMats.push(lm);return lm};
   if(BI.asphalt||endlessRun){
     const lineMat=lineTint(BI.n==='Vulkan'?'#d5a18a':'#e9e7d8');
-    world.add(sideRibbon(HW-3.2,2.0,.28,lineMat));
-    world.add(sideRibbon(-(HW-3.2),2.0,.28,lineMat));
+    world.add(sideRibbon(HW-3.2,2.0,.28,lineMat,null,(j,s)=>-(CSL[j]||0)*(HW-3.2)*s));
+    world.add(sideRibbon(-(HW-3.2),2.0,.28,lineMat,null,(j,s)=>-(CSL[j]||0)*(HW-3.2)*s));
     world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3]));
   }
   if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats,groundBiome:BI.n};
@@ -18546,11 +19205,11 @@ async function build(){
   const tl=(typeof trees!=='undefined'&&trees)||[];
   const base=tl.filter(t=>t.f).slice(0,4500),ot=tl.filter(t=>!t.f).slice(0,4000),fo=base.slice();
   // Die tatsächlich instanzierten Bäume und Felsbrocken bekommen dieselben physischen Collider wie die 2D-Bäume.
-  for(const t of base)for(let k=0;k<2;k++){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd;if(!M2.has(mk(x,y)))fo.push({x,y,r:t.r*(.75+Math.random()*.45)})}
+  for(const t of base){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd;if(!M2.has(mk(x,y)))fo.push({x,y,r:t.r*(.75+Math.random()*.45)})}
 
   const fc=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a');
   const rock=new T.DodecahedronGeometry(1,0);rock.translate(0,.3,0);
-  fo.push(...scat(2600,HW+36,HW+900,[7,13]).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),...scat(900,HW+36,HW+130,[7,12]));
+  fo.push(...scat(800,HW+36,HW+900,[7,13]).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),...scat(300,HW+36,HW+130,[7,12]));
   /* Endlos: Jede Zone bekommt ihre eigenen Baumarten. Die Bäume werden dafür
      nach ihrer Lage gruppiert und je Biom mit der passenden Baumform gebaut,
      damit z. B. an der Küste Oliven und Palmen stehen und keine Pinien. */
@@ -21080,7 +21739,8 @@ function updateDust(dt){
   // Keep skid marks and all other surface effects unchanged.
   const surfaceParticlesDisabled=BI.n==='Wüste'||BI.n==='Küste';
   let n=(surfaceParticlesDisabled||car.z>3||spd<12)?0:Math.floor((Math.min(8.5,speedRate)*slideBoost+straight*1.8)*p.rate*72*dt+Math.random());
-  if(surfaceParticlesDisabled){for(let i=0;i<DN;i++){dA[i]=99;dAl[i]=0;dP[i*3+1]=-9999;}}
+  /* Wüste und Küste blenden den Reifenstaub aus. Crash-Staub bleibt stehen. */
+  if(surfaceParticlesDisabled){for(let i=0;i<DN;i++){if(dCrash[i])continue;dA[i]=99;dAl[i]=0;dP[i*3+1]=-9999;}}
   while(n-->0){
     const i=dI=(dI+1)%DN,s=Math.random()<.5?-1:1,k=i*3;
     const back=p.back+Math.random()*12,side=s*(p.side+Math.random()*7);
@@ -21102,6 +21762,104 @@ function updateDust(dt){
   }
   for(const a of['position','aCol','aS','aA'])dG.attributes[a].needsUpdate=true;
 }
+/* ===== Aufprall-Effekte =====
+   Staub- und Funkenwolke aus dem vorhandenen Partikel-Pool, dazu kurzer
+   Kamera-Ruck und ein Stoß in die Karosserie. Kein HUD-Text. */
+const crashFxS={shake:0,jolt:0,pitch:0,roll:0,bob:0};
+const dCrash=new Uint8Array(DN);
+/* Kleine Karosserieteile, die von der Einschlagstelle wegfliegen und auf dem
+   Boden liegen bleiben. Ein Instanced-Mesh für alle Teile. */
+const CPN=30,CPAL=[new T.Color('#2f3136'),new T.Color('#c6cacd'),new T.Color('#e07b2a'),new T.Color('#8d9298')],
+  cpMesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),
+  new T.MeshStandardMaterial({color:'#ffffff',roughness:.5,metalness:.45,flatShading:true}),CPN);
+cpMesh.frustumCulled=false;cpMesh.castShadow=false;cpMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);S.add(cpMesh);
+const cpP=new Float32Array(CPN*3),cpV=new Float32Array(CPN*3),cpR=new Float32Array(CPN*3),cpW=new Float32Array(CPN*3),
+  cpSz=new Float32Array(CPN*3),cpG=new Float32Array(CPN),cpLife=new Float32Array(CPN);
+const cpO=new T.Object3D();
+for(let i=0;i<CPN;i++){cpO.scale.set(0,0,0);cpO.updateMatrix();cpMesh.setMatrixAt(i,cpO.matrix)}
+cpMesh.instanceMatrix.needsUpdate=true;cpMesh.visible=false;
+let cpI=0;
+function partSpawn(px,py,pz,power){
+  const n=Math.min(12,4+Math.round(power/80));
+  for(let k=0;k<n;k++){
+    const i=cpI=(cpI+1)%CPN,kk=i*3,a=Math.random()*Math.PI*2,sp=22+Math.random()*power*.3;
+    cpMesh.setColorAt(i,CPAL[(Math.random()*4)|0]);cpMesh.instanceColor.needsUpdate=true;
+    cpP[kk]=px+(Math.random()-.5)*10;cpP[kk+1]=py+8+Math.random()*14;cpP[kk+2]=pz+(Math.random()-.5)*10;
+    cpV[kk]=Math.cos(a)*sp;cpV[kk+1]=40+Math.random()*power*.22;cpV[kk+2]=Math.sin(a)*sp;
+    cpR[kk]=Math.random()*6;cpR[kk+1]=Math.random()*6;cpR[kk+2]=Math.random()*6;
+    cpW[kk]=(Math.random()-.5)*14;cpW[kk+1]=(Math.random()-.5)*14;cpW[kk+2]=(Math.random()-.5)*14;
+    const s=1.1+Math.random()*1.6;
+    cpSz[kk]=s*(1+Math.random()*.8);cpSz[kk+1]=s*(.24+Math.random()*.2);cpSz[kk+2]=s*(.6+Math.random()*.7);
+    cpG[i]=py-.5;cpLife[i]=4+Math.random()*1.6;
+  }
+}
+function updateCrashParts(dt){
+  let any=false;
+  for(let i=0;i<CPN;i++){
+    if(cpLife[i]<=0)continue;
+    any=true;cpLife[i]-=dt;
+    const kk=i*3;
+    cpV[kk+1]-=260*dt;cpV[kk]*=Math.exp(-1.1*dt);cpV[kk+2]*=Math.exp(-1.1*dt);
+    cpP[kk]+=cpV[kk]*dt;cpP[kk+1]+=cpV[kk+1]*dt;cpP[kk+2]+=cpV[kk+2]*dt;
+    if(cpP[kk+1]<cpG[i]){cpP[kk+1]=cpG[i];cpV[kk+1]*=-.32;cpV[kk]*=.72;cpV[kk+2]*=.72;cpW[kk]*=.7;cpW[kk+1]*=.7;cpW[kk+2]*=.7;}
+    cpR[kk]+=cpW[kk]*dt;cpR[kk+1]+=cpW[kk+1]*dt;cpR[kk+2]+=cpW[kk+2]*dt;
+    cpO.position.set(cpP[kk],cpP[kk+1],cpP[kk+2]);cpO.rotation.set(cpR[kk],cpR[kk+1],cpR[kk+2]);
+    const sc=cpLife[i]>0?Math.min(1,cpLife[i]*2):0;
+    cpO.scale.set(cpSz[kk]*sc,cpSz[kk+1]*sc,cpSz[kk+2]*sc);cpO.updateMatrix();
+    cpMesh.setMatrixAt(i,cpO.matrix);
+  }
+  if(any){cpMesh.visible=true;cpMesh.instanceMatrix.needsUpdate=true}
+  else if(cpMesh.visible)cpMesh.visible=false;
+}
+window.rallyCrashParts=partSpawn;
+function crashFx3d(px,pz,power,wall,side){
+  const p=Math.max(40,power||0),py=carY()+2;
+  const base=(DUST[BI.n]||'#9a948c');
+  let n=Math.min(96,Math.round(26+p*.24));
+  while(n-->0){
+    const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=25+Math.random()*p*.5;
+    dP[kk]=px+(Math.random()-.5)*30;dP[kk+1]=py+3+Math.random()*22;dP[kk+2]=pz+(Math.random()-.5)*30;
+    dV[kk]=Math.cos(a)*sp;dV[kk+1]=16+Math.random()*p*.14;dV[kk+2]=Math.sin(a)*sp;
+    dA[i]=0;dLife[i]=1.4+Math.random()*1.3;dSize0[i]=8+Math.random()*7;dSizeGrow[i]=22+Math.random()*22;
+    dAlphaMax[i]=.62;dDrag[i]=1.6;dGravity[i]=4.0;dCrash[i]=1;
+    FXT.set(base).offsetHSL(0,0,(Math.random()-.5)*.1);
+    dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
+  }
+  if(wall){
+    let m=Math.min(28,Math.round(6+p*.07));
+    while(m-->0){
+      const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=80+Math.random()*p*.7;
+      dP[kk]=px;dP[kk+1]=py+5+Math.random()*14;dP[kk+2]=pz;
+      dV[kk]=Math.cos(a)*sp;dV[kk+1]=30+Math.random()*160;dV[kk+2]=Math.sin(a)*sp;
+      dA[i]=0;dLife[i]=.28+Math.random()*.22;dSize0[i]=2.2+Math.random()*1.6;dSizeGrow[i]=1.5;
+      dAlphaMax[i]=.95;dDrag[i]=.7;dGravity[i]=14;dCrash[i]=1;
+      FXT.set('#ffd15a');dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
+    }
+  }
+  if(p>110)partSpawn(px,py,pz,p);
+  crashFxS.shake=Math.max(crashFxS.shake,Math.min(1,p/300));
+  crashFxS.jolt=Math.max(crashFxS.jolt,.55);
+  crashFxS.pitch=Math.min(.085,p/2600)*(wall?1:.65);
+  crashFxS.roll=Math.max(-1,Math.min(1,side||0))*Math.min(.075,p/3200);
+  crashFxS.bob=Math.min(9,p*.018);
+}
+function scrapeFx3d(px,pz,side){
+  const py=carY()+2,base=(DUST[BI.n]||'#9a948c');
+  let n=14;
+  while(n-->0){
+    const i=dI=(dI+1)%DN,kk=i*3,a=Math.random()*Math.PI*2,sp=25+Math.random()*60;
+    dP[kk]=px+(Math.random()-.5)*18;dP[kk+1]=py+4+Math.random()*10;dP[kk+2]=pz+(Math.random()-.5)*18;
+    dV[kk]=Math.cos(a)*sp;dV[kk+1]=25+Math.random()*70;dV[kk+2]=Math.sin(a)*sp;
+    dA[i]=0;dLife[i]=.3+Math.random()*.3;dSize0[i]=2+Math.random()*1.5;dSizeGrow[i]=3;
+    dAlphaMax[i]=.9;dDrag[i]=.9;dGravity[i]=10;
+    FXT.set('#ffcf6a');dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
+  }
+  crashFxS.shake=Math.max(crashFxS.shake,.16);
+  crashFxS.jolt=Math.max(crashFxS.jolt,.16);
+  crashFxS.roll=Math.max(-1,Math.min(1,side||0))*.02;
+}
+window.rallyCrashFx=crashFx3d;
+window.rallyScrapeFx=scrapeFx3d;
 const SKN=2600,skP=new Float32Array(SKN*12).fill(-9999),skC=new Float32Array(SKN*16),skI=[],skG=new T.BufferGeometry();
 for(let i=0;i<SKN;i++){const b=i*4;skI.push(b,b+1,b+2,b+2,b+1,b+3)}
 skG.setAttribute('position',new T.BufferAttribute(skP,3));skG.setAttribute('color',new T.BufferAttribute(skC,4));skG.setIndex(skI);
@@ -21368,40 +22126,68 @@ function riverMat(){const k=BI.n==='Vulkan'?'lava':(BI.ice||BI.n==='Schnee')?'ic
   const o={map:wTex(k==='lava'?'#ff6a1a':k==='ice'?'#8fb4c6':'#2f6a8c',k==='lava'?'#ffd27a':'#bcd8e8'),transparent:true,opacity:k==='lava'?1:.88,side:T.DoubleSide};return rvC[k]||(rvC[k]=k==='lava'?new T.MeshBasicMaterial(o):new T.MeshLambertMaterial(o))}
 let fallM=null,radT=null;
 const fallFoamMat=new T.MeshBasicMaterial({color:'#e8f6ff',transparent:true,opacity:.3,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false}),fallFoam=[];
-function fallMat(){return fallM||(fallM=new T.MeshLambertMaterial({map:wTex('#a9cfe0','#e4f2f8'),transparent:true,opacity:.8,depthWrite:false,side:T.DoubleSide}))}
+function fallMat(){if(fallM)return fallM;const tx=wTex('#a9cfe0','#e4f2f8');tx.repeat.set(1.5,2.5);return fallM=new T.MeshBasicMaterial({map:tx,transparent:true,opacity:.86,depthWrite:false,side:T.DoubleSide})}
 function radTex(){if(radT)return radT;const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return radT=new T.CanvasTexture(c)}
-/* Wasserfall (v151): gestaffeltes Felsmassiv mit Simsen und Findlingen, drei
-   Wasserstrahlen, Gischtkante und Ring im Becken. Die Felsen sind zu einer
-   Geometrie mit Vertexfarben verschmolzen, die Strahlen teilen sich das
-   animierte Wasser-Material. Jeder Fall merkt sich seine Position, damit der
-   Motorraum-Sound ihn später orten kann. */
-function waterfall(i,s){const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h),g=new T.Group(),R=[];
-  const rock=h=>new T.Color(h);
-  const bx=(w,h,d,x,y,z,rz,c)=>{const q=new T.BoxGeometry(w,h,d);if(rz)q.rotateZ(rz);q.translate(x,y,z);R.push([q,0,c])};
+/* Wasserfall (v180): Der Fels sitzt im Gelände. Mehrere unregelmäßige Blöcke
+   bilden einen Hang, der unter die Erde reicht und über eine Schutthalde
+   ausläuft. Das Wasser fällt als gekrümmte, nach unten breiter werdende Bahn
+   aus einer Kerbe in ein unregelmäßiges Becken mit Gischt und Steinen. */
+function waterfall(i,s){
+  const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h),g=new T.Group(),R=[];
+  const C=(h,k)=>new T.Color(h).multiplyScalar(k||1);
+  const bx=(w,h,d,x,y,z,c,rz,rx)=>{const q=new T.BoxGeometry(w,h,d);if(rx)q.rotateX(rx);if(rz)q.rotateZ(rz);q.translate(x,y,z);R.push([q,0,c])};
   const ico=(sx,sy,sz,x,y,z,c)=>{const q=new T.IcosahedronGeometry(1,0);q.scale(sx,sy,sz);q.rotateY(Math.random()*6.283);q.translate(x,y,z);R.push([q,0,c])};
-  /* Felsmassiv: hohe Rückwand, zwei Flanken, zwei Simse und ein Sockel */
-  bx(80,116,42,0,58,-2,0,rock('#5f635a'));
-  bx(34,98,36,-36,47,2,.07,rock('#6c7066'));
-  bx(30,86,32,35,41,6,-.08,rock('#666a60'));
-  bx(60,12,20,0,98,10,0,rock('#757a6e'));
-  bx(46,9,18,-6,78,12,.03,rock('#6a6e63'));
-  bx(52,26,26,4,14,16,0,rock('#575b52'));
-  ico(15,11,13,-30,10,33,rock('#71756a'));
-  ico(12,9,11,28,8,35,rock('#686c61'));
-  ico(8,6,7,-8,6,31,rock('#7b7f73'));
-  ico(5,4,5,16,5,39,rock('#73776b'));
+  /* Hangseite und Bodenhöhe aus dem Gelände lesen, damit der Fels nicht schwebt. */
+  const off=HW+170;
+  const spot=(lt,of)=>{const x=p.x-fz*lt+fx*of,z=p.y+fx*lt+fz*of,y=(typeof tH==='function')?tH(x,z):NaN;return{x,z,y:Number.isFinite(y)?y:(rh[i]||0)}};
+  /* Abstand zur Strecke: bei engen Kehren kann die Straße näher kommen. Dann
+     lieber die andere Seite nehmen oder den Fall ganz weglassen. */
+  const clear=lt=>{let m=1e9;for(let j=0;j<pts.length;j+=4){const q=pts[j];if(!q)continue;const dx=p.x-fz*lt-q.x,dz=p.y+fx*lt-q.y,d=dx*dx+dz*dz;if(d<m)m=d}return Math.sqrt(m)};
+  const cA=clear(off),cB=clear(-off);
+  if(Math.max(cA,cB)<64)return;
+  const side=(cA>=64&&(cB<64||cA>=cB))?1:-1;
+  const base=spot(side*off,0);
+  const gy=Math.min(base.y,spot(side*off-52,34).y,spot(side*off+52,34).y,spot(side*off,78).y);
+  const n=typeof BI!=='undefined'&&BI?BI.n:'Wald',mossy=n==='Dschungel'||n==='Wald'||n==='Herbstwald';
+  const r0=mossy?'#8a8f7e':n==='Berge'?'#90948c':'#868b81';
+  /* 1. Felsvorsprung: breite Wand, zwei Flanken, Krone und lose Blöcke.
+     Der Sockel reicht unter die Erde, damit an Hängen keine Lücke entsteht. */
+  bx(20,32,14,-9,10,2,C(r0),.04,-.04);
+  bx(16,27,13,10,8,3.5,C(r0,1.04),-.05,-.03);
+  bx(11,21,12,20,5,5.5,C(r0,.95),-.16);
+  bx(10,18,11,-21,4,4.5,C(r0,.9),.18);
+  bx(38,4,16,0,27.5,1,C(r0,1.1));
+  bx(11,3,10,-12,21,6,C(r0,1.04),.06);
+  bx(9,3,9,12,17,7,C(r0,.98),-.05);
+  ico(8,6,7,17,2,13,C(r0,1.0));
+  ico(7,5,6,-18,1.5,14,C(r0,.92));
+  /* Nasse Streifen auf der Wand hinter dem Wasser */
+  bx(3,16,1.6,-2,8,9.2,C('#48524a'));
+  bx(2,11,1.6,3,6,9.3,C('#525c52'));
   const rm=new T.Mesh(mgeo(R),VM(0));rm.castShadow=true;rm.receiveShadow=true;g.add(rm);
-  /* Wasser: breiter Hauptstrahl plus zwei schmalere Arme, davor das Becken */
+  /* 2. Wasser: schmale Bahn, unten breiter, mit Überlaufkante */
   const wm=fallMat();
-  const sheet=(w,h,x,y,z,rz)=>{const f=new T.Mesh(new T.PlaneGeometry(w,h),wm);f.position.set(x,y,z);if(rz)f.rotation.z=rz;g.add(f)};
-  sheet(18,104,0,52,20.5);sheet(8,78,-12,42,20.9,.05);sheet(6.5,60,11.5,34,21.2,-.05);
-  const pl=new T.Mesh(new T.CircleGeometry(34,28),riverMat());pl.rotation.x=-Math.PI/2;pl.position.set(0,.9,47);g.add(pl);
-  /* Gischt: Ring im Becken, Schaumkante am Fuß, aufsteigende Schwaden */
-  const ring=new T.Mesh(new T.RingGeometry(26,36,30,1),fallFoamMat);ring.rotation.x=-Math.PI/2;ring.position.set(0,1.35,47);g.add(ring);fallFoam.push(ring);
-  for(let k=0;k<3;k++){const f=new T.Mesh(new T.PlaneGeometry(20-k*4,9-k*2),fallFoamMat);f.position.set((k-1)*1.5,4.6-k*1.2,21.2+k*.9);g.add(f);fallFoam.push(f)}
-  for(let k=0;k<6;k++){const sp=new T.Sprite(new T.SpriteMaterial({map:radTex(),color:'#ffffff',transparent:true,opacity:.3,depthWrite:false}));sp.scale.set(26+k*5,26+k*5,1);sp.position.set(k%2?12:-12,4+k*5,29+(k%3)*4);sp.userData.b0=sp.position.y;g.add(sp);mist.push(sp)}
-  place(g,i,s*(HW+170),0);g.rotation.y=Math.atan2(s*fz,-s*fx);
-  falls.push({x:g.position.x,z:g.position.z});
+  const sheet=(w,h,x,y,z,rz)=>{const geo=new T.PlaneGeometry(w,h,3,10),pos=geo.attributes.position;
+    for(let k=0;k<pos.count;k++){const vx=pos.getX(k),ty=pos.getY(k)/h+.5;
+      pos.setX(k,vx*(.62+.38*ty));pos.setZ(k,(1-ty)*(1-ty)*h*.075)}
+    geo.computeVertexNormals();const f=new T.Mesh(geo,wm);f.position.set(x,y,z);if(rz)f.rotation.z=rz;g.add(f)};
+  sheet(9,26,0,13,9.6);
+  sheet(3.5,16,-5,8,9.9,.03);
+  sheet(3,14,5,7,10.1,-.04);
+  const lip=new T.Mesh(new T.PlaneGeometry(9,3.4,2,1),wm);lip.rotation.x=-1.2;lip.position.set(0,26.6,6.4);g.add(lip);
+  /* 3. Becken: unregelmäßiger Rand, Gischt und Steine */
+  const pg=new T.CircleGeometry(9,18),pp=pg.attributes.position;
+  for(let k=1;k<pp.count;k++){const vx=pp.getX(k),vz=pp.getY(k),a=Math.atan2(vz,vx),r=.78+.36*Math.abs(Math.sin(a*3.1+1.7));pp.setX(k,vx*r);pp.setY(k,vz*r)}
+  const pl=new T.Mesh(pg,riverMat());pl.rotation.x=-Math.PI/2;pl.position.set(0,.25,17);g.add(pl);
+  const ring=new T.Mesh(new T.RingGeometry(4.4,9,22,1),fallFoamMat);ring.rotation.x=-Math.PI/2;ring.position.set(0,.5,17);g.add(ring);fallFoam.push(ring);
+  const foot=new T.Mesh(new T.PlaneGeometry(12,6,1,1),fallFoamMat);foot.position.set(0,1.2,11.6);g.add(foot);fallFoam.push(foot);
+  ico(3,2.2,3,-10.5,1.2,15,C(r0,.9));
+  ico(2.6,2,2.6,9.5,1,16,C(r0,1.02));
+  ico(2.6,1.8,2.6,-4,1,24,C(r0,.92));
+  /* 4. Nebel am Fuß */
+  for(let k=0;k<3;k++){const sp=new T.Sprite(new T.SpriteMaterial({map:radTex(),color:'#ffffff',transparent:true,opacity:.24,depthWrite:false}));sp.scale.set(7+k*2.5,7+k*2.5,1);sp.position.set(k%2?3.5:-3.5,2.5+k*3,14+(k%2)*2);sp.userData.b0=sp.position.y;g.add(sp);mist.push(sp)}
+  g.position.set(base.x,gy,base.z);g.rotation.y=Math.atan2(side*fz,-side*fx);
+  propG.add(g);falls.push({x:base.x,z:base.z});
 }
 const puddleM=new T.MeshBasicMaterial({color:'#0e2236',transparent:true,opacity:.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}),
   shaftM=new T.MeshBasicMaterial({map:grT,color:'#ffe2a8',transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false}),
@@ -21442,6 +22228,7 @@ function updateSplash(dt){const on=wet>.05&&!(pts[idx]&&pts[idx].cv),fx=Math.cos
   for(const a of['position','aCol','aS','aA'])spG.attributes[a].needsUpdate=true}
 function updateFlow(t,dt){for(const x of flowT)x.offset.y-=dt*.35;
   fallFoamMat.opacity=.26+.1*Math.sin(t*2.1)+.05*Math.sin(t*5.7);
+  if(fallM)fallM.color.copy(skyU.hor.value).lerp(FXT.set('#ffffff'),.4);
   mist.forEach((m,k)=>{m.material.opacity=.28+.12*Math.sin(t*1.7+k*2);m.position.y=(m.userData.b0!==undefined?m.userData.b0:5+k*4)+Math.sin(t+k)*2});
   const a=dripG.attributes.position;if(a){for(let k=0;k<dripPts.length;k++){const d=dripPts[k];a.array[k*3]=d.x;a.array[k*3+1]=d.b+104-((t*70+d.ph)%104);a.array[k*3+2]=d.z}a.needsUpdate=true}
   const ty=tod===0?1:tod===1?.5:0;shaftM.opacity=.2*ty;holeM.opacity=.9*ty;floorM.opacity=.25*ty}
@@ -21561,7 +22348,7 @@ function updateShadowBlob(){
   sh.scale.set(62+lift*.28,35+lift*.16,1);
   sh.rotation.set(-Math.PI/2,-car.a,0);sh.material.opacity=.9*air;
 }
-function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAmbientLife(dt);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
+function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateCrashParts(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAmbientLife(dt);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
 const glareEl=document.createElement('div');
 glareEl.style.cssText='position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,252,240,.95) 0%,rgba(255,246,225,.8) 45%,rgba(255,240,215,.55) 100%)';
 aorVig.after(glareEl);let exitFlash=0;
@@ -21585,11 +22372,35 @@ function updateExitGlow(){
   exitGlow.material.color.setRGB(hz.r+(1-hz.r)*k,hz.g+(1-hz.g)*k,hz.b+(1-hz.b)*k);
   exitGlow.material.opacity=op;exitGlow.visible=true;
 }
-/* ===== Hintergrundkulisse je Biom ===== */
-const HZ=new T.Color('#f6dcc4'),bgMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,depthWrite:false}),bgG=new T.Group();
-const disc=new T.Mesh((()=>{const g=new T.CircleGeometry(5200,32);g.rotateX(-Math.PI/2);return g})(),new T.MeshBasicMaterial({fog:false}));
-bgG.add(disc);S.add(bgG);let bgM=null,bgBlend=null,bgY=0;const gcol=new T.Color('#789');
-const BGC={'Roter Canyon':{g:'#b9663f',m:['#b4603a',14]},'Toskana':{g:'#a9a65c',h:['#8c9a55',14],p:['#9aa6a8',4,220,380,0]},'Highlands':{g:'#6f6a58',h:['#6a6656',14],p:['#8a9094',10,300,540,0]},'Wald':{g:'#5f8a5a',h:['#4f7d57',16],p:['#7d9bb5',7,350,600,0]},'Küste':{g:'#6f9b9c',h:['#a99a7b',6],p:['#9bb4ad',5,250,440,0]},'Berge':{g:'#7b8a84',h:['#5f7a68',8],p:['#7e8a96',18,500,950,1]},'Schnee':{g:'#e8eff4',h:['#e4ecf2',10],p:['#aab8c8',14,450,850,1]},'Wüste':{g:'#cdb991',h:['#b9a47e',16],m:['#a98560',7]},'Dschungel':{g:'#3e7a4a',h:['#357048',14],k:['#4f7f66',12]},'Vulkan':{g:'#4a403c',p:['#5a4a44',10,400,700,0],v:1},'Sumpf':{g:'#6b7a55',h:['#5b6b48',14]},'Savanne':{g:'#c4ad63',h:['#bda45a',12],m:['#a0774a',5]},'Herbstwald':{g:'#b0703a',h:['#b5652f',16],p:['#8a8fa0',6,350,550,0]},'Eissee':{g:'#e0f0f6',h:['#dcecf4',8],p:['#9fb8cc',14,450,850,1]},'Hochgebirge':{g:'#7b8590',h:['#566b60',6],p:['#74808e',22,700,1300,1]},'Alpenpässe':{g:'#84949f',h:['#657985',9],p:['#8597a7',26,720,1450,1]}};
+/* ===== Hintergrundkulisse je Biom =====
+   Jedes Biom hat drei Ringe für Tiefe: eine ferne, blasse Bergkette, die
+   Hauptsilhouette des Bioms und eine dunkle, nahe Kante. Dazu kommen typische
+   Formen: Gipfel mit Schneekappen, Tafelberge, Dünen, Palmen, Akazien,
+   Zypressen, Nadelbaumreihen, Vulkankegel mit Rauch, Eisrücken. */
+const HZ=new T.Color('#f6dcc4'),HZC=new T.Color('#c3d2dc'),bgMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,depthWrite:false}),bgG=new T.Group();
+/* v180: Keine Grundscheibe mehr unter der Kulisse. Die helle Scheibe lag 140–210 m
+   unter dem Auto und schnitt auf Abfahrten alles Gelände darunter ab – man sah
+   statt des Tals nur eine weiße Fläche. Der Himmelsdom deckt den Bereich unter
+   dem Horizont jetzt allein ab (gleiche Farbe, immer hinter dem Gelände). */
+S.add(bgG);let bgM=null,bgBlend=null,bgY=0;const gcol=new T.Color('#789');
+const BGC={
+  'Wald':{g:'#5f8a5a',k:'forest',far:['#94a9ae',900,1500],mid:['#4c6f58',380,760],near:['#31503b',90,200]},
+  'Küste':{g:'#6f9b9c',k:'coast',far:['#9fb9c2',700,1200],mid:['#73938a',280,560],near:['#5b7a72',70,150]},
+  'Berge':{g:'#7b8a84',k:'peaks',far:['#93a3ad',1050,1700],mid:['#5a6f7c',540,1020],near:['#45584e',110,230]},
+  'Schnee':{g:'#e8eff4',k:'peaks',far:['#dbe7ef',1000,1650],mid:['#b5c8d6',500,940],near:['#9fb3c2',90,190]},
+  'Wüste':{g:'#cdb991',k:'desert',far:['#cdb894',800,1300],mid:['#b28c58',380,720],near:['#a17d4e',70,150]},
+  'Dschungel':{g:'#3e7a4a',k:'jungle',far:['#8aa39a',850,1400],mid:['#356b4d',400,720],near:['#1f4b34',110,220]},
+  'Vulkan':{g:'#4a403c',k:'volcano',far:['#8b807b',900,1450],mid:['#4a3f3c',460,840],near:['#2c2728',110,230]},
+  'Sumpf':{g:'#6b7a55',k:'swamp',far:['#95a096',700,1150],mid:['#57674e',300,580],near:['#3d4a37',80,170]},
+  'Savanne':{g:'#c4ad63',k:'savanna',far:['#c3bb8a',700,1150],mid:['#a3935a',300,540],near:['#8c7a41',60,130]},
+  'Herbstwald':{g:'#b0703a',k:'forest',far:['#b9a58d',880,1420],mid:['#9c6234',390,720],near:['#7a4626',90,190]},
+  'Eissee':{g:'#e0f0f6',k:'ice',far:['#dbe9f0',700,1150],mid:['#c0d9e3',200,400],near:['#a9c6d2',50,110]},
+  'Hochgebirge':{g:'#7b8590',k:'peaks',far:['#94a1ab',1100,1800],mid:['#5e6f7c',580,1100],near:['#4c5a5f',120,260]},
+  'Roter Canyon':{g:'#b9663f',k:'desert',far:['#c69a78',850,1400],mid:['#ab6440',380,720],near:['#8a4c31',90,190]},
+  'Toskana':{g:'#a9a65c',k:'tuscan',far:['#a9b3a6',720,1180],mid:['#87963f',320,560],near:['#6f7a45',80,170]},
+  'Highlands':{g:'#6f6a58',k:'moor',far:['#9a9a8e',760,1250],mid:['#67624f',340,600],near:['#4d4a3f',90,190]},
+  'Alpenpässe':{g:'#84949f',k:'peaks',far:['#96a5b0',1150,1850],mid:['#617583',600,1150],near:['#4f5f66',120,260]}
+};
 function buildBg(skylineBiome){
   /* Falls ein vorheriger Horizontwechsel noch läuft, den aktuellen Zielhorizont
      als Ausgangspunkt behalten. Im Langstreckenmodus wird der neue Horizont
@@ -21605,21 +22416,54 @@ function buildBg(skylineBiome){
   bgM=null;
   const bgb=skylineBiome||BI;
   const c=BGC[bgb.n]||BGC['Wald'],P=[],Cc=[],o=new T.Object3D(),R=Math.random;gcol.set(c.g);
-  const hz=(s,rr)=>col(s).lerp(HZ,.3+(rr-2300)/1300*.3);
+  const hz=(s,k)=>col(s).lerp(HZ,k);
   const add=(geo,x,y,z,sx,sy,sz,cl,ry)=>{o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.set(0,ry||0,0);o.updateMatrix();
     const q=geo.clone().applyMatrix4(o.matrix).toNonIndexed(),p=q.attributes.position;
     for(let i=0;i<p.count;i+=3){const ax=p.getX(i+1)-p.getX(i),ay=p.getY(i+1)-p.getY(i),az=p.getZ(i+1)-p.getZ(i),bx=p.getX(i+2)-p.getX(i),by=p.getY(i+2)-p.getY(i),bz=p.getZ(i+2)-p.getZ(i);
       const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,l=Math.hypot(nx,ny,nz)||1,br=.72+.34*Math.max(0,(nx*.5+ny*.7+nz*.3)/l);
-      for(let k=0;k<3;k++){P.push(p.getX(i+k),p.getY(i+k),p.getZ(i+k));Cc.push(cl.r*br,cl.g*br,cl.b*br)}}};
-  const ring=(n,r0,r1,fn)=>{for(let k=0;k<n;k++){const a=(k+R()*.8)/n*6.2832,rr=r0+R()*(r1-r0);fn(Math.cos(a)*rr,Math.sin(a)*rr,rr)}};
-  const cone=new T.ConeGeometry(1,1,6,1),cyl=new T.CylinderGeometry(.55,1,1,7),mes=new T.CylinderGeometry(.85,1,1,7),sph=new T.SphereGeometry(1,8,5);
-  if(c.p)ring(c.p[1],2600,3600,(x,z,rr)=>{const h=c.p[2]+R()*(c.p[3]-c.p[2]),r=h*(.6+R()*.45),ry=R()*6;add(cone,x,h/2,z,r,h,r,hz(c.p[0],rr),ry);if(c.p[4])add(cone,x,h*.79,z,r*.44,h*.42,r*.44,hz('#f4f8fb',rr),ry)});
-  if(c.h)ring(c.h[1],2300,3300,(x,z,rr)=>{const r=300+R()*400;add(sph,x,0,z,r,r*(.25+R()*.2),r,hz(c.h[0],rr),R()*6)});
-  if(c.m)ring(c.m[1],2500,3400,(x,z,rr)=>{const h=120+R()*220,r=150+R()*200;add(mes,x,h/2,z,r,h,r,hz(c.m[0],rr),R()*6)});
-  if(c.k)ring(c.k[1],2500,3400,(x,z,rr)=>{const h=300+R()*350,r=h*(.1+R()*.08);add(cyl,x,h/2,z,r,h,r,hz(c.k[0],rr),R()*6)});
-  if(c.v){const a=R()*6.28,x=Math.cos(a)*2900,z=Math.sin(a)*2900,vg=new T.CylinderGeometry(.2,1,1,9),sm_=hz('#8a8480',2900);
-    add(vg,x,380,z,1000,760,1000,hz('#4b3d38',2900),0);add(sph,x,765,z,190,30,190,col('#ff7a2a'),0);
-    add(sph,x+40,980,z,140,110,140,sm_,0);add(sph,x+120,1160,z+40,190,140,190,sm_,0);add(sph,x+260,1380,z+90,250,170,250,sm_,0)}
+      for(let k=0;k<3;k++){const vy=p.getY(i+k),vf=.86+.26*Math.min(1,Math.max(0,vy/700));P.push(p.getX(i+k),vy,p.getZ(i+k));Cc.push(cl.r*br*vf,cl.g*br*vf,cl.b*br*vf)}}};
+  const ring=(n,r0,r1,fn)=>{for(let k=0;k<n;k++){const a=(k+R()*.85)/n*6.2832,rr=r0+R()*(r1-r0);fn(Math.cos(a)*rr,Math.sin(a)*rr,rr)}};
+  const cone=new T.ConeGeometry(1,1,6,1),mes=new T.CylinderGeometry(.85,1,1,7),sph=new T.SphereGeometry(1,8,5),thin=new T.CylinderGeometry(.3,1,1,5),vc=new T.CylinderGeometry(.18,1,1,10);
+  const F=c.far,M=c.mid,N=c.near;
+  /* 1. Ferne Kette: blass und hoch, gibt dem Biom einen weiten Rahmen. */
+  ring(30,4300,5200,(x,z)=>{const h=F[1]+R()*(F[2]-F[1]),r=h*(.9+R()*.6);add(cone,x,h*.5,z,r,h,r,col(F[0]).lerp(HZC,.34),R()*6)});
+  /* 2. Hauptsilhouette: Form, Höhe und Farbe folgen dem Biom. */
+  if(c.k==='peaks'){
+    ring(22,3200,3800,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=h*(.46+R()*.18);add(cone,x,h*.5,z,r,h,r,hz(M[0],.06),R()*6);add(cone,x,h*.77,z,r*.46,h*.44,r*.46,hz('#f4f8fb',.05),R()*6)});
+  }else if(c.k==='desert'){
+    ring(14,3100,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=210+R()*260;add(mes,x,h*.5,z,r,h,r,hz(M[0],.12),R()*6)});
+    ring(6,3300,3800,(x,z)=>{const h=220+R()*220,r=h*.3;add(cone,x,h*.5,z,r,h,r,hz(M[0],.15),R()*6)});
+  }else if(c.k==='jungle'){
+    ring(18,3000,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=320+R()*320;add(sph,x,0,z,r,h*.72,r,hz(M[0],.12),R()*6)});
+    ring(30,2320,2600,(x,z)=>{const h=150+R()*130,cl=hz(M[0],.08),r=h*.1;add(thin,x,h*.5,z,r,h,r,cl,R()*6);add(sph,x,h,z,h*.55,h*.24,h*.55,cl,0)});
+  }else if(c.k==='coast'){
+    ring(14,3100,3800,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=h*(.7+R()*.5);add(mes,x,h*.5,z,r,h,r,hz(M[0],.12),R()*6)});
+    ring(7,3900,4600,(x,z)=>{const h=90+R()*140,r=260+R()*260;add(sph,x,0,z,r,h,r,hz('#8fa8a0',.5),R()*6)});
+  }else if(c.k==='volcano'){
+    ring(16,3300,4000,(x,z)=>{const h=320+R()*360,r=h*(.7+R()*.5);add(cone,x,h*.5,z,r,h,r,hz(M[0],.12),R()*6)});
+    {const a=R()*6.283,x=Math.cos(a)*3400,z=Math.sin(a)*3400,h=720;
+      add(vc,x,h*.5,z,1100,h,1100,hz(M[0],.16),0);add(sph,x,h+6,z,150,26,150,col('#ff6a1e'),0);
+      add(sph,x+50,h+190,z,150,110,150,hz('#8d827c',.4),0);add(sph,x+160,h+390,z+60,210,140,210,hz('#9d928c',.5),0);
+      add(sph,x+310,h+610,z+120,280,170,280,hz('#ada49e',.56),0)}
+  }else if(c.k==='savanna'){
+    ring(18,3100,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=340+R()*340;add(sph,x,0,z,r,h*.55,r,hz(M[0],.12),R()*6)});
+    ring(14,2320,2620,(x,z)=>{const h=110+R()*70,cl=hz('#6d5a33',.06);add(thin,x,h*.55,z,8,h*1.1,8,cl,R()*6);add(sph,x,h,z,95,22,95,cl,0)});
+  }else if(c.k==='tuscan'){
+    ring(18,3100,3600,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=360+R()*320;add(sph,x,0,z,r,h*.5,r,hz(M[0],.12),R()*6)});
+    ring(46,2280,2600,(x,z)=>{const h=120+R()*90,r=14+R()*5;add(cone,x,h*.5,z,r,h,r,hz(M[0],.06),R()*6)});
+  }else if(c.k==='forest'){
+    ring(20,3100,3800,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=300+R()*300;add(sph,x,0,z,r,h*.6,r,hz(M[0],.12),R()*6)});
+    ring(120,2260,2580,(x,z)=>{const h=90+R()*100,r=h*(.24+R()*.1);add(cone,x,h*.5,z,r,h,r,hz(N[0],.08),R()*6)});
+  }else if(c.k==='swamp'){
+    ring(20,3000,3700,(x,z)=>{const h=160+R()*200,r=400+R()*300;add(sph,x,0,z,r,h,r,hz(M[0],.12),R()*6)});
+    ring(36,2300,2600,(x,z)=>{const h=90+R()*110,cl=hz('#3a4232',.05);add(thin,x,h*.5,z,6,h,6,cl,R()*6)});
+  }else if(c.k==='ice'){
+    ring(16,3200,3900,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=420+R()*360;add(sph,x,0,z,r,h*.5,r,hz(M[0],.12),R()*6)});
+  }else{
+    ring(18,3000,3700,(x,z)=>{const h=M[1]+R()*(M[2]-M[1]),r=360+R()*320;add(sph,x,0,z,r,h*.55,r,hz(M[0],.12),R()*6)});
+  }
+  /* 3. Nahe, dunkle Kante: schließt die Kulisse nach unten ab und gibt Tiefe. */
+  ring(20,2200,2500,(x,z)=>{const h=N[1]+R()*(N[2]-N[1]),r=h*(2.6+R()*1.8);add(sph,x,0,z,r,h,r,hz(N[0],.05),R()*6)});
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('color',new T.Float32BufferAttribute(Cc,3));
   const mat=bgMat.clone();mat.opacity=bgPrev?0:1;
   bgM=new T.Mesh(g,mat);bgM.frustumCulled=false;bgM.renderOrder=1;bgG.add(bgM);
@@ -21845,8 +22689,12 @@ function lighting(ic,wx,y){
   if(advancedLightingMix<=.004){if(bounceLight.intensity!==0)bounceLight.intensity=0;if(rimLight.intensity!==0)rimLight.intensity=0}
   const inCaveNow=!!(caves||[]).find(c=>idx>=c.s&&idx<=c.e);dome.visible=ic<.96||inCaveNow;dome.position.copy(cam3.position);gu.t.value=performance.now()*.001;{const lp=.86+.14*Math.sin(gu.t.value*2.3);for(const m of lavaMats)m.color.setScalar(lp)}
   const lf=(tod===1?.7:tod===2?.28:wx?.85:1)*(1-.22*ic);
-  bgMat.color.lerp(cc(tod===1?'#e0a58c':tod===2?'#2c3550':wx?'#c4a49a':'#f7e4d2'),smooth);
-  lightMixColor.copy(gcol).multiplyScalar(lf);disc.material.color.copy(skyU.hor.value).lerp(lightMixColor,.12);
+  bgMat.color.lerp(cc(tod===1?'#e0a58c':tod===2?'#2c3550':wx?'#c4a49a':'#e4e8ec'),smooth);
+  lightMixColor.copy(gcol).multiplyScalar(lf);
+  /* Die Kulisse nutzt eigene Materialien (wegen der Überblendung). Sie müssen
+     die Tageszeit-Tönung von bgMat mitbekommen, sonst leuchten die Berge nachts. */
+  if(bgM&&bgM.material!==bgMat)bgM.material.color.copy(bgMat.color);
+  if(bgBlend){if(bgBlend.from&&bgBlend.from.material!==bgMat)bgBlend.from.material.color.copy(bgMat.color);if(bgBlend.to&&bgBlend.to.material!==bgMat)bgBlend.to.material.color.copy(bgMat.color)}
   if(!bgY)bgY=y;{let tg=y,off=140;if(trackSlopes&&rh.length>8){let m=1e9;for(let i=Math.max(0,idx-60);i<Math.min(rh.length,idx+220);i++)if(rh[i]<m)m=rh[i];tg=Math.min(y,m);off=210}bgY+=(tg-bgY)*(trackSlopes?.15:.03);bgG.visible=ic<.84||inCaveNow;bgG.position.set(car.x,bgY-off,car.y)}
 }
 function caveBlendAt(i){
@@ -21909,7 +22757,7 @@ function carYAt(px,pz){
   const roadY=rh[bj]+(rh[bj+1]-rh[bj])*bt,lateral=Math.sqrt(best);
   if(inPitApron(px,pz))return roadY;
   const ground=(typeof tH==='function')?tH(px,pz):NaN;if(!Number.isFinite(ground))return roadY;
-  const terrainY=ground+4.5*(1-sm(HW+60,HW+260,lateral)),blend=sm(HW-8,HW+82,lateral);
+  const terrainY=ground+roadBedDrop(lateral),blend=sm(HW-8,HW+82,lateral);
   return roadY+(terrainY-roadY)*blend;
 }
 /* ===== v49 Motion FX: Fahrgefuehl im 3D-Modus =====
@@ -22047,9 +22895,20 @@ function render3d(){
   const roadBlend=sm(HW-8,HW+82,Number.isFinite(dist)?dist:0),roadSurfaceOffset=.15*(1-roadBlend);
   const rl_=rampLift();let y=carY()+roadSurfaceOffset+(car.z||0)*.5+rl_;const grounded3=!(car.z>.5)&&rl_<=0;
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
-    MFX.axP+=(Math.atan2(yF-yR,40)-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
+    /* Nickwinkel auf ±24 Grad begrenzen: an Steilhängen kippte die Karosserie
+       sonst fast senkrecht nach oben. */
+    const pitT=Math.max(-.42,Math.min(.42,Math.atan2(yF-yR,40)));
+    MFX.axP+=(pitT-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
-  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();pitCrewTick();
+  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();
+  /* Aufprall-Stoß: kurzes Nicken, Wanken und Absacken der Karosserie. */
+  if(crashFxS.jolt>0){
+    crashFxS.jolt=Math.max(0,crashFxS.jolt-frameDt);
+    const q=crashFxS.jolt/.55,w=Math.sin(q*24)*q;
+    car3.rotation.z+=crashFxS.pitch*w;car3.rotation.x+=crashFxS.roll*w;
+    car3.position.y+=crashFxS.bob*q*q*Math.abs(Math.sin(q*18));
+  }
+  pitCrewTick();
   cb+=(cav-cb)*Math.min(1,frameDt*3);MFX.cb=cb;idealCam3.set(car.x-cx*camDistance,y+chaseH*camDistScale*(1-cb)+58*cb,car.y-cz*camDistance);
   // Übergabepunkt direkt in der Three.js-Kamera erfassen: cam3 ist hier lokal
   // gekapselt. So wird exakt die letzte Montage-Pose weich in die Racecam überführt.
@@ -22168,6 +23027,12 @@ function render3d(){
      die Bildrate, obwohl man die Szene kaum sieht. */
   const _ovEl=document.getElementById('ov');
   const _hideScene=!!(_ovEl&&_ovEl.classList.contains('mnu-solid')&&!_ovEl.classList.contains('off'));
+  /* Kamera-Ruck nach einem Einschlag: kurzer, abklingender Versatz. */
+  if(crashFxS.shake>.002){
+    const k=crashFxS.shake,st=performance.now()*.021;
+    cam3.position.x+=Math.sin(st*1.7)*15*k;cam3.position.y+=Math.sin(st*2.3)*11*k;cam3.position.z+=Math.cos(st*1.9)*15*k;
+    crashFxS.shake*=Math.exp(-Math.min(.05,frameDt)*6.5);
+  }
   const _draw=!_hideScene||performance.now()<sceneWarmUntil;
   const _rt=performance.now();
   if(_draw){
@@ -23095,7 +23960,7 @@ function cockpitControls(gear,dt){
   if(CK.shT===undefined)CK.shT=99;
   CK.shT+=dt;
   if(CK.revPrev!==!!reverseGear){if(CK.revPrev!==undefined)CK.shT=0;CK.revPrev=!!reverseGear}
-  const hbWant=!!(keys.Space||touch.h||padInput.handbrake);
+  const hbWant=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
   CK.hbHand=(CK.hbHand||0)+((hbWant?1:0)-(CK.hbHand||0))*Math.min(1,dt*12);
   const wH=ckSmooth(0,1,CK.hbHand);
   const wS=ckSmooth(0,.2,CK.shT)*(1-ckSmooth(.36,.58,CK.shT))*(1-wH);
@@ -23159,7 +24024,7 @@ function cockpitControls(gear,dt){
     A.stripeB.position.copy(_ckM).lerp(_ckW,.48);A.stripeB.quaternion.setFromUnitVectors(_ckZAxis,_ckT);
   }
   /* Handbremse: gezogene Taste klappt den Griff zum Fahrer. */
-  const hbOn=!!(keys.Space||touch.h||padInput.handbrake);
+  const hbOn=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
   CK.hbK+=((hbOn?1:0)-CK.hbK)*Math.min(1,dt*14);
   if(CK.hbPivot)CK.hbPivot.rotation.z=-0.20+CK.hbK*0.62;
   /* Schalthebel: ungerade Gänge vorn, gerade hinten, Rückwärtsgang extra weit. */
