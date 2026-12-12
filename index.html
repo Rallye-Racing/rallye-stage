@@ -12119,12 +12119,11 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
 
   if (currP.cv && Math.abs(lat) > HW-10) {
     pushFromWall("Höhlenwand", HW-10, nx, ny, lat);
-  } else if (!airborne && tightNote && (lat * (-tightNote.dir)) > HW-4) {
-    /* Nur noch eine letzte Sicherung: Die Strohballen selbst sind die Bande und
-       stehen bei HW+9. Vorher lag diese Wand bei HW-6 und hielt das Auto auf,
-       bevor es die Ballen überhaupt berühren konnte. */
-    pushFromWall("Bande", HW-4, nx, ny, lat);
   }
+  /* In engen Kurven gibt es keine unsichtbare Bande mehr. Die Strohballen und
+     Reifenstapel selbst stehen am Rand und halten das Auto auf. Vorher lag hier
+     eine Wand bei HW-4: Sie stoppte den Wagen innerhalb der Fahrbahn, bevor er
+     die Ballen berühren und verschieben konnte. */
 
   function applyImpactDamage(sourceName, impactSpd, hitSide, isWall=false){
     if(hitCd > 0 || state !== 'play') return;
@@ -17153,40 +17152,114 @@ function addRivers(){
   if(RIVER_CANYON[BI.n])addCanyonRiverRun(BI,0,pts.length-8);
 }
 /* Rallye-Streckenrand statt Bauzaun: Strohballen und alte Reifenstapel.
-   Wird sowohl für enge Kurven als auch für die Zuschauerlinie benutzt.
-   Die Ballen haben jetzt die Größe echter Rundballen, stehen dicht an dicht
-   und geben bei einem Treffer ein Stück nach (pushBarrierProps). */
-const RALLY_HAY_R=6.2,RALLY_HAY_LEN=11.6,RALLY_TYRE_R=3.6,RALLY_TYRE_H=2.7;
+   Die Ballen liegen auf dem Schotter hinter der Fahrbahnkante, damit sie
+   nicht auf dem Asphalt stehen. Ein Treffer schiebt sie ein Stück weg
+   (pushBarrierProps). */
+const RALLY_HAY_R=6.2,RALLY_HAY_LEN=12.4,RALLY_TYRE_R=4.0,RALLY_TYRE_H=2.9,RALLY_TYRE_N=4;
 let _barrierMatrixObj=null;
+let _strawSideTex=null,_strawCapTex=null,_tyreTex=null,_hayGeo=null,_tyreGeo=null;
+/* Stroh: Halme laufen um den Ballen, dunkle Netzbahnen quer dazu. */
+function strawSideTexture(){
+  if(_strawSideTex)return _strawSideTex;
+  const Z=128,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d'),R=Math.random;
+  g.fillStyle='#c39a4c';g.fillRect(0,0,Z,Z);
+  for(let i=0;i<560;i++){
+    const x=R()*Z,y=R()*Z,len=6+R()*30,light=R()<.55;
+    g.strokeStyle=light?`rgba(246,224,160,${.16+R()*.32})`:`rgba(104,74,30,${.14+R()*.28})`;
+    g.lineWidth=.8+R()*1.5;g.beginPath();g.moveTo(x,y);
+    g.quadraticCurveTo(x+len*.5,y+(R()-.5)*3,x+len,y+(R()-.5)*2.5);g.stroke();
+  }
+  for(let i=0;i<5;i++){g.fillStyle='rgba(76,55,22,.20)';g.fillRect(0,7+i*26,Z,2.2)}
+  for(let i=0;i<200;i++){g.fillStyle=`rgba(255,240,196,${.12+R()*.3})`;g.fillRect(R()*Z,R()*Z,1+R()*2,.8)}
+  const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
+  _strawSideTex=t;return t;
+}
+/* Stirnseite: aufgewickelte Spirale aus dem Balleninneren. */
+function strawCapTexture(){
+  if(_strawCapTex)return _strawCapTex;
+  const Z=128,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d'),R=Math.random;
+  g.fillStyle='#b8903f';g.fillRect(0,0,Z,Z);
+  for(let r=Z*.49;r>1;r-=1.4){
+    const a=R()*6.283,ox=Math.cos(a)*R()*Z*.07,oy=Math.sin(a)*R()*Z*.07;
+    g.strokeStyle=R()<.5?`rgba(238,213,150,${.22+R()*.3})`:`rgba(108,78,30,${.2+R()*.3})`;
+    g.lineWidth=1+R()*1.5;g.beginPath();g.arc(Z/2+ox,Z/2+oy,r,a,a+1.4+R()*2.4);g.stroke();
+  }
+  for(let i=0;i<90;i++){const a=R()*6.283,r=Math.sqrt(R())*Z*.47;
+    g.strokeStyle=`rgba(${R()<.5?'250,235,188':'96,68,26'},${.2+R()*.3})`;g.lineWidth=.9;
+    g.beginPath();g.moveTo(Z/2+Math.cos(a)*r,Z/2+Math.sin(a)*r);
+    g.lineTo(Z/2+Math.cos(a)*(r+3+R()*6),Z/2+Math.sin(a)*(r+3+R()*6));g.stroke();
+  }
+  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
+  _strawCapTex=t;return t;
+}
+/* Reifen: dunkler Gummi mit Profilblöcken in der Laufflächenmitte. */
+function tyreTexture(){
+  if(_tyreTex)return _tyreTex;
+  const Z=128,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d'),R=Math.random;
+  g.fillStyle='#22252a';g.fillRect(0,0,Z,Z);
+  g.fillStyle='rgba(96,102,106,.16)';for(let i=0;i<160;i++)g.fillRect(R()*Z,R()*Z,1.4,1.4);
+  g.fillStyle='#0b0d0f';for(let x=0;x<Z;x+=11)g.fillRect(x,38,6,52);
+  g.strokeStyle='rgba(120,126,130,.20)';g.lineWidth=2;
+  g.beginPath();g.moveTo(0,30);g.lineTo(Z,30);g.moveTo(0,94);g.lineTo(Z,94);g.stroke();
+  const t=new T.CanvasTexture(c);t.wrapS=T.RepeatWrapping;t.wrapT=T.ClampToEdgeWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
+  _tyreTex=t;return t;
+}
+function barrierHayGeometry(){
+  if(!_hayGeo)_hayGeo=new T.CylinderGeometry(RALLY_HAY_R,RALLY_HAY_R*.97,RALLY_HAY_LEN,18,1,false);
+  return _hayGeo;
+}
+/* Querschnitt eines Reifens: runde Schulter, Profil und eine flache
+   Vertiefung in der Mitte statt eines offenen Lochs. */
+function barrierTyreGeometry(){
+  if(!_tyreGeo){
+    const prof=[[0,-1.1],[1.2,-1.28],[2.45,-1.45],[3.35,-1.1],[3.78,0],[3.35,1.1],[2.45,1.45],[1.62,1.45],[1.62,.92],[0,.92]].map(p=>new T.Vector2(p[0],p[1]));
+    _tyreGeo=new T.LatheGeometry(prof,18);
+  }
+  return _tyreGeo;
+}
 function addRallyBarrierProps(list){
   if(!list||!list.length)return;
   const hay=[],tyres=[];
-  list.forEach((d,i)=>((i%3)===2?tyres:hay).push(d));
-  const o=new T.Object3D();
+  list.forEach(d=>(d.tyre?tyres:hay).push(d));
+  const o=new T.Object3D(),UP=new T.Vector3(0,1,0),axis=new T.Vector3();
   if(hay.length){
-    const m=new T.InstancedMesh(new T.CylinderGeometry(RALLY_HAY_R,RALLY_HAY_R*1.03,RALLY_HAY_LEN,12),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),hay.length);
+    const m=new T.InstancedMesh(barrierHayGeometry(),[
+      new T.MeshLambertMaterial({map:strawSideTexture()}),
+      new T.MeshLambertMaterial({map:strawCapTexture()}),
+      new T.MeshLambertMaterial({map:strawCapTexture()})
+    ],hay.length);
     hay.forEach((b,i)=>{
-      const sc=1.03+.05*(i%3),len=.93+.07*(i%3),py=(b.y||0)+RALLY_HAY_R*sc;
-      o.position.set(b.x,py,b.z);
-      o.rotation.set(0,-(b.h||0),Math.PI/2);
+      const sc=1.01+.055*(i%4),len=.94+.05*((i*3)%4);
+      const h=b.h||0,hx=Math.cos(h),hz=Math.sin(h),half=RALLY_HAY_LEN*.5;
+      const y0=tH(b.x-hx*half,b.z-hz*half),y1=tH(b.x+hx*half,b.z+hz*half);
+      axis.set(hx,(y1-y0)/RALLY_HAY_LEN,hz).normalize();
+      o.position.set(b.x,(y0+y1)/2+RALLY_HAY_R*sc*.92,b.z);
+      o.quaternion.setFromUnitVectors(UP,axis);
       o.scale.set(sc,len,sc);o.updateMatrix();m.setMatrixAt(i,o.matrix);
-      m.setColorAt(i,new T.Color(i%2?'#caa457':'#b9944a'));
-      if(b.col){b.col.bparts=[{mesh:m,k:i,x:b.x,y:py,z:b.z,ry:-(b.h||0),rz:Math.PI/2,sx:sc,sy:len,sz:sc}];b.col.homeX=b.x;b.col.homeZ=b.z}
+      m.setColorAt(i,new T.Color().setScalar(.9+.14*((i*3)%5)/4));
+      if(b.col){b.col.bparts=[{mesh:m,k:i,x:b.x,y:o.position.y,z:b.z,q:o.quaternion.clone(),sx:sc,sy:len,sz:sc}];b.col.homeX=b.x;b.col.homeZ=b.z}
     });
     m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
   }
   if(tyres.length){
-    const m=new T.InstancedMesh(new T.CylinderGeometry(RALLY_TYRE_R,RALLY_TYRE_R*1.04,RALLY_TYRE_H,14),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),tyres.length*3);
+    const per=2*RALLY_TYRE_N;
+    const m=new T.InstancedMesh(barrierTyreGeometry(),new T.MeshLambertMaterial({map:tyreTexture()}),tyres.length*per);
     let k=0;
     tyres.forEach((b,j)=>{
-      const parts=b.col?[]:null;
-      for(let s=0;s<3;s++){
-        const px=b.x+(s%2?.42:-.36),pz=b.z+(s===1?.5:-.32),py=(b.y||0)+1.35+s*(RALLY_TYRE_H*.94),ry=-(b.h||0)+s*.22+(j%2)*.12;
-        o.position.set(px,py,pz);o.rotation.set(0,ry,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
-        m.setColorAt(k,new T.Color(s%2?'#1b1e1b':'#262a24'));
-        if(parts)parts.push({mesh:m,k,x:px,y:py,z:pz,ry,rz:0,sx:1,sy:1,sz:1});
-        k++;
+      const parts=b.col?[]:null,h=b.h||0;
+      for(let stack=0;stack<2;stack++){
+        const side=stack?1:-1,bx=b.x+Math.cos(h)*side*RALLY_TYRE_R*1.02,bz=b.z+Math.sin(h)*side*RALLY_TYRE_R*1.02;
+        const gy=tH(bx,bz);
+        for(let s=0;s<RALLY_TYRE_N;s++){
+          const px=bx+Math.cos(j*1.7+s*.9)*.3,pz=bz+Math.sin(j*1.3+s*1.1)*.3;
+          const py=gy+RALLY_TYRE_H*(.5+s*.99),ry=h+.18*stack+s*.55+(j%2)*.3;
+          o.position.set(px,py,pz);o.quaternion.setFromAxisAngle(UP,ry);
+          o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
+          m.setColorAt(k,new T.Color().setScalar(.84+.24*((k*5)%7)/6));
+          if(parts)parts.push({mesh:m,k,x:px,y:py,z:pz,q:o.quaternion.clone(),sx:1,sy:1,sz:1});
+          k++;
+        }
       }
       if(parts&&parts.length){b.col.bparts=parts;b.col.homeX=b.x;b.col.homeZ=b.z}
     });
@@ -17200,9 +17273,9 @@ function addRallyBarrierProps(list){
 function pushBarrierProps(ob,nx,ny,spd){
   const parts=ob&&ob.bparts;if(!parts||!parts.length)return;
   const hx=Number.isFinite(ob.homeX)?ob.homeX:ob.x,hz=Number.isFinite(ob.homeZ)?ob.homeZ:ob.y;
-  const away=Math.hypot(ob.x-hx,ob.y-hz),cap=9;
+  const away=Math.hypot(ob.x-hx,ob.y-hz),cap=14;
   const nl=Math.hypot(nx,ny)||1;
-  const d=Math.min(cap-away,Math.max(1.4,Math.min(6,Math.abs(spd)*.045)));
+  const d=Math.min(cap-away,Math.max(1.8,Math.min(7,Math.abs(spd)*.055)));
   if(!(d>.05))return;
   /* nx zeigt vom Hindernis zum Auto – der Ballen muss in die Gegenrichtung. */
   nx/=nl;ny/=nl;
@@ -17212,7 +17285,7 @@ function pushBarrierProps(ob,nx,ny,spd){
   const meshes=new Set();
   for(const p of parts){
     o.position.set(p.x+dx,p.y,p.z+dz);
-    o.rotation.set(0,p.ry,p.rz);
+    if(p.q)o.quaternion.copy(p.q);else o.rotation.set(0,p.ry||0,p.rz||0);
     o.scale.set(p.sx,p.sy,p.sz);
     o.updateMatrix();p.mesh.setMatrixAt(p.k,o.matrix);
     meshes.add(p.mesh);
@@ -17223,15 +17296,21 @@ function addBarriers(){
   const list=[];
   for(const n of (typeof notes!=='undefined'?notes:[])){
     if(!n.isTight)continue;
+    /* Außenseite der Kurve. Die Bande folgt der echten, unruhigen
+       Fahrbahnkante und steht ein Stück auf dem Schotter. */
+    const side=-n.dir,mid=Math.round((n.s+n.e)*.5);
     for(let i=n.s;i<=n.e;i++){
-      const p=pts[i];if(!p||p.cv)continue;const lat=-(HW+9)*n.dir;
+      const p=pts[i];if(!p||p.cv)continue;
+      const edge=roadHalfWidth(i,side)*ribbonScale(i,side);
+      const tyre=Math.abs(i-mid)<=1;
+      const lat=-(edge+(tyre?RALLY_TYRE_R:RALLY_HAY_R)*1.1)*n.dir;
       const fx=p.x-Math.sin(p.h)*lat,fz=p.y+Math.cos(p.h)*lat;
       if(inRallyClearZone(fx,fz,14))continue;
-      list.push({x:fx,z:fz,h:p.h,y:rh[i]||0,pz:Math.atan2((rh[i+2]||rh[i]||0)-(rh[i]||0),2*STEP)});
+      list.push({x:fx,z:fz,h:p.h,y:tH(fx,fz),tyre});
     }
   }
   for(const b of list){
-    b.col=addSolidCollider(b.x,b.z,RALLY_HAY_R,'Absperrung');
+    b.col=addSolidCollider(b.x,b.z,b.tyre?RALLY_TYRE_R:RALLY_HAY_R,'Absperrung');
     if(b.col){b.col.homeX=b.x;b.col.homeZ=b.z}
   }
   addRallyBarrierProps(list);
