@@ -1135,6 +1135,14 @@ window.toggleFullscreen=function(){
     });
   }catch(e){toast('Vollbild nicht verfügbar – Spiel in eigenem Tab öffnen')}
 };
+/* Der Knopf in den Einstellungen zeigt den aktuellen Zustand – nach Wechsel
+   (auch per F-Taste) wird die Einstellungen-Karte neu aufgebaut. */
+try{document.addEventListener('fullscreenchange',()=>{
+  try{
+    const h=document.querySelector('#card h1'),ov=document.getElementById('ov');
+    if(h&&/Einstellungen|Settings/.test(h.textContent)&&ov&&!ov.classList.contains('off'))window.openSettings();
+  }catch(e){}
+})}catch(e){}
 try{applyUiFont()}catch(e){}
 
 /* ---- Bestzeiten & Analyse ---- */
@@ -7580,12 +7588,12 @@ window.openTrophyHall=function(){
 };
 window.openSettings=function(){
   const backRace=paused?'<button class="btn" onclick="window.resumeFromPause()">▶ Zurück ins Rennen</button>':'';
-  const appRow=(window.CG?'':'<button class="btn sec" onclick="window.toggleFullscreen()">'+((document.fullscreenElement||document.webkitFullscreenElement)?'⛶ Vollbild aus':'⛶ Vollbild an')+'</button>'+
-    '<button class="btn sec" onclick="window.installPwa()">📲 App installieren</button>')+
+  const fsNow=!!(document.fullscreenElement||document.webkitFullscreenElement),
+    appRow=(window.CG?'':'<button class="btn sec" onclick="window.installPwa()">📲 App installieren</button>')+
     '<button class="btn sec" onclick="window.setUiFont(\'toggle\')">🔠 Schriftgröße: <b>'+Math.round(uiFontScale*100)+' %</b></button>';
   /* Jede Kachel nennt in einer Zeile, was dahinter steckt. */
   const sec=t=>'<div class="mm-sec">'+t+'</div>',
-    tile=(t,h,act)=>'<button class="btn sec st-tile" onclick="'+act+'"><b>'+t+'</b><small>'+h+'</small></button>';
+    tile=(t,h,act,st)=>'<button class="btn sec st-tile"'+(st?' style="'+st+'"':'')+' onclick="'+act+'"><b>'+t+'</b><small>'+h+'</small></button>';
   showCard('<h1>⚙️ '+uiT('Einstellungen','Settings')+'</h1>'+
     sec(uiT('Spiel','Game'))+
     '<div class="mm-grid">'+
@@ -7596,6 +7604,7 @@ window.openSettings=function(){
     '<div class="mm-grid">'+
       tile('🖥️ '+uiT('Grafik','Graphics'),uiT('Qualität, Schatten, Effekte, Leistung','Quality, shadows, effects, performance'),'openGfxSettings()')+
       tile('🎛️ HUD',uiT('Anzeigen ein- und ausblenden, Größe','Show or hide parts, size'),'openHudSettings()')+
+      tile('⛶ '+uiT('Vollbild','Fullscreen'),uiT(fsNow?'An – klicken zum Verlassen':'Aus – klicken zum Aktivieren',fsNow?'On – click to exit':'Off – click to enable'),'window.toggleFullscreen()','grid-column:1/-1')+
     '</div>'+
     sec(uiT('Allgemein','General'))+
     '<div class="mm-grid">'+
