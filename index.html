@@ -206,11 +206,24 @@ body.play #revBtn{display:block}
   #hudTop>#hudLeft>.pill,#hudTop>#hudRight>.pill{font-size:var(--lc-pfs);padding:var(--lc-ppad);min-width:var(--lc-pmin)}
   #hudTop>#hudRight>#btnRow{gap:var(--lc-bgap)}
   #hudTop>#hudRight>#btnRow>button{font-size:var(--lc-bfs)!important;padding:var(--lc-bpad)!important;border-radius:7px!important}
+  /* Handy im Querformat: Aufgeben und Pause gehören nicht in die rechte Spalte.
+     Die Pedale liegen als eigene Ebene über dem HUD und decken die Knöpfe bei
+     größerer HUD-Skalierung ab. Unten in der Mitte ist zwischen Lenkrad und
+     Pedalen immer freier Platz; 40 px Höhe lassen sich sicher treffen. */
+  body.cg-touch #hudTop>#hudRight>#btnRow{
+    position:fixed!important;left:50%!important;right:auto!important;top:auto!important;bottom:calc(8px + env(safe-area-inset-bottom))!important;transform:translateX(-50%)!important;
+    flex-direction:row!important;align-items:center!important;justify-content:center!important;gap:8px!important;max-width:calc(100vw - 20px)!important}
+  body.cg-touch #hudTop>#hudRight>#btnRow>button{
+    min-height:40px!important;padding:6px 12px!important;font-size:13px!important;border-radius:10px!important;white-space:nowrap!important}
+  /* Die Uhrzeit ist im flachen Querformat verzichtbar; ohne sie endet die rechte
+     Spalte auch bei 130 % HUD-Größe oberhalb der Pedale. */
+  body.cg-touch #hudTop>#hudRight>#pC{display:none!important}
 }
 /* Sehr flache Fenster: gleiche Regeln, kleinere Maße. */
 @media (orientation:landscape) and (max-height:330px){
   :root{--lc-mm:74px;--lc-gap:3px;--lc-pfs:13.5px;--lc-ppad:3px 7px;--lc-pmin:50px;--lc-bgap:3px;--lc-bfs:10.5px;--lc-bpad:3px 7px}
   #hudTop>#hudRight{top:5px}
+  body.cg-touch #hudTop>#hudRight>#btnRow>button{min-height:36px!important;padding:5px 9px!important;font-size:11.5px!important}
 }
 #mm{border:1.5px solid var(--glass-border);box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 0 18px rgba(0,0,0,.45)}
 #big{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:110px;color:#fff;text-shadow:0 8px 0 #101913,0 14px 32px rgba(0,0,0,.65);opacity:0}
