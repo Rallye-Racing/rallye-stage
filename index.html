@@ -633,6 +633,53 @@ th{background:rgba(0,0,0,.25);color:var(--accent);font-weight:500;letter-spacing
 #rallyIntro .ri-count{font-family:"Chakra Petch",sans-serif;font-weight:500;letter-spacing:.02em;text-shadow:0 4px 30px rgba(0,0,0,.5)}
 #rallyIntro .ri-shot{letter-spacing:.3em;font-weight:500}
 </style>
+<script>
+/* Dezente Sinnbilder hinter dem Text der Menü-Knöpfe.
+   Jedes Symbol ist eine eigene Linienzeichnung; als Maske nimmt es die
+   Textfarbe des Knopfes an und bleibt so in jedem Farbschema sichtbar. */
+(function(){
+  var P={
+    helmet:'<path d="M4 14a8 8 0 0 1 16 0v1.5a2.5 2.5 0 0 1-2.5 2.5h-4.7l-1.8 3H7.5A2.5 2.5 0 0 1 5 18.5V14z"/><path d="M7 12.5h7.5"/>',
+    road:'<path d="M8.5 21L11 3M15.5 21L13 3"/><path d="M12 6v2.5M12 11v2.5M12 16v2.5"/>',
+    cone:'<path d="M9.5 4h5l3 13h-11l3-13z"/><path d="M7.5 10.5h9M9.5 14.5h5M5 21h14"/>',
+    dots:'<circle cx="5" cy="12" r="1.6" fill="#000" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="#000" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="#000" stroke="none"/>',
+    stopwatch:'<circle cx="12" cy="13" r="8"/><path d="M12 13V8.5M12 13l3.5 2M10 2h4M12 2v3M18 5.5l1.5 1.5"/>',
+    book:'<path d="M12 6c-2-2-5-2-8-1v14c3-1 6-1 8 1 2-2 5-2 8-1V5c-3-1-6-1-8 1z"/><path d="M12 6v14"/>',
+    gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    shield:'<path d="M12 3l8 3v5.5c0 4.8-3.4 7.9-8 9.5-4.6-1.6-8-4.7-8-9.5V6l8-3z"/><path d="M8.8 12l2.2 2.2 4.2-4.2"/>',
+    wrench:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    flag:'<path d="M5.5 22V3"/><path d="M5.5 4h13l-2.5 4.5 2.5 4.5h-13"/>',
+    play:'<path d="M8.5 4.5L19 12 8.5 19.5v-15z"/>',
+    mail:'<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 7.5l8.5 6 8.5-6"/>',
+    car:'<path d="M3 16v-3l2.5-5h13L21 13v3H3z"/><circle cx="7.5" cy="16" r="2"/><circle cx="16.5" cy="16" r="2"/>',
+    flask:'<path d="M9.5 3h5M10.5 3v5.8L4.8 19a2 2 0 0 0 1.8 3h10.8a2 2 0 0 0 1.8-3L13.5 8.8V3"/><path d="M7.2 15h9.6"/>',
+    trophy:'<path d="M7.5 3h9v5.5a4.5 4.5 0 0 1-9 0V3z"/><path d="M7.5 5H3.8v1.8a4 4 0 0 0 4 4M16.5 5h3.7v1.8a4 4 0 0 1-4 4"/><path d="M12 13v4.5M8.5 21h7M10 21v-3.5h4V21"/>',
+    calendar:'<rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M3.5 10.5h17"/>',
+    save:'<path d="M5 3h11l3.5 3.5V21h-14.5V3z"/><path d="M8 3v5h7.5V3M8 21v-6.5h8V21"/>',
+    pencil:'<path d="M4 20l4.5-1L20.5 7 17 3.5 5 15.5 4 20z"/><path d="M14.5 6l3.5 3.5"/>',
+    wheel:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M4.5 16.5l5-3M19.5 16.5l-5-3"/>',
+    sound:'<path d="M4 9.5h3.5L13 5.5v13L7.5 14.5H4v-5z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+    screen:'<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/>',
+    gauge:'<path d="M4 19a9 9 0 1 1 16 0"/><path d="M12 19l4.5-6.5"/><circle cx="12" cy="19" r="1.5" fill="#000" stroke="none"/>',
+    globe:'<circle cx="12" cy="12" r="9"/><path d="M3.2 9h17.6M3.2 15h17.6M12 3c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9c-2.5-2.4-3.8-5.4-3.8-9S9.5 5.4 12 3z"/>',
+    info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r="1.1" fill="#000" stroke="none"/>',
+    restart:'<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v5h5"/>',
+    exit:'<path d="M15 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/>'
+  };
+  var css='.btn[data-i]{position:relative;isolation:isolate;overflow:hidden;padding-left:36px;padding-right:36px}'
+    +'.btn[data-i]::before{content:"";position:absolute;z-index:-1;top:50%;right:12px;width:26px;height:26px;transform:translateY(-50%);background-color:currentColor;opacity:.32;pointer-events:none;-webkit-mask:var(--bi) center/contain no-repeat;mask:var(--bi) center/contain no-repeat}'
+    +'.btn[data-i]:hover:not(:disabled)::before{opacity:.48}'
+    +'.btn.sm[data-i]{padding-right:34px}'
+    +'.btn.sm[data-i]::before{width:19px;height:19px;right:9px}'
+    +'.btn.st-tile[data-i]{padding-right:44px}'
+    +'@media(max-width:700px){.btn[data-i]::before{width:22px;height:22px;right:10px}.btn[data-i]{padding-left:30px;padding-right:30px}}';
+  for(var k in P){
+    var svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+P[k]+'</svg>';
+    css+='.btn[data-i="'+k+'"]{--bi:url("data:image/svg+xml,'+encodeURIComponent(svg)+'")}';
+  }
+  var st=document.createElement('style');st.id='btnIconCss';st.textContent=css;document.head.appendChild(st);
+})();
+</script>
 </head>
 <body>
 <!-- Ladebildschirm: erscheint schon während des Ladens/Generierens und blendet sich
@@ -1192,12 +1239,12 @@ window.setPauseCard=function(){
   c.innerHTML=tr('<h1>Pause</h1>'+
     '<p style="margin:0 0 6px">'+BI.ic+' '+BI.n+' · '+lObj.name+' · <b>'+fmt(raceClock())+'</b></p>'+
     '<small style="display:block;margin-bottom:12px">Schwierigkeit '+d.ic+' '+d.n+' · Fahrhilfen '+((assistBrake||assistLine)?'an':'aus')+'</small>'+
-    '<button class="btn" onclick="window.togglePause(false)">▶ Weiterfahren</button>'+
+    '<button class="btn" data-i="play" onclick="window.togglePause(false)">▶ Weiterfahren</button>'+
     '<div class="btngrid" style="margin-top:8px">'+
-      '<button class="btn sec" onclick="window.pauseRestart()">Neu starten</button>'+
-      '<button class="btn sec" onclick="window.pauseSettings()">Einstellungen</button>'+
+      '<button class="btn sec" data-i="restart" onclick="window.pauseRestart()">Neu starten</button>'+
+      '<button class="btn sec" data-i="gear" onclick="window.pauseSettings()">Einstellungen</button>'+
     '</div>'+
-    '<button class="btn sec" style="margin-top:8px;color:#ffb3ab" onclick="window.pauseGiveUp()">Aufgeben</button>');
+    '<button class="btn sec" data-i="exit" style="margin-top:8px;color:#ffb3ab" onclick="window.pauseGiveUp()">Aufgeben</button>');
 };
 window.togglePause=function(force){
   const want=(typeof force==='boolean')?force:!paused;
@@ -3496,7 +3543,7 @@ function resWeekMenu(wkNum){
       :'<button class="btn" onclick="openResearchDay()">'+uiT('Forschungstag starten','Start research day')+'</button>')+
     '<button class="btn sec" onclick="skipResearchDay()">'+uiT('\u00dcberspringen & weiter zum Wochenende','Skip & continue to the weekend')+'</button>'+
     '<div class="btngrid">'+
-      '<button class="btn sec" onclick="openWMCalendar()">'+uiT('Saison-Kalender','Season calendar')+'</button>'+
+      '<button class="btn sec" data-i="calendar" onclick="openWMCalendar()">'+uiT('Saison-Kalender','Season calendar')+'</button>'+
       '<button class="btn sec" onclick="openResearch()">'+uiT('Forschungsbaum','Research tree')+'</button>'+
     '</div>'+
     '<button class="btn sec" onclick="menuCard()">'+uiT('Hauptmen\u00fc','Main menu')+'</button>');
@@ -7456,19 +7503,19 @@ function renderMenuCardUI(){
   const hasCareer=!!activeSaveSlot;
   const team=teamInfo();
   const transferBtn = pendingSeasonTransition
-    ? '<button class="btn" onclick="openMail()">Teamangebote für Saison '+(careerSeason+1)+' im Postfach ansehen</button>'
+    ? '<button class="btn" data-i="mail" onclick="openMail()">Teamangebote für Saison '+(careerSeason+1)+' im Postfach ansehen</button>'
     : '';
   const sec=t=>'<div class="mm-sec"><span>'+t+'</span></div>';
   const moreHTML=menuMore
     ? sec('Verwaltung')+
       '<div class="mm-grid">'+
-      '<button class="btn sec" onclick="openBestTimes()">'+(LANG==='de'?'Bestzeiten':'Best times')+'</button>'+
-      '<button class="btn sec" onclick="startDriveTutorial()">'+(LANG==='de'?'Tutorial':'Tutorial')+'</button>'+
-      '<button class="btn sec" onclick="openSettings()">Einstellungen</button>'+
-      '<button class="btn sec" onclick="window.restoreBackup()">Sicherung laden</button>'+
-      '<button class="btn sec" onclick="window.toggleDevMode()">Dev Mode: '+(devMode?'AN':'AUS')+'</button>'+
+      '<button class="btn sec" data-i="stopwatch" onclick="openBestTimes()">'+(LANG==='de'?'Bestzeiten':'Best times')+'</button>'+
+      '<button class="btn sec" data-i="book" onclick="startDriveTutorial()">'+(LANG==='de'?'Tutorial':'Tutorial')+'</button>'+
+      '<button class="btn sec" data-i="gear" onclick="openSettings()">Einstellungen</button>'+
+      '<button class="btn sec" data-i="shield" onclick="window.restoreBackup()">Sicherung laden</button>'+
+      '<button class="btn sec" data-i="wrench" onclick="window.toggleDevMode()">Dev Mode: '+(devMode?'AN':'AUS')+'</button>'+
       '</div>'+
-      ((!window.CG&&lastExportAt>0&&Date.now()-lastExportAt>14*86400000)?'<div class="up" style="display:block;border-left:4px solid #e8d7a4"><b style="color:#e8d7a4">Backup fällig</b><br><small>Deine letzte Sicherung ist über 14 Tage her. Ein Export schützt die ganze Karriere.</small><br><button class="btn sm" style="margin-top:6px" onclick="openSaveSlots()">Jetzt exportieren</button></div>':'')+
+      ((!window.CG&&lastExportAt>0&&Date.now()-lastExportAt>14*86400000)?'<div class="up" style="display:block;border-left:4px solid #e8d7a4"><b style="color:#e8d7a4">Backup fällig</b><br><small>Deine letzte Sicherung ist über 14 Tage her. Ein Export schützt die ganze Karriere.</small><br><button class="btn sm" data-i="save" style="margin-top:6px" onclick="openSaveSlots()">Jetzt exportieren</button></div>':'')+
       '<div class="save-bar"><span><b>Automatisch gespeichert</b></span></div>'
     : '<div class="save-bar"><span>'+(hasCareer?uiT('Automatisch gespeichert','Saved automatically'):uiT('Noch kein Spielstand angelegt','No save created yet'))+'</span></div>';
   const teamHtml=hasCareer
@@ -7477,10 +7524,10 @@ function renderMenuCardUI(){
   showCard('<h1>Rallye Stage</h1><p>'+uiT('Wähle dein nächstes Rennen.','Choose your next race.')+'</p>'+
     teamHtml+
     transferBtn+
-    '<button class="btn" onclick="openCareerHub()">'+(LANG==='de'?'Karriere':'Career')+'</button>'+
-    '<button class="btn sec" onclick="openSingleSetup()">'+(LANG==='de'?'Einzelrennen':'Single race')+'</button>'+
-    '<button class="btn sec" onclick="openSchool()">'+(LANG==='de'?'Training':'Training')+' ('+schoolDoneCount()+'/'+SCHOOL_LESSONS.length+')</button>'+
-    '<button class="btn sec" onclick="window.mmToggleMore()">'+(menuMore?'▴ '+(LANG==='de'?'Weniger':'Less'):'▾ '+(LANG==='de'?'Mehr':'More'))+'</button>'+
+    '<button class="btn" data-i="helmet" onclick="openCareerHub()">'+(LANG==='de'?'Karriere':'Career')+'</button>'+
+    '<button class="btn sec" data-i="road" onclick="openSingleSetup()">'+(LANG==='de'?'Einzelrennen':'Single race')+'</button>'+
+    '<button class="btn sec" data-i="cone" onclick="openSchool()">'+(LANG==='de'?'Training':'Training')+' ('+schoolDoneCount()+'/'+SCHOOL_LESSONS.length+')</button>'+
+    '<button class="btn sec" data-i="dots" onclick="window.mmToggleMore()">'+(menuMore?'▴ '+(LANG==='de'?'Weniger':'Less'):'▾ '+(LANG==='de'?'Mehr':'More'))+'</button>'+
     moreHTML);
   $('card').classList.add('mm');
 }
@@ -7496,24 +7543,24 @@ window.openCareerHub=function(){
   if(hasCareer)h+='<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block;text-align:left"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · '+uiT('Saison','Season')+' <b>'+careerSeason+'</b><br><small>'+uiT('Sponsoren','Sponsors')+': <b>'+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</b> · '+uiT('Ruf','Reputation')+': <b>'+rep+'</b> · <b>'+researchPoints+' FP</b></small></div>';
   h+='<div class="up" style="display:block;text-align:left;border-left:4px solid var(--accent)"><b>'+(window.champName?window.champName():uiT('Meisterschaft','Championship'))+'</b><br><small>'+uiT('Fr + Sa sind Testläufe, nur der Sonntag zählt für die Meisterschaft.','Fri + Sat are test runs, only Sunday counts for the championship.')+'</small><br><button class="btn sm sec" style="margin-top:6px" onclick="window.openBriefing(\'weekend\')">'+uiT('Ablauf im Detail','How it works')+'</button></div>';
   if(!hasCareer){
-    h+='<button class="btn" onclick="openSaveSlots()">'+uiT('Erste Meisterschaft starten','Start first championship')+'</button>'+
+    h+='<button class="btn" data-i="flag" onclick="openSaveSlots()">'+uiT('Erste Meisterschaft starten','Start first championship')+'</button>'+
        '<p><small>'+uiT('Lege zuerst eine Karriere an: Team wählen, Schwierigkeit bestätigen – danach startet die erste Meisterschaft.','First create a career: pick a team and confirm the difficulty – then your first championship begins.')+'</small></p>';
   }else{
-    if(hasSavedWM)h+='<button class="btn" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">'+uiT('Laufende Meisterschaft fortsetzen','Resume championship')+' ('+(wmStage+1)+'/'+wmLen+')</button>';
-    h+='<button class="btn" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>'+(hasSavedWM?uiT('Neue Meisterschaft','New championship'):(careerHome>=0?window.champName()+uiT(' starten',' – start'):uiT('Erste Meisterschaft starten','Start first championship')))+'</button>';
-    if(pendingSeasonTransition)h+='<button class="btn" onclick="openMail()">'+uiT('Teamangebote für die nächste Saison','Team offers for next season')+'</button>';
+    if(hasSavedWM)h+='<button class="btn" data-i="play" style="background:#5fd68a;color:#0d2615" onclick="resumeSavedWM()">'+uiT('Laufende Meisterschaft fortsetzen','Resume championship')+' ('+(wmStage+1)+'/'+wmLen+')</button>';
+    h+='<button class="btn" data-i="flag" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>'+(hasSavedWM?uiT('Neue Meisterschaft','New championship'):(careerHome>=0?window.champName()+uiT(' starten',' – start'):uiT('Erste Meisterschaft starten','Start first championship')))+'</button>';
+    if(pendingSeasonTransition)h+='<button class="btn" data-i="mail" onclick="openMail()">'+uiT('Teamangebote für die nächste Saison','Team offers for next season')+'</button>';
     if(wmData.length)h+=window.globeBannerHTML();
     else if(careerHome>=0)h+='<div class="up" style="display:block;text-align:left;border-left:4px solid #ffc53d"><b>'+uiT('Nächste Saison: ','Next season: ')+window.champName()+'</b>'+window.champLadderHTML()+'</div>';
   }
   h+='<div class="mm-sec"><span>'+uiT('Team & Verwaltung','Team & admin')+'</span></div>'+
     '<div class="mm-grid">'+
-      '<button class="btn sec" onclick="openGarage()">'+uiT('Garage','Garage')+' ('+coins+' €)</button>'+
-      '<button class="btn sec" onclick="openResearch()">'+uiT('Forschung','Research')+' ('+researchPoints+' FP)</button>'+
-      (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">'+uiT('Postfach','Mailbox')+(unreadCareerMailCount()?' ('+unreadCareerMailCount()+')':'')+'</button>':'')+
-      '<button class="btn sec" onclick="openTrophyHall()">Trophy-Hall ('+wmTrophies.length+')</button>'+
-      '<button class="btn sec" onclick="openWMCalendar()">'+uiT('Saison-Kalender','Season calendar')+'</button>'+
-      '<button class="btn sec" onclick="openSaveSlots()">'+uiT('Spielstände','Saves')+'</button>'+
-      '<button class="btn sec" onclick="renameTeam(\'career\')">'+uiT('Teamname ändern','Change team name')+'</button>'+
+      '<button class="btn sec" data-i="car" onclick="openGarage()">'+uiT('Garage','Garage')+' ('+coins+' €)</button>'+
+      '<button class="btn sec" data-i="flask" onclick="openResearch()">'+uiT('Forschung','Research')+' ('+researchPoints+' FP)</button>'+
+      (mailboxUnlocked()?'<button class="btn sec" data-i="mail" onclick="openMail()">'+uiT('Postfach','Mailbox')+(unreadCareerMailCount()?' ('+unreadCareerMailCount()+')':'')+'</button>':'')+
+      '<button class="btn sec" data-i="trophy" onclick="openTrophyHall()">Trophy-Hall ('+wmTrophies.length+')</button>'+
+      '<button class="btn sec" data-i="calendar" onclick="openWMCalendar()">'+uiT('Saison-Kalender','Season calendar')+'</button>'+
+      '<button class="btn sec" data-i="save" onclick="openSaveSlots()">'+uiT('Spielstände','Saves')+'</button>'+
+      '<button class="btn sec" data-i="pencil" onclick="renameTeam(\'career\')">'+uiT('Teamname ändern','Change team name')+'</button>'+
     '</div>'+
     '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>';
   showCard(h);
@@ -7541,28 +7588,28 @@ window.openTrophyHall=function(){
   showCard('<h1>Trophy-Hall</h1><p>Für jeden Streckensieg erhältst du eine eigene Trophäe. Mehrfachsiege auf derselben Strecke werden separat gesammelt.</p><div class="up"><b>Gesammelte Trophäen: '+wmTrophies.length+'</b></div>'+(rows||'<p>Noch keine Trophäen. Gewinne ein Hauptrennen auf Platz 1, um deine erste Trophäe zu erhalten.</p>')+'<button class="btn sec" onclick="menuCard()">Zurück</button>');
 };
 window.openSettings=function(){
-  const backRace=paused?'<button class="btn" onclick="window.resumeFromPause()">▶ Zurück ins Rennen</button>':'';
+  const backRace=paused?'<button class="btn" data-i="play" onclick="window.resumeFromPause()">▶ Zurück ins Rennen</button>':'';
   const appRow=(window.CG?'':'<button class="btn sec" onclick="window.toggleFullscreen()">'+((document.fullscreenElement||document.webkitFullscreenElement)?'Vollbild aus':'Vollbild an')+'</button>'+
     '<button class="btn sec" onclick="window.installPwa()">App installieren</button>')+
     '<button class="btn sec" onclick="window.setUiFont(\'toggle\')">Schriftgröße: <b>'+Math.round(uiFontScale*100)+' %</b></button>';
   /* Jede Kachel nennt in einer Zeile, was dahinter steckt. */
   const sec=t=>'<div class="mm-sec">'+t+'</div>',
-    tile=(t,h,act)=>'<button class="btn sec st-tile" onclick="'+act+'"><b>'+t+'</b><small>'+h+'</small></button>';
+    tile=(t,h,act,ic)=>'<button class="btn sec st-tile" data-i="'+ic+'" onclick="'+act+'"><b>'+t+'</b><small>'+h+'</small></button>';
   showCard('<h1>'+uiT('Einstellungen','Settings')+'</h1>'+
     sec(uiT('Spiel','Game'))+
     '<div class="mm-grid">'+
-      tile('Gameplay',uiT('Kamera, Schwierigkeit, Fahrhilfen, Tasten','Camera, difficulty, assists, keys'),'openGameplaySettings()')+
-      tile(''+uiT('Sound','Sound'),uiT('Musik, Motor, Umgebung','Music, engine, ambience'),'openSoundSettings()')+
+      tile('Gameplay',uiT('Kamera, Schwierigkeit, Fahrhilfen, Tasten','Camera, difficulty, assists, keys'),'openGameplaySettings()','wheel')+
+      tile(''+uiT('Sound','Sound'),uiT('Musik, Motor, Umgebung','Music, engine, ambience'),'openSoundSettings()','sound')+
     '</div>'+
     sec(uiT('Anzeige','Display'))+
     '<div class="mm-grid">'+
-      tile(''+uiT('Grafik','Graphics'),uiT('Qualität, Schatten, Effekte, Leistung','Quality, shadows, effects, performance'),'openGfxSettings()')+
-      tile('HUD',uiT('Anzeigen ein- und ausblenden, Größe','Show or hide parts, size'),'openHudSettings()')+
+      tile(''+uiT('Grafik','Graphics'),uiT('Qualität, Schatten, Effekte, Leistung','Quality, shadows, effects, performance'),'openGfxSettings()','screen')+
+      tile('HUD',uiT('Anzeigen ein- und ausblenden, Größe','Show or hide parts, size'),'openHudSettings()','gauge')+
     '</div>'+
     sec(uiT('Allgemein','General'))+
     '<div class="mm-grid">'+
-      tile(''+uiT('Sprache','Language'),uiT('Deutsch oder Englisch','German or English'),'openLanguagePicker(\'settings\')')+
-      tile('Credits',uiT('Team, Modelle, Lizenzen','Team, models, licences'),'window.openCredits()')+
+      tile(''+uiT('Sprache','Language'),uiT('Deutsch oder Englisch','German or English'),'openLanguagePicker(\'settings\')','globe')+
+      tile('Credits',uiT('Team, Modelle, Lizenzen','Team, models, licences'),'window.openCredits()','info')+
     '</div>'+
     backRace+
     '<details style="text-align:left;margin-top:10px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.75;padding:6px 2px">'+uiT('Anzeige & App','Display & app')+'</summary>'+appRow+'</details>'+
@@ -8882,7 +8929,7 @@ window.loadAltStage=function(){
         '<button class="btn sec" onclick="openResearch()">'+uiT('Forschung','Research')+' ('+prize(researchPoints)+' FP)</button>'+
       '</div>'+
       '<div class="mnu-btnrow">'+
-        '<button class="btn sec" onclick="openWMCalendar()">'+uiT('Saison-Kalender','Season calendar')+'</button>'+
+        '<button class="btn sec" data-i="calendar" onclick="openWMCalendar()">'+uiT('Saison-Kalender','Season calendar')+'</button>'+
         '<button class="btn sec" onclick="cancelAltEvent()">↩'+uiT('Zurück zur Auswahl','Back to selection')+'</button>'+
       '</div>'+
     '</div></div>';
