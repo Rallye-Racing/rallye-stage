@@ -301,7 +301,8 @@ th{color:var(--accent);background:rgba(0,0,0,.32);font-weight:700;text-transform
 #tc{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;padding:12px 14px calc(12px + env(safe-area-inset-bottom));pointer-events:none}
 #tc div{display:flex;gap:10px;align-items:flex-end}
 #tc button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;width:min(21vw,calc(110px*var(--ui)));height:min(30vw,calc(130px*var(--ui)),32vh);border-radius:28px;border:2.5px solid rgba(255,255,255,.65);background:linear-gradient(180deg,rgba(28,42,32,.75),rgba(12,20,15,.85));color:#fff;font:400 20px Bungee,Impact,sans-serif;touch-action:none;box-shadow:0 10px 24px rgba(0,0,0,.5)}
-#tc .wheel{position:relative;width:min(42vw,calc(220px*var(--ui)));height:min(30vw,calc(130px*var(--ui)),32vh);gap:0;align-items:stretch;justify-content:center}
+#tc .wheel{position:relative;pointer-events:auto;touch-action:none;width:min(42vw,calc(220px*var(--ui)));height:min(30vw,calc(130px*var(--ui)),32vh);gap:0;align-items:stretch;justify-content:center}
+#tc .wheel.on .wsvg{filter:drop-shadow(0 0 9px rgba(255,184,46,.6))}
 #tc .wheel .wsvg{position:absolute;left:50%;top:50%;height:min(100%,min(42vw,calc(220px*var(--ui))));aspect-ratio:1;transform:translate(-50%,-50%) rotate(var(--rot,0deg));transition:transform .11s cubic-bezier(.22,.75,.35,1);filter:drop-shadow(0 8px 12px rgba(0,0,0,.62));pointer-events:none}
 #tc .wheel button{position:relative;flex:1;width:auto;height:100%;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:0;color:transparent;-webkit-tap-highlight-color:transparent}
 #tc .wheel button[data-t="l"]{border-radius:40px 0 0 40px}#tc .wheel button[data-t="r"]{border-radius:0 40px 40px 0}
@@ -1648,7 +1649,7 @@ addEventListener('resize',resize);resize();
 
 /* Eingaben: Tastatur, Touch und Gamepad teilen dieselben Fahraktionen.
    In Menüs bedient der Controller einen sichtbaren virtuellen Mauszeiger. */
-const keys={},touch={l:0,r:0,g:0,h:0};
+const keys={},touch={l:0,r:0,g:0,h:0,steer:0};
 /* ===== Tastenbelegung =====
    Aktionen statt fester Tasten: Gas, Bremse, Lenkung und die Nebentasten
    lassen sich frei belegen. Fuer Handbremse, Rueckwaertsgang und Overboost
@@ -2108,20 +2109,45 @@ function releaseTouchControl(pointerId){
   const stillHeld=Array.from(activeTouchPointers.values()).some(el=>el===b);
   if(!stillHeld)touch[k]=0;
   b.classList.toggle('on',!!touch[k]);
-  const wh=b.closest('.wheel');if(wh)wh.style.setProperty('--rot',(touch.r?55:touch.l?-55:0)+'deg');
 }
 document.querySelectorAll('#tc [data-t]').forEach(b=>{
   const k=b.dataset.t;
-  const rot=()=>{const wh=b.closest('.wheel');if(wh)wh.style.setProperty('--rot',(touch.r?55:touch.l?-55:0)+'deg')};
   b.addEventListener('pointerdown',e=>{
+    /* Das Lenkrad liest den Finger selbst und stufenlos (siehe unten). */
+    if(k==='l'||k==='r')return;
     if(e.pointerType==='mouse'&&e.button!==0)return;
     e.preventDefault();
-    activeTouchPointers.set(e.pointerId,b);touch[k]=1;b.classList.add('on');rot();noteInputSource('touch');
+    activeTouchPointers.set(e.pointerId,b);touch[k]=1;b.classList.add('on');noteInputSource('touch');
     try{b.setPointerCapture(e.pointerId)}catch(_){}
   });
   b.addEventListener('contextmenu',e=>e.preventDefault());
   b.addEventListener('lostpointercapture',e=>releaseTouchControl(e.pointerId));
 });
+/* Analoges Lenkrad: Der Finger setzt den Lenkwert über seinen Abstand zur
+   Radmitte. Kurz innen tippen lenkt leicht, zum Rand ziehen lenkt voll.
+   Der Wert bleibt beim Gleiten erhalten, darum lenkt das Auto stufenlos. */
+(function(){
+  const wh=document.querySelector('#tc .wheel');if(!wh)return;
+  let pid=null;
+  const wheelAngle=v=>wh.style.setProperty('--rot',(v*55).toFixed(1)+'deg');
+  const setFromEvent=e=>{
+    const r=wh.getBoundingClientRect();if(!r.width)return;
+    let dx=(e.clientX-(r.left+r.width/2))/(r.width*.5);
+    dx=Math.max(-1,Math.min(1,dx));
+    const dead=.09,ad=Math.abs(dx);
+    const v=ad<=dead?0:Math.sign(dx)*(ad-dead)/(1-dead);
+    touch.steer=v;wheelAngle(v);wh.classList.toggle('on',Math.abs(v)>.02);
+  };
+  const end=e=>{if(e&&e.pointerId!==pid)return;pid=null;touch.steer=0;wheelAngle(0);wh.classList.remove('on')};
+  wh.addEventListener('pointerdown',e=>{
+    if(pid!==null)return;
+    if(e.pointerType==='mouse'&&e.button!==0)return;
+    e.preventDefault();pid=e.pointerId;setFromEvent(e);noteInputSource('touch');
+    try{wh.setPointerCapture(e.pointerId)}catch(_){}
+  });
+  wh.addEventListener('pointermove',e=>{if(e.pointerId===pid)setFromEvent(e)});
+  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>wh.addEventListener(t,end));
+})();
 window.addEventListener('pointerup',e=>releaseTouchControl(e.pointerId),{passive:true});
 window.addEventListener('pointercancel',e=>releaseTouchControl(e.pointerId),{passive:true});
 window.addEventListener('blur',()=>{for(const id of Array.from(activeTouchPointers.keys()))releaseTouchControl(id)});
@@ -7243,7 +7269,7 @@ function tutKeys(kind){
 function tutInput(){
   const gas=Math.max(actionDown('gas')||touch.g?1:0,padInput.gas);
   const brake=Math.max(actionDown('brake')?1:0,padInput.brake);
-  const steer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0)+padInput.steer;
+  const steer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0)+touch.steer+padInput.steer;
   const hb=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
   return {gas,brake,steer,hb,kmh:Math.hypot(car.vx,car.vy)*0.32};
 }
@@ -7292,7 +7318,7 @@ function tutContent(){
   if(state==='intro'||state==='count')return {t:tutL('Bei „LOS“: Gas halten','On "GO": hold gas'),k:T?'':tutKeys('gas'),s:T?tutL('Rechtes Pedal','Right pedal'):'',hl:'g'};
   switch(s){
     case 'gas':return {t:tutL('Gas geben!','Hit the gas!'),k:T?'':tutKeys('gas'),s:T?tutL('Rechtes Pedal gedrückt halten','Hold the right pedal'):tutL('Gedrückt halten','Hold it down'),meter:true,hl:'g'};
-    case 'steer':return {t:tutL('Lenken','Steer'),k:T?'':tutKeys('steer'),s:T?tutL('Lenkrad links / rechts tippen','Tap left / right on the wheel'):tutL('Bleib auf der Straße','Stay on the road'),meter:true,hl:'wheel'};
+    case 'steer':return {t:tutL('Lenken','Steer'),k:T?'':tutKeys('steer'),s:T?tutL('Lenkrad tippen oder ziehen','Tap or drag the wheel'):tutL('Bleib auf der Straße','Stay on the road'),meter:true,hl:'wheel'};
     case 'notes':return {t:tutL('Ansage = nächste Kurve','Pace note = next corner'),k:'',s:tutL('1 = eng · 6 = leicht','1 = tight · 6 = easy'),call:'notes'};
     case 'brake':return tutPrompt
       ?{t:T?tutL('Gas los – abbremsen!','Lift off – slow down!'):tutL('Bremsen!','Brake!'),k:T?'':tutKeys('brake'),s:tutL('Vor der Kurve langsamer werden','Slow down before the corner'),meter:true,hl:T?'g':''}
@@ -11808,7 +11834,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     if(brake>0.02)gas=0; // Die Bremse hat Vorrang vor dem Gas.
     hb=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
     const digitalSteer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0);
-    tgt=Math.max(-1,Math.min(1,(digitalSteer+padInput.steer+gyroValue())*steerSens));
+    tgt=Math.max(-1,Math.min(1,(digitalSteer+touch.steer+padInput.steer+gyroValue())*steerSens));
     if(resOverWant())gas=1;
   }
   // Wird in jedem Simulationsschritt aktualisiert, auch in Menü/Countdown:
@@ -17261,7 +17287,7 @@ function addRallyBarrierProps(list){
   if(!list||!list.length)return;
   const hay=[],tyres=[];
   list.forEach(d=>(d.tyre?tyres:hay).push(d));
-  const o=new T.Object3D(),UP=new T.Vector3(0,1,0),axis=new T.Vector3();
+  const o=new T.Object3D(),UP=new T.Vector3(0,1,0),axis=new T.Vector3(),_hayRoll=new T.Quaternion();
   if(hay.length){
     const m=new T.InstancedMesh(barrierHayGeometry(),[
       new T.MeshLambertMaterial({map:strawSideTexture()}),
@@ -17269,12 +17295,18 @@ function addRallyBarrierProps(list){
       new T.MeshLambertMaterial({map:strawCapTexture()})
     ],hay.length);
     hay.forEach((b,i)=>{
-      const sc=1.01+.055*(i%4),len=.94+.05*((i*3)%4);
-      const h=b.h||0,hx=Math.cos(h),hz=Math.sin(h),half=RALLY_HAY_LEN*.5;
+      /* Jeder Ballen bekommt einen eigenen Faktor: etwas andere Größe, eine
+         leichte Drehung um die eigene Längsachse und ein kleiner Versatz im
+         Winkel. So wirkt die Reihe gewachsen und nicht kopiert. */
+      const f1=Math.sin(i*1.7+(b.x||0)*.021),f2=Math.sin(i*2.3+(b.z||0)*.017),f3=Math.sin(i*.91+(b.x||0)*.013);
+      const sc=1+.028*f1,len=1.02+.028*f2;
+      const h=(b.h||0)+.05*f3;
+      const hx=Math.cos(h),hz=Math.sin(h),half=RALLY_HAY_LEN*len*.5;
       const y0=tH(b.x-hx*half,b.z-hz*half),y1=tH(b.x+hx*half,b.z+hz*half);
       axis.set(hx,(y1-y0)/RALLY_HAY_LEN,hz).normalize();
       o.position.set(b.x,(y0+y1)/2+RALLY_HAY_R*sc*.92,b.z);
       o.quaternion.setFromUnitVectors(UP,axis);
+      o.quaternion.multiply(_hayRoll.setFromAxisAngle(UP,.09*f1));
       o.scale.set(sc,len,sc);o.updateMatrix();m.setMatrixAt(i,o.matrix);
       m.setColorAt(i,new T.Color().setScalar(.9+.14*((i*3)%5)/4));
       if(b.col){b.col.bparts=[{mesh:m,k:i,x:b.x,y:o.position.y,z:b.z,q:o.quaternion.clone(),sx:sc,sy:len,sz:sc}];b.col.homeX=b.x;b.col.homeZ=b.z}
@@ -17283,17 +17315,20 @@ function addRallyBarrierProps(list){
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
   }
   if(tyres.length){
-    const per=2*RALLY_TYRE_N;
+    const per=3*RALLY_TYRE_N;
     const m=new T.InstancedMesh(barrierTyreGeometry(),new T.MeshLambertMaterial({map:tyreTexture()}),tyres.length*per);
     let k=0;
     tyres.forEach((b,j)=>{
       const parts=b.col?[]:null,h=b.h||0;
-      for(let stack=0;stack<2;stack++){
-        const side=stack?1:-1,bx=b.x+Math.cos(h)*side*RALLY_TYRE_R*1.02,bz=b.z+Math.sin(h)*side*RALLY_TYRE_R*1.02;
+      /* Drei Stapel je Stelle: Damit schließt die Reifenreihe ohne Lücke an
+         die nächste Stelle an, statt nur zwei einzelne Türme zu setzen. */
+      for(let stack=0;stack<3;stack++){
+        const off=(stack-1)*RALLY_TYRE_R*2.12;
+        const bx=b.x+Math.cos(h)*off,bz=b.z+Math.sin(h)*off;
         const gy=tH(bx,bz);
         for(let s=0;s<RALLY_TYRE_N;s++){
-          const px=bx+Math.cos(j*1.7+s*.9)*.3,pz=bz+Math.sin(j*1.3+s*1.1)*.3;
-          const py=gy+RALLY_TYRE_H*(.5+s*.94),ry=h+.18*stack+s*.55+(j%2)*.3;
+          const px=bx+Math.cos(j*1.7+s*.9+stack)*.3,pz=bz+Math.sin(j*1.3+s*1.1+stack)*.3;
+          const py=gy+RALLY_TYRE_H*(.5+s*.94),ry=h+.18*stack+s*.55+(j%2)*.3+(stack-1)*.21;
           o.position.set(px,py,pz);o.quaternion.setFromAxisAngle(UP,ry);
           o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
           m.setColorAt(k,new T.Color().setScalar(.84+.24*((k*5)%7)/6));
@@ -17337,16 +17372,27 @@ function addBarriers(){
   for(const n of (typeof notes!=='undefined'?notes:[])){
     if(!n.isTight)continue;
     /* Außenseite der Kurve. Die Bande folgt der echten, unruhigen
-       Fahrbahnkante und steht ein Stück auf dem Schotter. */
-    const side=-n.dir,mid=Math.round((n.s+n.e)*.5);
-    for(let i=n.s;i<=n.e;i++){
-      const p=pts[i];if(!p||p.cv)continue;
+       Fahrbahnkante und steht ein Stück auf dem Schotter. Die Ballen werden
+       über die Bogenlänge gesetzt, nicht über die Streckenpunkte: nur so
+       schließen sie ohne Lücke aneinander an. */
+    const dir=n.dir||1,side=dir,mid=(n.s+n.e)*.5,gap=RALLY_HAY_LEN*.90;
+    let phase=0;
+    for(let i=n.s;i<n.e;i++){
+      const a=pts[i],b=pts[i+1];
+      if(!a||!b||a.cv||b.cv)continue;
+      const seg=Math.hypot(b.x-a.x,b.y-a.y);if(!(seg>.01))continue;
+      const tyre=Math.abs(i+.5-mid)<=1.8;
       const edge=roadHalfWidth(i,side)*ribbonScale(i,side);
-      const tyre=Math.abs(i-mid)<=1;
-      const lat=-(edge+(tyre?RALLY_TYRE_R:RALLY_HAY_R)*1.1)*n.dir;
-      const fx=p.x-Math.sin(p.h)*lat,fz=p.y+Math.cos(p.h)*lat;
-      if(inRallyClearZone(fx,fz,14))continue;
-      list.push({x:fx,z:fz,h:p.h,y:tH(fx,fz),tyre});
+      const lat=(edge+(tyre?RALLY_TYRE_R:RALLY_HAY_R)*1.12)*dir;
+      let dh=b.h-a.h;dh=Math.atan2(Math.sin(dh),Math.cos(dh));
+      let d=phase;
+      for(;d<seg;d+=gap){
+        const t=d/seg,h=a.h+dh*t;
+        const fx=a.x+(b.x-a.x)*t-Math.sin(h)*lat,fz=a.y+(b.y-a.y)*t+Math.cos(h)*lat;
+        if(inRallyClearZone(fx,fz,14))continue;
+        list.push({x:fx,z:fz,h,y:tH(fx,fz),tyre});
+      }
+      phase=d-seg;
     }
   }
   for(const b of list){
