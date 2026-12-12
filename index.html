@@ -229,6 +229,10 @@ body.play #revBtn{display:block}
 .mm-sec{display:flex;align-items:center;gap:9px;margin:11px 2px 2px;font:700 10.5px "Chakra Petch",sans-serif;letter-spacing:.2em;color:rgba(255,242,210,.55);text-transform:uppercase;text-align:left}
 .mm-sec:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(255,242,210,.26),rgba(255,242,210,0))}
 .mm-grid,.btngrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+/* Einstellungs-Kacheln: Titel oben, eine Zeile Erklärung darunter. */
+.btn.sec.st-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:0;padding:10px 13px;min-height:56px;text-align:left}
+.st-tile b{font-size:13.5px;line-height:1.25;letter-spacing:.2px}
+.st-tile small{font:400 11.5px/1.35 "Chakra Petch",system-ui,sans-serif;color:#a8bdb0;letter-spacing:0;text-transform:none}
 /* Im Hauptmenü läuft Gameplay im Hintergrund – dafür den Weichzeichner zurücknehmen. */
 /* Kein Backdrop-Filter über der laufenden Szene: das Vollbild-Blur kostet in der
    eingebetteten Vorschau massiv Bildrate. Der Verlauf dunkelt weiterhin ab. */
@@ -7543,18 +7547,28 @@ window.openSettings=function(){
   const appRow=(window.CG?'':'<button class="btn sec" onclick="window.toggleFullscreen()">'+((document.fullscreenElement||document.webkitFullscreenElement)?'⛶ Vollbild aus':'⛶ Vollbild an')+'</button>'+
     '<button class="btn sec" onclick="window.installPwa()">📲 App installieren</button>')+
     '<button class="btn sec" onclick="window.setUiFont(\'toggle\')">🔠 Schriftgröße: <b>'+Math.round(uiFontScale*100)+' %</b></button>';
-  showCard('<h1>⚙️ Einstellungen</h1>'+
+  /* Jede Kachel nennt in einer Zeile, was dahinter steckt. */
+  const sec=t=>'<div class="mm-sec">'+t+'</div>',
+    tile=(t,h,act)=>'<button class="btn sec st-tile" onclick="'+act+'"><b>'+t+'</b><small>'+h+'</small></button>';
+  showCard('<h1>⚙️ '+uiT('Einstellungen','Settings')+'</h1>'+
+    sec(uiT('Spiel','Game'))+
     '<div class="mm-grid">'+
-      '<button class="btn sec" onclick="openHudSettings()">🎛️ HUD</button>'+
-      '<button class="btn sec" onclick="openGfxSettings()">🖥️ Grafik</button>'+
-      '<button class="btn sec" onclick="openGameplaySettings()">🎮 Gameplay</button>'+
-      '<button class="btn sec" onclick="openSoundSettings()">🔊 Sound</button>'+
-      '<button class="btn sec" onclick="openLanguagePicker(\'settings\')">🌐 Sprache</button>'+
-      '<button class="btn sec" onclick="window.openCredits()">📜 Credits</button>'+
+      tile('🎮 Gameplay',uiT('Kamera, Schwierigkeit, Fahrhilfen, Tasten','Camera, difficulty, assists, keys'),'openGameplaySettings()')+
+      tile('🔊 '+uiT('Sound','Sound'),uiT('Musik, Motor, Umgebung','Music, engine, ambience'),'openSoundSettings()')+
+    '</div>'+
+    sec(uiT('Anzeige','Display'))+
+    '<div class="mm-grid">'+
+      tile('🖥️ '+uiT('Grafik','Graphics'),uiT('Qualität, Schatten, Effekte, Leistung','Quality, shadows, effects, performance'),'openGfxSettings()')+
+      tile('🎛️ HUD',uiT('Anzeigen ein- und ausblenden, Größe','Show or hide parts, size'),'openHudSettings()')+
+    '</div>'+
+    sec(uiT('Allgemein','General'))+
+    '<div class="mm-grid">'+
+      tile('🌐 '+uiT('Sprache','Language'),uiT('Deutsch oder Englisch','German or English'),'openLanguagePicker(\'settings\')')+
+      tile('📜 Credits',uiT('Team, Modelle, Lizenzen','Team, models, licences'),'window.openCredits()')+
     '</div>'+
     backRace+
-    '<details style="text-align:left;margin-top:8px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.75;padding:6px 2px">Anzeige & App</summary>'+appRow+'</details>'+
-    '<button class="btn sec" onclick="menuCard()">← Hauptmenü</button>');
+    '<details style="text-align:left;margin-top:10px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.75;padding:6px 2px">'+uiT('Anzeige & App','Display & app')+'</summary>'+appRow+'</details>'+
+    '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>');
 };
 
 window.openCredits=function(){
@@ -7591,6 +7605,7 @@ window.openGfxSettings=function(){
     seg=(kind,val,cur,t)=>'<button class="chip'+(cur===val?' on':'')+'" onclick="gxSeg(this,\''+kind+'\','+val+')">'+t+'</button>',
     FS={tone:['Tonemapping','Tonemapping'],cool:['Cool shadows','Kühle Schatten'],fog:['Haze','Dunst'],glow:['Glow & vignette','Glühen & Vignette'],dust:['Backlit dust','Staub im Gegenlicht'],sun:['Moving sun','Wandernde Sonne'],env:['Car reflections','Auto-Reflexionen'],night:['Brake glow','Bremslicht-Glühen']};
   showCard('<h1>🖥️ '+L('Graphics','Grafik')+'</h1>'+
+    '<div class="mm-sec">'+L('Quality','Qualität')+'</div>'+
     '<div class="gx-r">'+P.map((p,i)=>'<button class="chip'+(m===i?' on':'')+'" onclick="setGfxFromUI(\'preset\','+i+')">'+L(p.n[0],p.n[1])+'</button>').join('')+'</div>'+
     (m<0?'<p class="gx-n">'+L('Custom settings','Eigene Einstellungen')+'</p>':'')+
     '<div class="gx-c">'+
@@ -7598,6 +7613,7 @@ window.openGfxSettings=function(){
     sl('gxSr','sr','shadowRes',0,4,1,ri,gfxResLabel(ri),L('Shadows','Schatten'))+
     sl('gxGn','gn','grassDensity',25,200,25,Math.round(gfxGrassDensity),Math.round(gfxGrassDensity)+' %',L('Grass','Gras'))+
     '</div>'+
+    '<div class="mm-sec">'+L('Performance','Leistung')+'</div>'+
     '<div class="gx-h"><span>'+L('FPS limit','FPS-Limit')+'</span></div><div class="gx-r">'+seg('fps',0,gfxFpsCap,L('Unlimited','Unbegrenzt'))+seg('fps',60,gfxFpsCap,'60')+seg('fps',30,gfxFpsCap,'30')+'</div>'+
     '<div class="gx-r">'+ch(gfxAutoQ,'autoq',L('Auto quality','Auto-Qualität'))+ch(gfxShowFps,'showfps',L('Show FPS','FPS anzeigen'))+'</div>'+
     '<details class="gx-d"><summary>'+L('Advanced','Erweitert')+'</summary><div class="gx-c">'+
