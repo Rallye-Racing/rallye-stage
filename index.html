@@ -5735,29 +5735,41 @@ function genTrack(){
     return true;
   };
 
-  if(!BI.noTrees)for(let i=10;i<pts.length-10;i+=5){
-    const p=pts[i];
-    if(p.cv)continue;
-    if(p.forest){
-      for(const sd of [-1, 1]){
-        if(BI.sea && sd===seaSd)continue;
-        const count = Math.random()<.22 ? 2 : 1;
-        for(let c=0;c<count;c++){
-          const off = HW + 92 + c*86 + Math.random()*38;
-          const jitter = (Math.random()-0.5)*22;
-          const tx = p.x - Math.sin(p.h)*sd*off + Math.cos(p.h)*jitter;
-          const ty = p.y + Math.cos(p.h)*sd*off + Math.sin(p.h)*jitter;
-          const r = (17 + Math.random()*13) * (BI.n==='Berge'?1.05:BI.rm) * 1.45;
-          tryAddTree(tx,ty,r,true);
+  if(!BI.noTrees){
+    /* Wald ist eine Fläche, kein Saum: neben der dichten Reihe direkt am Rand
+       stehen weitere Bäume bis etwa 800 Einheiten tief im Gelände. Die Dichte
+       nimmt nach hinten ab, damit der Wald offen wirkt und nicht wie eine Wand.
+       Danach wird gleichmäßig ausgedünnt, falls es zu viele Bäume werden. */
+    const forestRows=5,forestMax=2200;
+    for(let i=10;i<pts.length-10;i+=5){
+      const p=pts[i];
+      if(p.cv)continue;
+      if(p.forest){
+        for(const sd of [-1, 1]){
+          if(BI.sea && sd===seaSd)continue;
+          for(let c=-1;c<forestRows;c++){
+            const off = c<0 ? HW+88+Math.random()*42
+                            : HW+150+Math.pow(Math.random(),.62)*680+Math.random()*40;
+            const jitter = (Math.random()-.5)*(c<0?22:90);
+            const tx = p.x - Math.sin(p.h)*sd*off + Math.cos(p.h)*jitter;
+            const ty = p.y + Math.cos(p.h)*sd*off + Math.sin(p.h)*jitter;
+            const r = (16 + Math.random()*14) * (BI.n==='Berge'?1.05:BI.rm) * 1.45;
+            tryAddTree(tx,ty,r,true);
+          }
         }
+      } else if(i%15===0 && propPatch(i)>.45 && Math.random()<=BI.dens){
+        const sd=Math.random()<.5?1:-1;
+        if(BI.sea&&sd===seaSd)continue;
+        const off=HW+180+Math.random()*360;
+        const tx=p.x-Math.sin(p.h)*sd*off,ty=p.y+Math.cos(p.h)*sd*off;
+        const r=(18+Math.random()*14)*BI.rm*1.45;
+        tryAddTree(tx,ty,r,false);
       }
-    } else if(i%15===0 && propPatch(i)>.45 && Math.random()<=BI.dens){
-      const sd=Math.random()<.5?1:-1;
-      if(BI.sea&&sd===seaSd)continue;
-      const off=HW+180+Math.random()*360;
-      const tx=p.x-Math.sin(p.h)*sd*off,ty=p.y+Math.cos(p.h)*sd*off;
-      const r=(18+Math.random()*14)*BI.rm*1.45;
-      tryAddTree(tx,ty,r,false);
+    }
+    const fCount=trees.reduce((n,t)=>n+(t.f?1:0),0);
+    if(fCount>forestMax){
+      const keep=forestMax/fCount;
+      trees=trees.filter(t=>!t.f||Math.random()<keep);
     }
   }
   // 2D-Fallback und erster Frame: natürliche Hindernisse direkt als Collider indexieren.
@@ -6378,10 +6390,16 @@ function genEndlessTrack(){
       const p=pts[i];
       for(const sd of[-1,1]){
         if(Math.random()>dens*1.8)continue;
-        const off=HW+100+Math.random()*330,along=(Math.random()-.5)*80;
-        const tx=p.x-Math.sin(p.h)*sd*off+Math.cos(p.h)*along,ty=p.y+Math.cos(p.h)*sd*off+Math.sin(p.h)*along;
-        if(nearTrack(tx,ty,i,HW+12))continue;
-        trees.push({x:tx,y:ty,r:(15+Math.random()*13)*rm,f:Math.random()<.38?1:0});
+        /* Ein Baum dicht am Rand wie bisher, dazu ein zweiter weiter draußen:
+           so bekommt der Wald auch im Endlos-Modus Tiefe. */
+        const near=HW+100+Math.random()*300,along=(Math.random()-.5)*80;
+        for(let c=0;c<2;c++){
+          const off=c?near+60+Math.pow(Math.random(),.7)*560:near;
+          const al=along+(Math.random()-.5)*(c?110:0);
+          const tx=p.x-Math.sin(p.h)*sd*off+Math.cos(p.h)*al,ty=p.y+Math.cos(p.h)*sd*off+Math.sin(p.h)*al;
+          if(nearTrack(tx,ty,i,HW+12))continue;
+          trees.push({x:tx,y:ty,r:(15+Math.random()*13)*rm,f:Math.random()<.38?1:0});
+        }
       }
     }
   }
