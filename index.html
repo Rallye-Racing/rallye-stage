@@ -493,6 +493,8 @@ html,body{background:#2b2142!important}
 #c{filter:saturate(1.28) contrast(1.05) brightness(1.02)}
 #c3,#mfxCv{filter:saturate(1.38) contrast(1.08) brightness(1.03)!important}
 #mm{filter:saturate(1.22) contrast(1.04)}
+/* Schwache Geräte: Der Vollbild-Filter kostet beim Zusammensetzen einen Extra-Durchlauf. */
+html body.lp-gpu #c,html body.lp-gpu #c3,html body.lp-gpu #mfxCv{filter:none!important}
 </style><!-- v46: race upgrades share the body mount and follow suspension/roll; body-drop and ground offsets are applied after alignment export. v45: moderate faceted Low-Poly shading for imported Stradale body materials; glass and wheel assemblies retain their finish. v44: unique, team-specific UV liveries are generated for the imported Stradale body texture. v43: front-wheel steering animation now follows the physics-smoothed steering state, preserving the corrected neutral wheel alignment. v42: corrects baked-in 15-degree front wheel toe and restores independent steering animation. v41: front wheels return exactly to neutral when no steering input is active; steering animation tracks raw keyboard/touch/gamepad input. v40: smooth animated front-wheel steering for the imported Stradale model. v39: missing-wheel visual damage and slightly lower base vehicle speed; based on v38 performance pass. v38: CPU/GPU performance pass: hidden 2D render bypass in 3D, spatial draw indices, lighter terrain/grass/shadows, analytic object collision sweep. -->
 <!-- v2: cleaner Stradale silhouette + car-following directional shadows and soft contact shadow -->
 <!-- v18: optionale raytracing-inspirierte Beleuchtung mit weichen Licht-/Sky-Übergängen, Bounce- und Rim-Fill sowie ACES-Tonemapping; kein echtes Hardware-Raytracing. -->
@@ -1265,6 +1267,8 @@ let gfxAdvancedLighting=false; // Raytracing-inspirierte Echtzeitbeleuchtung mit
 let gfxRenderScale=1,gfxFpsCap=0,gfxViewDist=1,gfxPropDensity=1,gfxAutoQ=true,gfxShowFps=false; // v85
 /* v48: Visuelle Extras – jedes einzeln in den Grafikeinstellungen schaltbar */
 const FXHEAVY=!((navigator.hardwareConcurrency||4)<=4||(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches));
+/* Kennzeichnet schwache Geräte für CSS-Sparregeln (Filter aus). */
+try{document.documentElement.classList.add(FXHEAVY?'gpu-ok':'lp-gpu')}catch(e){}
 let gfxSharp=FXHEAVY?1:0; // 0 Standard, 1 Scharf, 2 Maximal (Render-Auflösung)
 try{const sv=localStorage.getItem('rallyGfxSharp');if(sv!==null&&[0,1,2].includes(Number(sv)))gfxSharp=Number(sv)}catch(e){}
 /* v116: Renderauflösung gedeckelt. Oberhalb von ~3,7 MP gewinnt das Bild kaum
@@ -13564,7 +13568,7 @@ let last=performance.now();
    nicht die Auflösung senkt, wenn in Wahrheit die Simulation bremst. */
 let gfxRenderMs=16.7;
 let fAvg=16.7,qCool=2400,qBack=7000;
-let gfxShThrottle=false,gfxShFrame=0;
+let gfxShThrottle=!FXHEAVY,gfxShFrame=0,gfxShKill=false;
 let lastFrameFault='';
 /* Messanzeige (Testbranch): Draw Calls + geglättete Frame-Zeit. */
 let perfCalls=0,perfMs=16.7,perfLastPaint=0,perfOpen=true;
@@ -13608,9 +13612,14 @@ function frame(now){
       /* v116: Auflösung nur senken, wenn auch das Zeichnen der Flaschenhals ist.
          Bei reiner CPU-Last (KI, Physik) brachte das Herunterskalieren nichts. */
       const gpuHeavy=gfxRenderMs>=Math.max(3,fAvg*.3);
-      /* Letzte Stufe: ist die Aufloesung schon am Minimum und es ruckelt weiter, Schattenkarte nur jedes 2. Bild neu rendern. */
-      if(fAvg>24&&qMul<=gfxQMin()+.001)gfxShThrottle=true;else if(fAvg<16.5)gfxShThrottle=false;
-      if(fAvg>20&&qMul>gfxQMin()&&(gpuHeavy||fAvg>26)){qMul=Math.max(gfxQMin(),qMul-.10);qBack=Math.min(60000,qBack*1.6);qCool=2200;resize()}
+      /* Stufe 2: Aufloesung am Minimum und es ruckelt weiter – Schattenkarte nur
+         jedes 2. Bild neu rendern. */
+      if(fAvg>21&&qMul<=gfxQMin()+.001)gfxShThrottle=true;else if(fAvg<16.5)gfxShThrottle=false;
+      /* Stufe 3: auch das reicht nicht – dynamische Schatten ganz aus. Das spart
+         einen kompletten zweiten Szenen-Durchlauf. Bei guter Bildrate wieder an. */
+      if(gfxAutoQ&&gfxShThrottle&&qMul<=gfxQMin()+.001&&fAvg>26)gfxShKill=true;
+      else if(fAvg<21||!gfxAutoQ)gfxShKill=false;
+      if(fAvg>20&&qMul>gfxQMin()&&(gpuHeavy||fAvg>25)){qMul=Math.max(gfxQMin(),qMul-.12);qBack=Math.min(60000,qBack*1.6);qCool=1800;resize()}
       else if(fAvg<17.5&&qMul<1){qMul=Math.min(1,qMul+.08);qCool=qBack;resize()}
       else qCool=1000;
     }
@@ -15414,7 +15423,11 @@ window.createNewCareer=async function(slot){
 
 renderMenuCardUI();
 /* v36: compact, muscular rally silhouette and distinct graphic team liveries. */
+let mmFrame=0;
 function updateHudFast(){
+  /* Auf schwachen Geräten reicht 30 Hz für das HUD. Die Minikarte ist der
+     teuerste Teil und wird dadurch nur jedes 2. Bild neu gezeichnet. */
+  if(!FXHEAVY&&(mmFrame++&1))return;
   const hc=hudCache;
   const hs=(id,v)=>{if(hc[id]!==v){hc[id]=v;$(id).textContent=v}};
   hs('vT',fmtCs(raceClock()));hs('vV',Math.round(Math.hypot(car.vx,car.vy)*.32));hs('vG',autoGearText());
@@ -19389,8 +19402,10 @@ function cullChunks(){
 const _crowdO=new T.Object3D(),_crowdH=new T.Object3D(),_crowdT=new T.Object3D();
 /* Zuschauer leben: atmen, wippen, wechseln das Standbein, drehen sich zum Auto und springen/jubeln,
    wenn es naeher kommt. Nur Personen im Umkreis des Autos werden berechnet (ausserhalb: Ruhepose). */
+let _crowdFrame=0;
 function updateRallyCrowdAnimation(){
   if(!rallyCrowdArmMesh||!rallyCrowdPpl.length)return;
+  if(!FXHEAVY&&(_crowdFrame++&1))return;
   const now=performance.now()*.001,spd=Math.hypot(car.vx,car.vy),cx=car.x,cz=car.y,R2=620*620;
   const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/630+.35*MFX.sf);let changed=false;
   const clampA=(a,m)=>a>m?m:a<-m?-m:a,wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -23433,8 +23448,11 @@ function mfxOverlay(y){
    verkleinert, weich und mit horizontalem Versatz über die Ränder gelegt; die
    Mitte bleibt scharf. Das läuft über einen 2D-Overlay-Canvas: keine
    Änderung am Farbweg, kein zusätzliches Renderziel, MSAA bleibt unangetastet. */
-let mfxBlurOn=false,mfxBlurBroken=false;
+let mfxBlurOn=false,mfxBlurBroken=false,mfxBlurN=0;
 function mfxSideBlur(amt){
+  /* Das Kopieren des fertigen Bildes ist auf schwachen Geräten teuer – dort nur
+     jedes 2. Bild neu aufbauen. Der weiche Rand fällt dabei nicht auf. */
+  if(!FXHEAVY&&amt>.004&&(mfxBlurN++&1))return;
   if(mfxBlurBroken||!(amt>.004)){
     if(mfxBlurOn){mfxCtx.clearRect(0,0,mfxCv.width,mfxCv.height);mfxBlurOn=false;mfxCv.style.display='none'}
     return;
@@ -23593,9 +23611,15 @@ function render3d(){
   lighting(ic,wx,y);updateExitGlow();updateGlare();updateWorldFx(y,ic);
   streamGrass(cam3.position.x,cam3.position.z);cullChunks();cullGrass();updFloods();
   updateGhosts();
+  /* Auto-Qualität Stufe 3: Auf sehr schwachen Geräten kosten die dynamischen
+     Schatten einen kompletten zweiten Szenen-Durchlauf. Sie werden nur dann
+     abgeschaltet, wenn die Bildrate trotz Minimal-Auflösung und gedrosselter
+     Schattenkarte niedrig bleibt. Bei Erholung schaltet die Einstellung zurück. */
+  if(gfxShKill&&sun.castShadow)sun.castShadow=false;
+  else if(!gfxShKill&&!sun.castShadow&&gfxShadowRes>0)sun.castShadow=true;
   /* v124: Die Schattenmap wird wieder jeden Frame gebaut. autoUpdate ist aus, und
      der Schattenkasten folgt dem Auto – mit 2–3 Frames Verzögerung zog der
-     Autoschatten sichtbar hinterher. */
+     Autoschatten sichtbar hinterher. Auf schwachen Geräten nur jedes 2. Bild. */
   if(sun.castShadow&&(!gfxShThrottle||(++gfxShFrame&1)===0))R.shadowMap.needsUpdate=true;
   /* Forschung und Etappenrennen sind fast deckende Menüs: Dahinter muss die Welt
      nicht jeden Frame neu gezeichnet werden. Auf schwachen Geräten kostet genau das
