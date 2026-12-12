@@ -18323,6 +18323,202 @@ function addBiomeLandmarks(){
 }
 
 
+/* ===== Biom-Wahrzeichen =====================================================
+   Jedes Biom bekommt eine eigene, weithin sichtbare Szene, damit sich die
+   Strecken klar unterscheiden: Schluchten und Felstürme im Roten Canyon,
+   Tempel im Dschungel, Zypressen und Villen in der Toskana, Lavaströme im
+   Vulkan, Felsbogen in der Wüste, Steinkreis in den Highlands, Wasserloch in
+   der Savanne. Alle Objekte stehen außerhalb des Fahrkorridors. ============ */
+function addBiomeSignatureProps(){
+  const name=BI.n,rnd=Math.random,PS=Math.max(.3,Math.min(1.35,propScale||1));
+  const MC=new Map();
+  const mat=(h,r,extra)=>{const k=h+'|'+(r==null?.92:r);if(!MC.has(k))MC.set(k,new T.MeshStandardMaterial(Object.assign({color:h,roughness:r==null?.92:r,flatShading:true},extra||{})));return MC.get(k)};
+  const box=(g,w,h,d,m,x,y,z)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o);return o};
+  const cone=(g,r,h,seg,m,x,y,z)=>{const o=new T.Mesh(new T.ConeGeometry(r,h,seg||6),m);o.position.set(x,y,z);g.add(o);return o};
+  const seg=i=>pts[Math.max(3,Math.min(pts.length-4,i))];
+  function spot(min,max){
+    for(let tr=0;tr<40;tr++){
+      const pi=propIdx(rnd),p=pts[pi];if(!p||p.cv||(cvk[pi]||0)>.6)continue;
+      const side=rnd()<.5?-1:1,off=min+rnd()*(max-min),along=(rnd()-.5)*90;
+      const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off;
+      const z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
+      if(!rallyRoadClearance(x,z,HW+44)||M1.has(mk(x,z))||M2.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.15)||inRallyClearZone(x,z,14))continue;
+      return {x,z,p,side,pi};
+    }
+    return null;
+  }
+  function place(g,q,yaw,sc){
+    g.position.set(q.x,tH(q.x,q.z),q.z);g.rotation.y=yaw;g.scale.setScalar(sc||1);
+    g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+    world.add(g);return g;
+  }
+
+  /* ROTER CANYON: türmende Felspfeiler und enge Schluchtwände. */
+  if(name==='Roter Canyon'){
+    const rocks=['#b2683f','#c47a4c','#9c5735','#d08a58'].map(h=>mat(h));
+    const towers=Math.max(2,Math.round(7*PS));
+    for(let i=0;i<towers;i++){
+      const q=spot(115,300);if(!q)continue;
+      const g=new T.Group();let y=0;
+      const tiers=3+(rnd()*3|0);
+      for(let k=0;k<tiers;k++){
+        const w=(20-k*2.6)*(.85+rnd()*.3),hh=12+rnd()*16;
+        box(g,w,hh,w*.86,rocks[(i+k)%rocks.length],(rnd()-.5)*3,y+hh/2,(rnd()-.5)*3);
+        y+=hh;
+      }
+      const sc=.85+rnd()*.5;
+      place(g,q.x,q.z,rnd()*6.283,sc);
+      addSolidCollider(q.x,q.z,Math.max(10,9*sc),'Felsturm');
+    }
+    const gates=Math.max(1,Math.round(2*PS));
+    for(let gi=0;gi<gates;gi++){
+      const q=spot(HW+70,HW+150);if(!q)continue;
+      for(let j=-7;j<=7;j++){
+        const p=seg(q.pi+j*2);if(!p)continue;
+        for(const sd of[-1,1]){
+          const off=HW+30+rnd()*6,hh=24+rnd()*26;
+          const x=p.x-Math.sin(p.h)*sd*off,z=p.y+Math.cos(p.h)*sd*off;
+          if(!rallyRoadClearance(x,z,HW+12))continue;
+          const g=new T.Group();
+          box(g,30,hh,22,rocks[(j+3)&3],0,hh/2,0);
+          box(g,24,6,18,rocks[(j+1)&3],(rnd()-.5)*4,hh+3,(rnd()-.5)*4);
+          place(g,x,z,-p.h,.9+rnd()*.25);
+          addSolidCollider(x,z,15,'Schluchtwand');
+        }
+      }
+    }
+  }
+
+  /* DSCHUNGEL: gestufter Tempel mit Treppe und Schrein. */
+  if(name==='Dschungel'){
+    const q=spot(150,280);
+    if(q){
+      const stone=mat('#8f9470'),stone2=mat('#767c5f'),moss=mat('#4b7a42'),gold=mat('#d8b45a');
+      const g=new T.Group();let y=0,w=54;
+      for(let k=0;k<6;k++){
+        const hh=7;
+        box(g,w,hh,w,k%2?stone:stone2,0,y+hh/2,0);
+        for(let v=0;v<3;v++)box(g,w*.22,1.4,4,moss,(rnd()-.5)*w*.7,y+hh+.5,(rnd()-.5)*w*.8);
+        y+=hh;w*=.78;
+      }
+      for(let s=0;s<12;s++)box(g,8-s*.2,2,5,stone,0,1+s*3.2,30-s*2.6);
+      box(g,14,10,14,stone,0,y+5,0);
+      box(g,18,2.4,18,stone2,0,y+11,0);
+      cone(g,9,8,4,gold,0,y+16,0);
+      place(g,q.x,q.z,-q.p.h,.85+rnd()*.2);
+      addSolidCollider(q.x,q.z,34,'Tempel');
+    }
+  }
+
+  /* TOSKANA: Zypressenreihen und eine Landvilla. */
+  if(name==='Toskana'){
+    const cy1=mat('#2f5433'),cy2=mat('#3d6640');
+    const rows=Math.max(1,Math.round(2*PS));
+    for(let r0=0;r0<rows;r0++){
+      const q=spot(HW+80,HW+170);if(!q)continue;
+      for(let k=-6;k<=6;k++){
+        const p=seg(q.pi+k*2);if(!p)continue;
+        const off=HW+34+rnd()*5;
+        const x=p.x-Math.sin(p.h)*q.side*off,z=p.y+Math.cos(p.h)*q.side*off;
+        if(!rallyRoadClearance(x,z,HW+14))continue;
+        const hh=17+rnd()*7,g=new T.Group();
+        cone(g,2.3,hh,7,k%2?cy1:cy2,0,hh/2,0);
+        place(g,x,z,rnd()*6.283,.9+rnd()*.3);
+        addSolidCollider(x,z,3.6,'Zypresse');
+      }
+    }
+    const q=spot(150,290);
+    if(q){
+      const wall=mat('#e9ddc2'),roof=mat('#b4552f'),stone=mat('#c9bd9f'),wood=mat('#6d5035'),glass=mat('#43555a',.4);
+      const g=new T.Group();
+      box(g,46,18,30,wall,0,9,0);
+      for(let k=0;k<3;k++)box(g,50-k*8,2.4,34-k*6,roof,0,18.6+k*2.4,0);
+      box(g,12,34,12,wall,16,17,6);
+      box(g,14,2,14,stone,16,35,6);
+      cone(g,9,9,4,roof,16,40,6);
+      for(const sx of[-14,0,14])for(const yy of[7,13])box(g,4,5,.8,glass,sx,yy,15.4);
+      box(g,7,10,.9,wood,0,5,15.4);
+      place(g,q.x,q.z,-q.p.h,.85+rnd()*.2);
+      addSolidCollider(q.x,q.z,30,'Villa');
+    }
+  }
+
+  /* VULKAN: glühende Lavaströme mit dunklem Basaltrand. */
+  if(name==='Vulkan'){
+    const rimM=mat('#2b2321'),lavaA=new T.MeshBasicMaterial({color:'#ff6a1e'}),lavaB=new T.MeshBasicMaterial({color:'#ffc75a'});
+    const streams=Math.max(1,Math.round(2*PS));
+    for(let s=0;s<streams;s++){
+      const q=spot(HW+70,HW+150);if(!q)continue;
+      let off=HW+24+rnd()*10;
+      for(let k=0;k<16;k++){
+        const p=seg(q.pi+k*2);if(!p)break;
+        off+=(rnd()-.5)*4;
+        const x=p.x-Math.sin(p.h)*q.side*off,z=p.y+Math.cos(p.h)*q.side*off;
+        if(!rallyRoadClearance(x,z,HW+10))continue;
+        const y=tH(x,z);
+        const rim=new T.Mesh(new T.BoxGeometry(8,.5,26),rimM);rim.position.set(x,y+.18,z);rim.rotation.y=-p.h;rim.receiveShadow=true;world.add(rim);
+        const lav=new T.Mesh(new T.BoxGeometry(5.4,.3,26),k%5===0?lavaB:lavaA);lav.position.set(x,y+.5,z);lav.rotation.y=-p.h;world.add(lav);
+      }
+    }
+  }
+
+  /* WÜSTE und CANYON: freistehender Felsbogen. */
+  if(name==='Wüste'||name==='Roter Canyon'){
+    const q=spot(150,290);
+    if(q){
+      const m=mat(name==='Roter Canyon'?'#b2683f':'#c8a06c');
+      const g=new T.Group();
+      const arc=new T.Mesh(new T.TorusGeometry(17,4.4,7,16,Math.PI),m);arc.position.y=2;g.add(arc);
+      box(g,6,12,6,m,-17,6,0);box(g,6,12,6,m,17,6,0);
+      place(g,q.x,q.z,rnd()*6.283,.9+rnd()*.35);
+      addSolidCollider(q.x,q.z,16,'Felsbogen');
+    }
+  }
+
+  /* SCHNEE und EISSEE: Eisbogen. */
+  if(name==='Schnee'||name==='Eissee'){
+    const q=spot(150,280);
+    if(q){
+      const ice=mat('#bfe3ee',.35),ice2=mat('#e7f6fa',.3);
+      const g=new T.Group();
+      const arc=new T.Mesh(new T.TorusGeometry(15,4,7,16,Math.PI),ice);arc.position.y=1;g.add(arc);
+      for(let k=0;k<7;k++){const c=cone(g,.6,2.5+rnd()*3,5,ice2,-12+k*4,13,0);c.rotation.z=Math.PI}
+      place(g,q.x,q.z,rnd()*6.283,.9+rnd()*.3);
+      addSolidCollider(q.x,q.z,15,'Eisbogen');
+    }
+  }
+
+  /* HIGHLANDS: Steinkreis aus acht Menhiren. */
+  if(name==='Highlands'){
+    const q=spot(140,270);
+    if(q){
+      const stone=mat('#7d7b6d'),moss=mat('#5b6b4a');
+      const g=new T.Group();
+      for(let k=0;k<8;k++){
+        const a=k/8*6.2832,x=Math.cos(a)*17,z=Math.sin(a)*17,hh=9+rnd()*5;
+        box(g,4.2,hh,3,stone,x,hh/2,z);
+        box(g,4.6,1.2,3.4,moss,x,hh+.4,z);
+      }
+      place(g,q.x,q.z,rnd()*6.283,.9);
+      addSolidCollider(q.x,q.z,20,'Steinkreis');
+    }
+  }
+
+  /* SAVANNE: Wasserloch mit Schilf. */
+  if(name==='Savanne'){
+    const q=spot(150,300);
+    if(q){
+      const g=new T.Group();
+      const mud=new T.Mesh(new T.CylinderGeometry(22,24,.6,16),mat('#8a6f42'));mud.position.y=.3;g.add(mud);
+      const water=new T.Mesh(new T.CylinderGeometry(18,18,.9,16),mat('#3f6b6a',.22));water.position.y=.5;g.add(water);
+      for(let k=0;k<14;k++){const a=rnd()*6.2832,r=20+rnd()*4;cone(g,.28,3+rnd()*2.4,4,mat('#8c9450'),Math.cos(a)*r,.9,Math.sin(a)*r)}
+      place(g,q.x,q.z,rnd()*6.283,1);
+      addSolidCollider(q.x,q.z,28,'Wasserloch');
+    }
+  }
+}
+
+
 // Kleine, biomtypische Landschaftsdetails. Alle Elemente sind instanziert,
 // damit zusätzliche Vielfalt nicht in tausende einzelne Mesh-Drawcalls ausartet.
 function addMicroLandscapeProps(){
@@ -19331,6 +19527,7 @@ async function build(){
       const prevBI=BI;
       BI=zb;propSpan=[lo,hi];propScale=Math.max(.06,Math.min(1,((z.e-z.s)+preview*.5)/ztot));propBiomeRamp=preview?{start:z.s-preview,end:z.s}:null;
       try{addBiomeLandmarks()}catch(e){console.warn('Biom-Objekte',e)}
+      try{addBiomeSignatureProps()}catch(e){console.warn('Biom-Wahrzeichen',e)}
       try{addMicroLandscapeProps()}catch(e){console.warn('Kleine Landschaftsdetails',e)}
       try{addScenicHouses()}catch(e){console.warn('Häuser',e)}
       try{addAlpinePassDetails()}catch(e){console.warn('Alpenpass-Leitplanken',e)}
@@ -19339,6 +19536,7 @@ async function build(){
     propSpan=null;propScale=1;propBiomeRamp=null;
   }else{
     try{addBiomeLandmarks()}catch(e){console.warn('Biom-Objekte',e)}
+      try{addBiomeSignatureProps()}catch(e){console.warn('Biom-Wahrzeichen',e)}
     try{addMicroLandscapeProps()}catch(e){console.warn('Kleine Landschaftsdetails',e)}
   }
   buildBg();
