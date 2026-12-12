@@ -2123,19 +2123,26 @@ document.querySelectorAll('#tc [data-t]').forEach(b=>{
   b.addEventListener('contextmenu',e=>e.preventDefault());
   b.addEventListener('lostpointercapture',e=>releaseTouchControl(e.pointerId));
 });
-/* Analoges Lenkrad: Der Finger setzt den Lenkwert über seinen Abstand zur
-   Radmitte. Kurz innen tippen lenkt leicht, zum Rand ziehen lenkt voll.
-   Der Wert bleibt beim Gleiten erhalten, darum lenkt das Auto stufenlos. */
+/* Analoges Lenkrad: Der Lenkwert kommt aus dem Abstand des Fingers zur
+   Radmitte. Nah an der Mitte tippen lenkt wenig, weiter außen lenkt stärker.
+   Die Richtung gibt die Seite (links/rechts) an. Der Wert bleibt beim Gleiten
+   erhalten, darum lenkt das Auto stufenlos. */
 (function(){
   const wh=document.querySelector('#tc .wheel');if(!wh)return;
   let pid=null;
   const wheelAngle=v=>wh.style.setProperty('--rot',(v*55).toFixed(1)+'deg');
   const setFromEvent=e=>{
     const r=wh.getBoundingClientRect();if(!r.width)return;
-    let dx=(e.clientX-(r.left+r.width/2))/(r.width*.5);
-    dx=Math.max(-1,Math.min(1,dx));
-    const dead=.09,ad=Math.abs(dx);
-    const v=ad<=dead?0:Math.sign(dx)*(ad-dead)/(1-dead);
+    const rx=r.width*.5,ry=r.height*.5;
+    let dx=(e.clientX-(r.left+rx))/rx;
+    let dy=(e.clientY-(r.top+ry))/ry;
+    dx=Math.max(-1,Math.min(1,dx));dy=Math.max(-1,Math.min(1,dy));
+    /* Stärke aus dem Abstand zur Mitte (0 = Mitte, 1 = Rand). */
+    const rad=Math.min(1,Math.hypot(dx,dy));
+    const dead=.08,mag=rad<=dead?0:(rad-dead)/(1-dead);
+    /* Richtung aus der Seite. Ganz nah an der Mittellinie bleibt es neutral. */
+    const dir=Math.abs(dx)<.06?0:Math.sign(dx);
+    const v=dir*mag;
     touch.steer=v;wheelAngle(v);wh.classList.toggle('on',Math.abs(v)>.02);
   };
   const end=e=>{if(e&&e.pointerId!==pid)return;pid=null;touch.steer=0;wheelAngle(0);wh.classList.remove('on')};
@@ -17375,7 +17382,7 @@ function addBarriers(){
        Fahrbahnkante und steht ein Stück auf dem Schotter. Die Ballen werden
        über die Bogenlänge gesetzt, nicht über die Streckenpunkte: nur so
        schließen sie ohne Lücke aneinander an. */
-    const dir=n.dir||1,side=dir,mid=(n.s+n.e)*.5,gap=RALLY_HAY_LEN*.90;
+    const dir=n.dir||1,side=-dir,mid=(n.s+n.e)*.5,gap=RALLY_HAY_LEN*.90;
     let phase=0;
     for(let i=n.s;i<n.e;i++){
       const a=pts[i],b=pts[i+1];
@@ -17383,7 +17390,7 @@ function addBarriers(){
       const seg=Math.hypot(b.x-a.x,b.y-a.y);if(!(seg>.01))continue;
       const tyre=Math.abs(i+.5-mid)<=1.8;
       const edge=roadHalfWidth(i,side)*ribbonScale(i,side);
-      const lat=(edge+(tyre?RALLY_TYRE_R:RALLY_HAY_R)*1.12)*dir;
+      const lat=-(edge+(tyre?RALLY_TYRE_R:RALLY_HAY_R)*1.12)*dir;
       let dh=b.h-a.h;dh=Math.atan2(Math.sin(dh),Math.cos(dh));
       let d=phase;
       for(;d<seg;d+=gap){
