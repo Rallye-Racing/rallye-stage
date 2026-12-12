@@ -20869,7 +20869,7 @@ function updateGhosts(){
   if(!(ghostPenSmooth>=0)||ghostPenSmooth>penNow)ghostPenSmooth=penNow;
   ghostPenSmooth+=(penNow-ghostPenSmooth)*(1-Math.exp(-dtw*1.4));
   if(penNow-ghostPenSmooth<.05)ghostPenSmooth=penNow;
-  const info=ghostStageInfo(),elapsed=Math.max(0,Number(t)||0)+ghostPenSmooth;
+  const info=ghostStageInfo(),elapsed=Math.max(0,Number(t)||0)+ghostPenSmooth,surfFx=rallySurfaceFx();
   for(const g of ghostRacers){
     /* Neustart: die Uhr laeuft zurueck, ein eingefrorener Geist muss wieder losfahren. */
     if(g.seenT!==undefined&&elapsed<g.seenT-.001){g.final=null;g.done=false;g.slip=0}
@@ -20895,6 +20895,7 @@ function updateGhosts(){
     g.group.visible=true;
     g.group.position.set(gx,gy,gz);
     g.group.rotation.y=-(p.h+g.slip);
+    ghostTrail(g,gx,gz,gy,p.h+g.slip,p.v,dtw,surfFx);
     g.done=elapsed>=g.time;
     if(g.done)g.final={x:gx,y:gy,z:gz,rot:-(p.h+g.slip)};
   }
@@ -22410,6 +22411,7 @@ const skM=new T.Mesh(skG,new T.MeshBasicMaterial({vertexColors:true,transparent:
 let skN=0,skX=0,skZ=0;const wh=[{},{}];
 const _skV=new T.Vector3(),_dcA=new T.Color(),_dcB=new T.Color();
 function clearSkidMarks(){
+  if(typeof clearGhostSkid==='function')clearGhostSkid();
   skN=0;skX=car.x;skZ=car.y;skP.fill(-9999);skC.fill(0);
   for(const w of wh){w.a=0;w.l=null;w.r=null;w.n=0;w.x=car.x;w.z=car.y;w.y=carY()+.48;}
   skG.attributes.position.needsUpdate=true;skG.attributes.color.needsUpdate=true;
@@ -22471,6 +22473,69 @@ function updateSkid(){
     w.x=cx;w.z=cz;w.y=yy;w.a=1;
   });
   skG.attributes.position.needsUpdate=true;skG.attributes.color.needsUpdate=true;
+}
+/* ===== Effekte der Geister: Staubwolken und eigene Driftspuren =====
+   Die Geister fahren auf einer festen Ideallinie. Damit sie sich wie echte Autos
+   in die Strecke einfuegen, wirbeln sie auf losem Untergrund Staub auf und ziehen
+   in engen, schnellen Kurven Reifenspuren. Eigener Spur-Puffer, damit die Spuren
+   des Spielers nicht frueher ueberschrieben werden. */
+const GSKN=1600,gskP=new Float32Array(GSKN*12).fill(-9999),gskC=new Float32Array(GSKN*16),gskI=[];
+for(let i=0;i<GSKN;i++){const b=i*4;gskI.push(b,b+1,b+2,b+2,b+1,b+3)}
+const gskG=new T.BufferGeometry();
+gskG.setAttribute('position',new T.BufferAttribute(gskP,3));gskG.setAttribute('color',new T.BufferAttribute(gskC,4));gskG.setIndex(gskI);
+const gskM=new T.Mesh(gskG,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6}));
+gskM.renderOrder=3;gskM.frustumCulled=false;gskM.visible=false;S.add(gskM);
+let gskN=0;
+function clearGhostSkid(){
+  gskN=0;gskP.fill(-9999);gskC.fill(0);gskM.visible=false;
+  gskG.attributes.position.needsUpdate=true;gskG.attributes.color.needsUpdate=true;
+  for(const g of ghostRacers)if(g.fx)g.fx=null;
+}
+function ghostTrail(g,gx,gz,gy,head,spd,dt,surf){
+  if(!(spd>45))return;
+  const dx=gx-car.x,dz=gz-car.y;
+  if(dx*dx+dz*dz>340*340)return;              // nur Geister in der Naehe erzeugen Effekte
+  const p=surf.particle,asphalt=surf.kind==='asphalt';
+  const fx=Math.cos(head),fz=Math.sin(head),slip=Math.abs(g.slip||0);
+  let st=g.fx;if(!st)st=g.fx={x:gx,z:gz,wh:[{},{},],dust:0};
+  /* Staub: nur auf losem Untergrund, Menge steigt mit Tempo und Querdrift. */
+  if(!asphalt||surf.wet){
+    st.dust+=(Math.min(1,spd/560)*(.5+Math.min(1.4,slip*6)))*p.rate*26*dt;
+    let n=Math.floor(st.dust+Math.random()*.5);st.dust-=n;if(n>3)n=3;
+    while(n-->0){
+      const i=dI=(dI+1)%DN,k=i*3,s=Math.random()<.5?-1:1;
+      const back=19+Math.random()*11,side=s*(10+Math.random()*5);
+      dP[k]=gx-fx*back-fz*side;dP[k+1]=gy+p.height+Math.random();dP[k+2]=gz-fz*back+fx*side;
+      dV[k]=-fx*spd*p.inherit+(Math.random()-.5)*p.spread;
+      dV[k+1]=p.lift+Math.random()*p.liftSpread;
+      dV[k+2]=-fz*spd*p.inherit+(Math.random()-.5)*p.spread;
+      dA[i]=0;dLife[i]=p.life*(.7+Math.random()*.4);dSize0[i]=p.size*.8;dSizeGrow[i]=p.grow*.72;
+      dAlphaMax[i]=p.alpha*.55;dDrag[i]=p.drag;dGravity[i]=p.gravity;dCrash[i]=0;
+      FXT.set(skDustColor(surf,p)).offsetHSL(0,0,(Math.random()-.5)*.07);
+      dB[k]=FXT.r;dB[k+1]=FXT.g;dB[k+2]=FXT.b;
+    }
+  }
+  /* Reifenspuren: sichtbar beim Driften; auf trockenem Asphalt nur bei starker Drift. */
+  if(!(slip>.055&&spd>130)||(asphalt&&!surf.wet&&slip<.10))return;
+  if(Math.hypot(gx-st.x,gz-st.z)<(asphalt?5.5:3.2))return;
+  st.x=gx;st.z=gz;
+  const markColor=skMarkColor(surf,slip>.09,asphalt);
+  const alpha=(asphalt?.3:.34)*(1-envTodWeight(1)*.10-envTodWeight(2)*.18);
+  [-1,1].forEach(side=>{
+    const w=st.wh[side<0?0:1],cx=gx-fx*20-fz*side*11,cz=gz-fz*20+fx*side*11,yy=carYAt(cx,cz)+.5;
+    if(!w.a){w.x=cx;w.z=cz;w.y=yy;w.a=1;w.l=null;w.r=null;return}
+    let ddx=cx-w.x,ddz=cz-w.z;const L=Math.hypot(ddx,ddz);
+    if(L>50||L<.01){w.x=cx;w.z=cz;w.y=yy;w.l=null;w.r=null;return}
+    ddx/=L;ddz/=L;const ww=surf.width*.32,px=-ddz*ww,pz=ddx*ww;
+    if(!w.l){w.l=[w.x-px,w.z-pz];w.r=[w.x+px,w.z+pz]}
+    const o=(gskN++%GSKN)*12,q=(o/12)*16,a0=alpha*.55;
+    const V=[w.l[0],w.y,w.l[1],w.r[0],w.y,w.r[1],cx-px,yy,cz-pz,cx+px,yy,cz+pz];
+    for(let j=0;j<12;j++)gskP[o+j]=V[j];
+    [a0,a0,alpha,alpha].forEach((al,j)=>{gskC[q+j*4]=markColor[0];gskC[q+j*4+1]=markColor[1];gskC[q+j*4+2]=markColor[2];gskC[q+j*4+3]=al;});
+    w.l=[cx-px,cz-pz];w.r=[cx+px,cz+pz];w.x=cx;w.z=cz;w.y=yy;
+  });
+  gskM.visible=true;
+  gskG.attributes.position.needsUpdate=true;gskG.attributes.color.needsUpdate=true;
 }
 const grT=(()=>{const c=document.createElement('canvas');c.width=64;c.height=256;const x=c.getContext('2d');let g=x.createLinearGradient(0,0,64,0);
   g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,256);
