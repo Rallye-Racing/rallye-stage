@@ -20697,6 +20697,9 @@ function makeGhostCar(team,label){
     }
   }
   const tag=ghostTagSprite(label,color);tag.scale.set(15,3.4,1);tag.position.y=22;g.add(tag);
+  /* Der Klon erbt die Layer des ausgeblendeten Spielerautos (Layer 2).
+     Ohne diesen Reset sind die Gegner in der Ego-Ansicht unsichtbar. */
+  g.traverse(o=>o.layers.set(0));
   g.visible=false;
   return g;
 }
@@ -24299,10 +24302,11 @@ function cockpitBuild(){
   const cabinWarm=new T.PointLight(0xffdcb8,3.40,22,2);cabinWarm.position.set(0.60,14.70,-2.20);lg.add(cabinWarm);
   const cabinFill=new T.PointLight(0xc8d7ef,.55,16,2);cabinFill.position.set(3.10,12.40,4.60);lg.add(cabinFill);
   const consoleGlow=new T.PointLight(0xffb45a,1.60,8,2);consoleGlow.position.set(2.20,11.40,2.30);lg.add(consoleGlow);
-  const cabinHemi=new T.HemisphereLight(0xffe9d2,0x1b1d19,.50);lg.add(cabinHemi);
-  const cabinAmbient=new T.AmbientLight(0xf4efe6,.22);lg.add(cabinAmbient);
-  CK.cabinLights=[cabinWarm,cabinFill,consoleGlow,cabinHemi,cabinAmbient];
-  CK.cabinBase=[3.40,.55,1.60,.50,.22];
+  /* Nur noch Nahlicht im Innenraum. Hemisphere- und Ambientlicht sind global
+     und hellten in der Ego-Ansicht die ganze Aussenwelt auf. */
+  const cabinFloor=new T.PointLight(0xffe6c4,.65,15,2);cabinFloor.position.set(1.00,12.10,-1.20);lg.add(cabinFloor);
+  CK.cabinLights=[cabinWarm,cabinFill,consoleGlow,cabinFloor];
+  CK.cabinBase=[3.40,.55,1.60,.65];
   for(const l of CK.cabinLights)l.intensity=0;CK.lightsOff=true;
 
   cockpitInfo();
@@ -24411,7 +24415,9 @@ function cockpitUpdate(show){
   }
   // Scheinwerfer: nachts voll, in der Dämmerung gedimmt, tags aus.
   if(CK.headLights){
-    const hi=typeof tod!=='number'?0:(todNightW*85+todDuskW*32);
+    /* Das Aussenauto hat schon einen eigenen Scheinwerfer (hl). Zwei zusaetzliche
+       Spots mit 85 machten die Ego-Ansicht nachts deutlich heller als die Verfolgerkamera. */
+    const hi=typeof tod!=='number'?0:(todNightW*14+todDuskW*5);
     for(const l of CK.headLights)l.intensity+=(hi-l.intensity)*.2;
   }
   cockpitGauge(kmh,CK.rpm,gear);
