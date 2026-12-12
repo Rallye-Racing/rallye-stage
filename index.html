@@ -17196,11 +17196,11 @@ function strawCapTexture(){
 function tyreTexture(){
   if(_tyreTex)return _tyreTex;
   const Z=128,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d'),R=Math.random;
-  g.fillStyle='#22252a';g.fillRect(0,0,Z,Z);
-  g.fillStyle='rgba(96,102,106,.16)';for(let i=0;i<160;i++)g.fillRect(R()*Z,R()*Z,1.4,1.4);
-  g.fillStyle='#0b0d0f';for(let x=0;x<Z;x+=11)g.fillRect(x,38,6,52);
-  g.strokeStyle='rgba(120,126,130,.20)';g.lineWidth=2;
-  g.beginPath();g.moveTo(0,30);g.lineTo(Z,30);g.moveTo(0,94);g.lineTo(Z,94);g.stroke();
+  g.fillStyle='#2a2e33';g.fillRect(0,0,Z,Z);
+  g.fillStyle='rgba(110,116,120,.16)';for(let i=0;i<160;i++)g.fillRect(R()*Z,R()*Z,1.4,1.4);
+  g.fillStyle='#191c1f';for(let x=0;x<Z;x+=10)g.fillRect(x,52,5,24);
+  g.strokeStyle='rgba(130,136,140,.16)';g.lineWidth=3;
+  g.beginPath();g.moveTo(0,42);g.lineTo(Z,42);g.moveTo(0,86);g.lineTo(Z,86);g.stroke();
   const t=new T.CanvasTexture(c);t.wrapS=T.RepeatWrapping;t.wrapT=T.ClampToEdgeWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
   _tyreTex=t;return t;
 }
@@ -17212,7 +17212,7 @@ function barrierHayGeometry(){
    Vertiefung in der Mitte statt eines offenen Lochs. */
 function barrierTyreGeometry(){
   if(!_tyreGeo){
-    const prof=[[0,-1.1],[1.2,-1.28],[2.45,-1.45],[3.35,-1.1],[3.78,0],[3.35,1.1],[2.45,1.45],[1.62,1.45],[1.62,.92],[0,.92]].map(p=>new T.Vector2(p[0],p[1]));
+    const prof=[[0,-1.15],[1.15,-1.4],[2.4,-1.45],[3.35,-1.42],[3.78,-1.15],[3.78,1.15],[3.35,1.42],[2.4,1.45],[1.62,1.45],[1.62,.72],[0,.72]].map(p=>new T.Vector2(p[0],p[1]));
     _tyreGeo=new T.LatheGeometry(prof,18);
   }
   return _tyreGeo;
@@ -17253,7 +17253,7 @@ function addRallyBarrierProps(list){
         const gy=tH(bx,bz);
         for(let s=0;s<RALLY_TYRE_N;s++){
           const px=bx+Math.cos(j*1.7+s*.9)*.3,pz=bz+Math.sin(j*1.3+s*1.1)*.3;
-          const py=gy+RALLY_TYRE_H*(.5+s*.99),ry=h+.18*stack+s*.55+(j%2)*.3;
+          const py=gy+RALLY_TYRE_H*(.5+s*.94),ry=h+.18*stack+s*.55+(j%2)*.3;
           o.position.set(px,py,pz);o.quaternion.setFromAxisAngle(UP,ry);
           o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
           m.setColorAt(k,new T.Color().setScalar(.84+.24*((k*5)%7)/6));
