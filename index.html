@@ -15564,7 +15564,7 @@ async function prewarmShaders(){
     if(target)target.dispose();
   }
 }
-S.fog=new T.Fog(0xe7dfc9,360,2350);
+S.fog=new T.Fog(0xc9d9e4,420,2750);
 const col=(s,f)=>{let c;try{c=new T.Color(s)}catch(e){c=new T.Color(f||'#777')}const paleDesert=typeof BI!=='undefined'&&BI&&BI.n==='Wüste';if(paleDesert)return c;const h={};c.getHSL(h);return c.setHSL((h.h+.012+1)%1,h.s>.05?Math.min(1,h.s*1.3+.04):h.s,Math.min(.9,h.l*1.05+.02))};
 const gnd=new T.Mesh(new T.PlaneGeometry(9000,9000),new T.MeshLambertMaterial({color:'#5a7'}));
 gnd.rotation.x=-Math.PI/2;gnd.position.y=-.5;gnd.receiveShadow=true;S.add(gnd);
@@ -16667,14 +16667,22 @@ function propIdx(rnd){
   }
   return lo+(rnd()*(hi-lo)|0);
 }
-function scat(n,a,b,mm){
+function scat(n,a,b,mm,clump){
   n=Math.round(n*gfxPropDensity*(scatScale||1));const out=[];
+  /* clump > 0 setzt die Objekte in Hainen ab: wenige Zentren, viele Nachbarn.
+     So stehen Bäume in Wäldern statt gleichmäßig verteilt. */
+  let gx=0,gy=0,gN=0;
   /* Im Endlos-Modus wird die Deko pro Biomzone gestreut: scatSpan begrenzt die
      Streuung auf die Punktindizes dieser Zone, scatScale passt die Menge an. */
   const lo=scatSpan?Math.max(3,scatSpan[0]):3,hi=scatSpan?Math.max(lo+6,Math.min(pts.length-6,scatSpan[1])):pts.length-6;
-  for(let k=0;k<n*5&&out.length<n;k++){const ii=(Math.random()*(hi-lo)|0)+lo;if(scatBiomeRamp&&ii<scatBiomeRamp.end&&Math.random()>vegStep(scatBiomeRamp.start,scatBiomeRamp.end,ii))continue;const p=pts[ii],s=Math.random()<.5?-1:1,off=a+Math.pow(Math.random(),1.5)*(b-a);if(cvk[ii]>.02&&off<HW+140)continue;
-    if(Math.random()>propPatch(ii)*(.45+.55*vegStep(HW+30,HW+150,off)))continue;
-    const x=p.x-Math.sin(p.h)*off*s+(Math.random()-.5)*20,y=p.y+Math.cos(p.h)*off*s+(Math.random()-.5)*20;
+  for(let k=0;k<n*5&&out.length<n;k++){const ii=(Math.random()*(hi-lo)|0)+lo;if(scatBiomeRamp&&ii<scatBiomeRamp.end&&Math.random()>vegStep(scatBiomeRamp.start,scatBiomeRamp.end,ii))continue;const p=pts[ii],s=Math.random()<.5?-1:1,off=a+Math.pow(Math.random(),1.5)*(b-a);if(!clump&&cvk[ii]>.02&&off<HW+140)continue;
+    if(!clump&&Math.random()>propPatch(ii)*(.45+.55*vegStep(HW+30,HW+150,off)))continue;
+    let x,y;
+    if(clump){
+      if(gN<=0){gN=4+(Math.random()*7|0);const cs=Math.random()<.5?-1:1,co=Math.min(b,Math.max(a+clump*.45,off+clump*.3));gx=p.x-Math.sin(p.h)*co*cs;gy=p.y+Math.cos(p.h)*co*cs;}
+      gN--;const ga=Math.random()*6.2832,gr=Math.pow(Math.random(),.65)*clump;
+      x=gx+Math.cos(ga)*gr;y=gy+Math.sin(ga)*gr;
+    }else{x=p.x-Math.sin(p.h)*off*s+(Math.random()-.5)*20;y=p.y+Math.cos(p.h)*off*s+(Math.random()-.5)*20;}
     /* Auch der Abstand zu anderen Streckenabschnitten muss passen: sonst
        landen Büsche, Felsen und Blumen in Kurven auf der Fahrbahn. */
     if(roadClearance(x,y,ii)<=HW+6)continue;
@@ -16723,7 +16731,7 @@ function bushGeo(fc,variant){
 function stdDeco(fc,kd){
   const C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
   const bc=fc.clone().offsetHSL(.02,.05,.06),rc=col(rockHexOf(BI));
-  const decoBushes=scat(1400,HW+18,HW+300,[5,12]);addSoftList(decoBushes,.72,3.2,'Buschwerk');
+  const decoBushes=scat(420,HW+18,HW+320,[5,12],90);addSoftList(decoBushes,.72,3.2,'Buschwerk');
   const dbA=[],dbB=[];decoBushes.forEach((t,i)=>(i&1?dbB:dbA).push(t));
   putI(bushGeo(bc,0),dbA,.7,1,0,.5,TP,1);
   putI(bushGeo(bc,1),dbB,.7,1,0,.5,TP,1);
@@ -17201,10 +17209,10 @@ function biomeDeco(st,fc,kd){
     bushes(280,HW+20,HW+300,[5,11],C('#4b5f35'),0);rocks(160,HW+30,HW+300,[3,9],C('#6a6d60'));
   }else if(st==='jungle'){
     put([0,1,2,3,4,5].map(i=>{const g=Co(.13,1.1,4);g.translate(0,.55,0);g.rotateZ(-1.2);g.rotateY(i*1.047);return [g,.25,C('#3fa04a'),1.1,0]}),scat(1400,HW+16,HW+260,[6,13]),.8,1.2,0,.35,null);
-    bushes(650,HW+18,HW+300,[5,11],C('#2f8a3c'),0);
+    bushes(240,HW+18,HW+320,[5,11],C('#2f8a3c'),0);
     put([[Ic(.6,0),1.4,C('#ffffff'),1,0]],scat(550,HW+16,HW+240,[1.4,2.6]),1,1.2,0,.2,['#ff5a3c','#ffd23a','#ff7ab0','#ff8a2a'].map(C));
   }else if(st==='coast'){
-    bushes(900,HW+18,HW+320,[5,12],C('#879078'),0);
+    bushes(320,HW+18,HW+340,[5,12],C('#879078'),0);
     put([0,1,2,3,4].map(i=>{const g=Co(.1,1,4);g.translate(0,.5,0);g.rotateZ(-.5);g.rotateY(i*1.256);return [g,.1,C(i%2?'#a69f78':'#8f9674'),1,0]}),scat(650,HW+16,HW+260,[5,10]),.9,1.1,0,.3,null);
     rocks(350,HW+20,HW+300,[3,12],C('#d2c5a8'));
   }else if(st==='desert'){
@@ -17217,7 +17225,7 @@ function biomeDeco(st,fc,kd){
     bushes(140,HW+30,HW+480,[3,7],C(BI.n==='Wüste'?'#a18f58':'#8a8a52'),0);
     rocks(750,HW+20,HW+520,[4,22],C('#b58a58'));rocks(180,HW+50,HW+560,[10,26],C('#9c7448'));
   }else if(st==='savanna'){
-    bushes(900,HW+18,HW+330,[5,11],C('#9a9a50'),0);rocks(520,HW+20,HW+400,[3,14],C('#a89870'));
+    bushes(320,HW+18,HW+350,[5,11],C('#9a9a50'),0);rocks(520,HW+20,HW+400,[3,14],C('#a89870'));
   }
 }
 function biomeProps(st,fo,fc,kd){biomeTrees(st,BI,fo,fc);biomeDeco(st,fc,kd);}
@@ -19266,7 +19274,11 @@ async function build(){
 
   const fc=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a');
   const rock=new T.DodecahedronGeometry(1,0);rock.translate(0,.3,0);
-  fo.push(...scat(800,HW+36,HW+900,[7,13]).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),...scat(300,HW+36,HW+130,[7,12]));
+  /* Bäume stehen in Hainen: drei Zonen (nah, mittel, fern) mit eigenen Gruppen.
+     Die ferne Zone hält den Wald auch am Horizont sichtbar. */
+  fo.push(...scat(640,HW+36,HW+900,[7,13],140).filter(t=>Math.sin(t.x*.0055+1)*Math.cos(t.y*.0048)>-.15),
+    ...scat(520,HW+900,HW+2400,[14,26],260),
+    ...scat(150,HW+36,HW+130,[7,12]));
   /* Endlos: Jede Zone bekommt ihre eigenen Baumarten. Die Bäume werden dafür
      nach ihrer Lage gruppiert und je Biom mit der passenden Baumform gebaut,
      damit z. B. an der Küste Oliven und Palmen stehen und keine Pinien. */
@@ -22601,7 +22613,8 @@ function fxFogTarget(ic){
   _fxFogT.copy(S.background);
   if(tod===2||ic>.5)return _fxFogT;
   const k=Math.max(0,fxCamSunDot()),w=(tod===1?.5:.34)*k*k*k*(1-ic);
-  if(tod===0&&weather===0)_fxFogT.lerp(_fxBlue,.08);
+  /* Ferne Objekte bekommen nur eine leichte Blautönung statt eines weißen Schleiers. */
+  _fxFogT.lerp(_fxBlue,weather===0?.30:.22);
   return _fxFogT.lerp(skyU.sc.value,w);
 }
 function fxHaze(y){
@@ -23024,8 +23037,8 @@ function render3d(){
   /* Keine neuen Color-Objekte pro Frame: Ziel-Farbe direkt im Scratch-Objekt aufbauen. */
   const ic=caveBlendAt(idx);
   const nightK=envNightK();
-  _targetBg.copy(_targetSkyHor).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=nightK>.5&&weather===0&&ic<.9;nightStars.material.opacity=.82*nightK;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):S.background,skyBlend);
-  let outdoorFogFar=(weather===2)?980:(weather===4||weather===5?1450:wx?1750:2450);if(BI.n==='Küste')outdoorFogFar=Math.min(outdoorFogFar,weather===0?1850:1320);if(BI.n==='Herbstwald')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2050:1450);if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2250:1500);
+  _targetBg.copy(_targetSkyHor).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=nightK>.5&&weather===0&&ic<.9;nightStars.material.opacity=.82*nightK;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):_fxFogT.copy(S.background).lerp(_fxBlue,tod===2?.10:.20),skyBlend);
+  let outdoorFogFar=(weather===2)?1100:(weather===4||weather===5?1650:wx?2000:2850);if(BI.n==='Küste')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2100:1450);if(BI.n==='Herbstwald')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2300:1600);if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2600:1700);
   if(FXC.sun&&weather===0)outdoorFogFar*=fxHaze(y);outdoorFogFar*=gfxViewDist;
   const fogNearTarget=300-235*ic,fogFarTarget=outdoorFogFar+(760-outdoorFogFar)*ic,fogBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5)));
   S.fog.near+=(fogNearTarget-S.fog.near)*fogBlend;S.fog.far+=(fogFarTarget-S.fog.far)*fogBlend;
