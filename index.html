@@ -5252,10 +5252,11 @@ function addSoftList(list,scale=.72,minR=3.2,kind='Buschwerk'){
   for(const o of list||[]){const r=(o.r||0)*scale;if(r>=Math.min(minR,3.2))addSolidCollider(o.x,o.y,r,kind,{soft:true});}
 }
 /* Bäume: dicke Stämme bleiben feste Wände, dünne/junge Exemplare geben nach. */
-function addTreeColliders(list,scale=.72,minR=8,softBelow=20){
-  /* Auch dünne Stämme bekommen einen weichen Kollider. Vorher fielen Bäume
-     unter 8 Einheiten Radius komplett durch – man fuhr mitten durch den Stamm. */
-  const minAll=Math.min(minR,3.6);
+function addTreeColliders(list,scale=.72,minR=8,softBelow=7){
+  /* Nur ganz dünne Jungstämme geben nach. Alle anderen Bäume sind feste
+     Wände: vorher lag die Grenze bei 20, dadurch fuhr man durch die meisten
+     Stämme hindurch, ohne Aufprall und ohne Schaden. */
+  const minAll=Math.min(minR,2.6);
   for(const o of list||[]){
     const r=(o.r||0)*scale;if(r<minAll)continue;
     if(r<softBelow)addSolidCollider(o.x,o.y,r,'Jungbaum',{soft:true});
@@ -5818,7 +5819,7 @@ function genTrack(){
     }
   }
   // 2D-Fallback und erster Frame: natürliche Hindernisse direkt als Collider indexieren.
-  resetSolidColliders();addTreeColliders(trees,.72,8);addSolidList(caveRocks,.82,8,'Fels');buildSolidGrid();
+  resetSolidColliders();addTreeColliders(trees,.72,8,7);addSolidList(caveRocks,.82,8,'Fels');buildSolidGrid();
   decor=[];
   // Zuschauerbereiche auf geeigneten, relativ geraden Abschnitten.
   // Um die Bereiche entsteht ein seitlicher Freiraum, damit Bäume, Büsche,
@@ -5880,7 +5881,7 @@ function genTrack(){
   // Bäume aus den Sichtkorridoren entfernen und den 2D-Kollisionsindex erneuern.
   if(rallyClearZones.length){
     trees=trees.filter(t=>!inRallyClearZone(t.x,t.y));
-    resetSolidColliders();addTreeColliders(trees,.72,8);addSolidList(caveRocks,.82,8,'Fels');buildSolidGrid();
+    resetSolidColliders();addTreeColliders(trees,.72,8,7);addSolidList(caveRocks,.82,8,'Fels');buildSolidGrid();
   }
   if(!BI.ice)for(let i=6;i<pts.length-6;i+=3){
     const p=pts[i];if(Math.random()>.5)continue;
@@ -6452,7 +6453,7 @@ function genEndlessTrack(){
     for(let i=trees.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=trees[i];trees[i]=trees[j];trees[j]=t}
     trees.length=4200;
   }
-  resetSolidColliders();addTreeColliders(trees,.72,8);buildSolidGrid();
+  resetSolidColliders();addTreeColliders(trees,.72,8,7);buildSolidGrid();
   /* Ein paar Tunnel in den Gebirgszonen und Sprungrampen auf geraden Stücken. */
   /* Tunnel und Rampen werden über die Strecke verteilt, nicht über die Zonennummer:
      bei langen Zonen sonst viel zu selten. */
@@ -12385,7 +12386,16 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
         const spdNow=Math.hypot(car.vx,car.vy);
         const give=Math.max(.72,1-softHit.r*.008);
         car.vx*=give;car.vy*=give;
-        const dmg=spdNow>45?Math.max(1,Math.min(4,Math.round((1+spdNow/130)*st.dmgMult))):0;
+        /* Auch ein weiches Hindernis muss sich bemerkbar machen: Geräusch,
+           Staub und bei Tempo ein kurzer Randblitz. */
+        if(spdNow>22){
+          const sd=Math.hypot(softHit.dx,softHit.dy)||1;
+          sndEvent('crash',Math.max(4,Math.round(spdNow/12)));
+          try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(softHit.px,softHit.py,Math.min(240,spdNow),false,0)}catch(e){}
+          crashDebris(softHit.px,softHit.py,softHit.dx/sd,softHit.dy/sd,Math.min(spdNow,200),false);
+          if(spdNow>70)crashFlash();
+        }
+        const dmg=spdNow>25?Math.max(1,Math.min(4,Math.round((1+spdNow/130)*st.dmgMult))):0;
         if(dmg>0){
           car.hp=Math.max(0,car.hp-dmg);
           if(raceStats)raceStats.scrapes++;
@@ -16786,7 +16796,7 @@ function scat(n,a,b,mm,clump){
 }
 /* Wald-Standardbäume (drei Laub-/Nadelformen) auf eine Positionsliste setzen. */
 function stdTrees(list,b,fc){
-  addTreeColliders(list.filter(t=>!inPool(t.x,t.y)),.62,2,20);
+  addTreeColliders(list.filter(t=>!inPool(t.x,t.y)),.62,2,7);
   const T3=[[],[],[]];list.forEach(t=>{const r=Math.random();T3[r<.5?0:r<.8?1:2].push(t)});
   const groundTone=new T.Color((b&&b.g)||(BI&&BI.g)||'#5f9048'),groveBase=fc.clone().lerp(groundTone,.18);
   const fcs=[groveBase,groveBase.clone().offsetHSL(.018,.015,.045),groveBase.clone().offsetHSL(-.02,-.025,-.045)],TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
@@ -17355,9 +17365,9 @@ function addRallyBarrierProps(list){
 function pushBarrierProps(ob,nx,ny,spd){
   const parts=ob&&ob.bparts;if(!parts||!parts.length)return;
   const hx=Number.isFinite(ob.homeX)?ob.homeX:ob.x,hz=Number.isFinite(ob.homeZ)?ob.homeZ:ob.y;
-  const away=Math.hypot(ob.x-hx,ob.y-hz),cap=14;
+  const away=Math.hypot(ob.x-hx,ob.y-hz),cap=34;
   const nl=Math.hypot(nx,ny)||1;
-  const d=Math.min(cap-away,Math.max(1.8,Math.min(7,Math.abs(spd)*.055)));
+  const d=Math.min(cap-away,Math.max(2.4,Math.min(13,Math.abs(spd)*.075)));
   if(!(d>.05))return;
   /* nx zeigt vom Hindernis zum Auto – der Ballen muss in die Gegenrichtung. */
   nx/=nl;ny/=nl;
@@ -17415,7 +17425,7 @@ function biomeTrees(st,b,fo,fc){
   const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
   const frac={volcano:.12,swamp:.85,jungle:1,coast:.17,desert:1,savanna:.4}[st];
   const trees=fo.filter(()=>rnd()<frac);
-  addTreeColliders(trees.filter(t=>!inPool(t.x,t.y)),.62,2,20);
+  addTreeColliders(trees.filter(t=>!inPool(t.x,t.y)),.62,2,7);
   const split=(arr,w)=>{const o=w.map(()=>[]);for(const t of arr){let r=rnd(),k=0;while(k<w.length-1&&r>w[k]){r-=w[k];k++}o[k].push(t)}return o};
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
   const frond=(n,len,droop,x0)=>{const o=[];for(let k=0;k<n;k++){const g=Co(.16,len,4);g.translate(0,len/2,0);g.rotateZ(-droop);g.rotateY(k/n*6.283+rnd()*.3);g.translate(x0,0,0);o.push(g)}return o};
