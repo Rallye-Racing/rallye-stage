@@ -4496,6 +4496,7 @@ function enterPitBox(){
   pitElapsed=0;pitFuelStartElapsed=0;pitGoT=0;
   car.wheels=[1,1,1,1];
   car.hp=Math.min(100,car.hp+15*(1+resV('fieldrep'))+6*resV('pit_crew'));
+  carDirt=0;carDirtShown=-1;try{repaintCarDamage()}catch(e){}
   altStageIdx++;
   altStageStartTime=raceClock()+pitDuration;
   saveGame();
@@ -12949,7 +12950,7 @@ function draw(){
       const side=g.side,barY=side*(HW+83);
       ctx.fillStyle='rgba(20,25,25,.28)';ctx.fillRect(-64,barY-3,128,7);
       for(let k=0;k<8;k++){
-        ctx.fillStyle=k%2?'#efe8d6':'#c94b3f';
+        ctx.fillStyle=k%3===2?'#23261f':'#caa457';
         ctx.fillRect(-61+k*16,barY-3,15,6);
       }
       for(const person of g.people){
@@ -17083,6 +17084,38 @@ function addRivers(){
   if(RIVER_WET[BI.n])addWetRiverRun(BI,0,pts.length-8);
   if(RIVER_CANYON[BI.n])addCanyonRiverRun(BI,0,pts.length-8);
 }
+/* Rallye-Streckenrand statt Bauzaun: Strohballen und alte Reifenstapel.
+   Wird sowohl für enge Kurven als auch für die Zuschauerlinie benutzt. */
+function addRallyBarrierProps(list){
+  if(!list||!list.length)return;
+  const hay=[],tyres=[];
+  list.forEach((d,i)=>((i%3)===2?tyres:hay).push(d));
+  const o=new T.Object3D();
+  if(hay.length){
+    const m=new T.InstancedMesh(new T.CylinderGeometry(3.15,3.15,7.6,10),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),hay.length);
+    hay.forEach((b,i)=>{
+      o.position.set(b.x,(b.y||0)+3.15,b.z);
+      o.rotation.set(0,-(b.h||0),Math.PI/2);
+      o.scale.set(1,.94+.12*(i%3),1);o.updateMatrix();m.setMatrixAt(i,o.matrix);
+      m.setColorAt(i,new T.Color(i%2?'#caa457':'#b9944a'));
+    });
+    m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
+    m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
+  }
+  if(tyres.length){
+    const m=new T.InstancedMesh(new T.CylinderGeometry(2.5,2.7,2.05,12),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),tyres.length*3);
+    let k=0;
+    tyres.forEach((b,j)=>{
+      for(let s=0;s<3;s++){
+        o.position.set(b.x+(s%2?.35:-.3),(b.y||0)+1.2+s*2.0,b.z+(s===1?.4:-.25));
+        o.rotation.set(0,-(b.h||0)+s*.22+(j%2)*.12,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
+        m.setColorAt(k++,new T.Color(s%2?'#1b1e1b':'#262a24'));
+      }
+    });
+    m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
+    m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
+  }
+}
 function addBarriers(){
   const A=[],B=[];
   for(const n of (typeof notes!=='undefined'?notes:[])){
@@ -17095,13 +17128,7 @@ function addBarriers(){
     }
   }
   for(const b of [...A,...B])addSolidCollider(b.x,b.z,14,'Absperrung');
-  const o=new T.Object3D();o.rotation.order='YZX';
-  for(const [L,c] of [[A,'#d8402f'],[B,'#f1eee2']]){
-    if(!L.length)continue;
-    const m=new T.InstancedMesh(new T.BoxGeometry(25.5,14,7),new T.MeshLambertMaterial({color:c}),L.length);
-    L.forEach((b,i)=>{o.position.set(b.x,b.y+1.5,b.z);o.rotation.set(0,-b.h,b.pz);o.updateMatrix();m.setMatrixAt(i,o.matrix)});
-    m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;world.add(m);
-  }
+  addRallyBarrierProps([...A,...B]);
 }
 /* Bäume eines Biomstils auf eine Positionsliste setzen. Im Endlos-Modus wird das
    je Biomzone aufgerufen, damit jede Zone ihre eigenen Baumarten trägt. */
@@ -18928,26 +18955,17 @@ function addRallyCrowds(){
     rallyCrowdArmMesh=arm;rallyCrowdTorso=torso;rallyCrowdHead=head;
   }
 
-  // Niedrige rot-weiße Zuschauerabsperrung: nur dort, wo tatsächlich Menschen stehen.
+  // Natürliche Zuschauerbegrenzung: Strohballen und alte Reifen statt rot-weißer Bänder.
   if(groups.length){
-    const panelData=[],postData=[];
+    const rimData=[];
     for(const g of groups){
-      const yaw=g.side>0?Math.PI-g.h:-g.h,barOff=HW+80;
+      const barOff=HW+80;
       for(let k=0;k<8;k++){
         const along=(k-3.5)*16.2,x=g.px+Math.cos(g.h)*along-Math.sin(g.h)*g.side*barOff,z=g.py+Math.sin(g.h)*along+Math.cos(g.h)*g.side*barOff;
-        panelData.push({x,z,y:tH(x,z),yaw,color:k%2?'#efe8d6':'#c94b3f'});
+        rimData.push({x,z,y:tH(x,z),h:g.h});
       }
-      for(const along of [-62,62]){const x=g.px+Math.cos(g.h)*along-Math.sin(g.h)*g.side*barOff,z=g.py+Math.sin(g.h)*along+Math.cos(g.h)*g.side*barOff;postData.push({x,z,y:tH(x,z),yaw})}
     }
-    if(panelData.length){
-      const panels=new T.InstancedMesh(new T.BoxGeometry(15.6,5.2,1.6),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),panelData.length),po=new T.Object3D();
-      panelData.forEach((d,i)=>{po.position.set(d.x,d.y+3.8,d.z);po.rotation.set(0,d.yaw,0);po.updateMatrix();panels.setMatrixAt(i,po.matrix);panels.setColorAt(i,new T.Color(d.color))});
-      panels.instanceMatrix.needsUpdate=true;if(panels.instanceColor)panels.instanceColor.needsUpdate=true;panels.frustumCulled=false;panels.castShadow=false;world.add(panels);
-    }
-    if(postData.length){
-      const posts=new T.InstancedMesh(new T.BoxGeometry(1.7,9,2),new T.MeshLambertMaterial({color:'#eee7d8'}),postData.length),po=new T.Object3D();
-      postData.forEach((d,i)=>{po.position.set(d.x,d.y+4.2,d.z);po.rotation.set(0,d.yaw,0);po.updateMatrix();posts.setMatrixAt(i,po.matrix)});posts.instanceMatrix.needsUpdate=true;posts.frustumCulled=false;posts.castShadow=false;world.add(posts);
-    }
+    addRallyBarrierProps(rimData);
 
     // Kleine Doppel-Fluter pro Zuschauerzone nur tagsüber; nachts keine seitlichen Lichtmasten.
     if(tod!==2){
@@ -19959,6 +19977,8 @@ window.setLiveryColor=function(c){liveryMainColor=(typeof c==='string'&&/^#[0-9a
 let lanciaBodySourceImage=null,lanciaBodyLiveryCanvas=null,lanciaBodyLiveryTexture=null,lanciaBodyMaterials=[],lanciaBodyLiveryKey='';
 /* Schadens-Visualisierung: Stufe, saubere Lackierung als Cache und Lackiermaske */
 let dmgStage=-1,dmgClean=null,dmgMask=null;
+/* Rallye-Schmutz wächst mit der Fahrstrecke und wird im Service wieder abgewaschen. */
+let carDirt=0,carDirtShown=-1;
 function refreshLanciaBodyTexture(){
   if(!lanciaBodySourceImage)return;
   const team=teamInfo(),artIndex=liveryTemplateIndex>=0?liveryTemplateIndex:((team.id|0)%TEAM_LIVERY_ART.length+TEAM_LIVERY_ART.length)%TEAM_LIVERY_ART.length,art=TEAM_LIVERY_ART[artIndex];
@@ -20279,7 +20299,8 @@ const dmgPuffs=[],dmgFire=[];
 let dmgFxReady=false;
 function dmgRand(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return((s>>>0)%10000)/10000}}
 function paintCarDamage(ctx,w,h,mask){
-  const st=dmgStage;if(st<=0)return;
+  const st=dmgStage,dirt=Math.max(0,Math.min(1,Number(carDirt)||0));
+  if(st<=0&&dirt<=.01)return;
   const cv=document.createElement('canvas');cv.width=w;cv.height=h;
   const c=cv.getContext('2d'),rnd=dmgRand(1337+st*97);
   // Abrieb/Staub: großflächige, weiche Verschmutzung
@@ -20309,6 +20330,27 @@ function paintCarDamage(ctx,w,h,mask){
     g.addColorStop(.45,'rgba(38,34,28,.34)');
     g.addColorStop(1,'rgba(38,34,28,0)');
     c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,6.2832);c.fill();
+  }
+  /* Rallye-Schmutz: Staub, Splitt und Schlammspritzer legen sich mit der
+     gefahrenen Distanz über die Lackierung. */
+  if(dirt>.01){
+    const dr=dmgRand(90210);
+    c.fillStyle='rgba(74,60,43,'+(dirt*.10).toFixed(3)+')';c.fillRect(0,0,w,h);
+    const dots=Math.round(dirt*300);
+    for(let i=0;i<dots;i++){
+      const x=dr()*w,y=dr()*h,rr=(.002+.006*dr())*w;
+      const g2=c.createRadialGradient(x,y,0,x,y,rr);
+      g2.addColorStop(0,'rgba(58,46,32,'+(.14+.40*dr()*dirt).toFixed(3)+')');
+      g2.addColorStop(1,'rgba(58,46,32,0)');
+      c.fillStyle=g2;c.beginPath();c.arc(x,y,rr,0,6.2832);c.fill();
+    }
+    // Schlammspritzer: kurze, schräge Tropfen mit dunklem Kern.
+    for(let i=0;i<Math.round(dirt*110);i++){
+      const x=dr()*w,y=dr()*h,a=(dr()-.5)*1.3,l=(.006+.02*dr())*w;
+      c.strokeStyle='rgba(52,40,27,'+(.18+.38*dirt*dr()).toFixed(3)+')';
+      c.lineWidth=Math.max(1,(.0012+.0028*dr())*w);c.lineCap='round';
+      c.beginPath();c.moveTo(x,y);c.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l*.6);c.stroke();
+    }
   }
   // Nur auf lackierten Flächen erscheinen lassen (Glas/Reifen bleiben sauber)
   if(mask){c.globalCompositeOperation='destination-in';c.drawImage(mask,0,0);c.globalCompositeOperation='source-over';}
@@ -20346,6 +20388,15 @@ function updateCarDamage(){
   if(st!==dmgStage){dmgStage=st;repaintCarDamage();}
   if(lanciaBodyUniform)lanciaBodyUniform.value.copy(DMG_TINT[st]);
   const now=performance.now()*.001,spd=Math.hypot(car.vx||0,car.vy||0),moving=Math.min(1,spd/140);
+  /* Schmutzaufbau: loser Untergrund und Tempo bringen viel, Asphalt kaum etwas,
+     Regen wäscht die Karosserie langsam wieder sauber. */
+  if(state==='play'||state==='count'){
+    const bn=(typeof BI!=='undefined'&&BI&&BI.n)||'';
+    const loose=/Wüste|Küste|Roter Canyon|Savanne|Sumpf|Highlands|Dschungel|Schnee|Eissee/.test(bn)?1.45:bn==='Wald'||bn==='Herbstwald'?1.1:.55;
+    const rainWash=(typeof weather!=='undefined'&&weather>0)?.055:0;
+    carDirt=Math.max(0,Math.min(1,carDirt+spd*(frameDt||.016)*.000105*loose-rainWash*(frameDt||.016)));
+    if(lanciaBodyLiveryCanvas&&dmgClean&&Math.abs(carDirt-carDirtShown)>=.05){carDirtShown=carDirt;repaintCarDamage();}
+  }
   const showP=DMG_PUFFS[st]||0,showF=DMG_FIRE[st]||0;
   for(let i=0;i<dmgPuffs.length;i++){
     const p=dmgPuffs[i],on=i<showP;p.s.visible=on;
@@ -20386,18 +20437,77 @@ function ghostTagSprite(name,color){
   const s=new T.Sprite(m);s.scale.set(20,4.5,1);s.position.set(0,25,0);s.renderOrder=997;
   return s;
 }
-function makeGhostCar(color,label){
-  const g=new T.Group();
-  const mat=new T.MeshBasicMaterial({color,transparent:true,opacity:.28,depthWrite:false});
-  const bright=new T.MeshBasicMaterial({color,transparent:true,opacity:.42,depthWrite:false});
-  const body=new T.Mesh(new T.BoxGeometry(26,7,17),mat);body.position.y=7.2;g.add(body);
-  const cabin=new T.Mesh(new T.BoxGeometry(12.5,5.6,14.5),mat);cabin.position.set(-2.6,12.6,0);g.add(cabin);
-  const wing=new T.Mesh(new T.BoxGeometry(2.8,1.2,16),bright);wing.position.set(-12.8,12.6,0);g.add(wing);
-  const wg=new T.CylinderGeometry(4.2,4.2,3,10);wg.rotateX(Math.PI/2);
-  for(const [wx,wz] of [[9.2,-8.2],[9.2,8.2],[-9.2,-8.2],[-9.2,8.2]]){
-    const w=new T.Mesh(wg,mat);w.position.set(wx,4.2,wz);g.add(w);
+/* Team-Lackierung für Gegnerautos: weiße Karosserieflächen werden in der
+   Teamfarbe eingefärbt, dazu ein Diagonalstreifen in der Akzentfarbe. */
+const ghostLiveryCache=new Map();
+function ghostTeamLiveryTexture(team){
+  const key=((team&&team.id)|0)+'|'+((team&&team.col)||'');
+  if(ghostLiveryCache.has(key))return ghostLiveryCache.get(key);
+  const img=lanciaBodySourceImage;
+  if(!img)return null;
+  const sw=img.naturalWidth||img.width,sh=img.naturalHeight||img.height;
+  if(!sw||!sh)return null;
+  // Halbe Auflösung reicht: Gegner sieht man meist aus einigen Metern.
+  const s=Math.min(1,512/Math.max(sw,sh)),w=Math.max(32,Math.round(sw*s)),h=Math.max(32,Math.round(sh*s));
+  const cv=document.createElement('canvas');cv.width=w;cv.height=h;
+  const c=cv.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0,w,h);
+  const frame=c.getImageData(0,0,w,h),px=frame.data;
+  const main=(team&&team.col)||'#e8ece9',mn=parseInt(main.replace('#',''),16),mr=(mn>>16)&255,mg=(mn>>8)&255,mb=mn&255;
+  for(let i=0;i<px.length;i+=4){
+    const r=px[i],g=px[i+1],b=px[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b);
+    if(!(r>205&&g>205&&b>205&&(hi-lo)<36))continue;
+    const k=.78+.22*((r+g+b)/765);
+    px[i]=Math.round(mr*k);px[i+1]=Math.round(mg*k);px[i+2]=Math.round(mb*k);
   }
-  g.add(ghostTagSprite(label,color));
+  c.putImageData(frame,0,0);
+  const acc=(team&&team.acc)||'#f5efe2';
+  c.globalAlpha=.72;c.fillStyle=acc;
+  c.beginPath();c.moveTo(w*.03,0);c.lineTo(w*.13,0);c.lineTo(w*.46,h);c.lineTo(w*.36,h);c.closePath();c.fill();
+  c.beginPath();c.moveTo(w*.155,0);c.lineTo(w*.18,0);c.lineTo(w*.51,h);c.lineTo(w*.485,h);c.closePath();c.fill();
+  c.globalAlpha=1;
+  const tex=new T.CanvasTexture(cv);tex.colorSpace=T.SRGBColorSpace;tex.flipY=false;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;
+  ghostLiveryCache.set(key,tex);return tex;
+}
+function makeGhostCar(team,label){
+  const color=(team&&team.col)||'#9fd8ff';
+  const g=new T.Group();
+  /* Echte Rallyeautos: Klon des Stradale-Modells mit Teamfarbe auf der
+     Karosserie. Bis das Modell geladen ist, dient die alte Form als Ersatz. */
+  let built=false;
+  if(lanciaModelReady&&lanciaFitGroup){
+    try{
+      const fit=lanciaFitGroup.clone(true),matMap=new Map(),tex=ghostTeamLiveryTexture(team);
+      if(Number.isFinite(lanciaFitBaseY))fit.position.y=lanciaFitBaseY;
+      fit.traverse(o=>{
+        if(!o.isMesh)return;
+        const src=Array.isArray(o.material)?o.material:[o.material];
+        const out=src.map(m=>{
+          if(!m)return m;
+          let c=matMap.get(m);
+          if(!c){c=m.clone();matMap.set(m,c);}
+          if(tex&&c.map===lanciaBodyLiveryTexture){c.map=tex;c.needsUpdate=true;}
+          else if(!tex&&c.color&&c.map===lanciaBodyLiveryTexture)c.color.set(color);
+          return c;
+        });
+        o.material=Array.isArray(o.material)?out:out[0];
+        o.castShadow=false;o.receiveShadow=true;
+        if(o.userData&&o.userData.tireSpike)o.visible=false;
+      });
+      g.add(fit);built=true;
+    }catch(e){console.warn('Gegnerauto konnte nicht geklont werden',e)}
+  }
+  if(!built){
+    const mat=new T.MeshBasicMaterial({color,transparent:true,opacity:.28,depthWrite:false});
+    const bright=new T.MeshBasicMaterial({color,transparent:true,opacity:.42,depthWrite:false});
+    const body=new T.Mesh(new T.BoxGeometry(26,7,17),mat);body.position.y=7.2;g.add(body);
+    const cabin=new T.Mesh(new T.BoxGeometry(12.5,5.6,14.5),mat);cabin.position.set(-2.6,12.6,0);g.add(cabin);
+    const wing=new T.Mesh(new T.BoxGeometry(2.8,1.2,16),bright);wing.position.set(-12.8,12.6,0);g.add(wing);
+    const wg=new T.CylinderGeometry(4.2,4.2,3,10);wg.rotateX(Math.PI/2);
+    for(const [wx,wz] of [[9.2,-8.2],[9.2,8.2],[-9.2,-8.2],[-9.2,8.2]]){
+      const w=new T.Mesh(wg,mat);w.position.set(wx,4.2,wz);g.add(w);
+    }
+  }
+  const tag=ghostTagSprite(label,color);tag.scale.set(15,3.4,1);tag.position.y=22;g.add(tag);
   g.visible=false;
   return g;
 }
@@ -20477,14 +20587,14 @@ function ghostsRebuild(force){
   if(ghostRivals<=0)return;
   ghostPickField(ghostRivals).forEach((e,i,n)=>{
     const team=TEAMS[e.ai.team]||TEAMS[0];
-    const group=makeGhostCar(team.col||'#9fd8ff',e.ai.name);
+    const group=makeGhostCar(team,e.ai.name);
     S.add(group);
     ghostRacers.push({ai:e.ai,time:e.time,group,lane:(i-(n.length-1)/2)*26,startGap:0,accel:5+(i%3)*0.9,seed:i+1});
   });
   if(ghostMine){
     const rec=bestTimes[currentTrackKey()];
     if(rec&&rec.time>5){
-      const group=makeGhostCar('#e8d7a4','DEINE BESTZEIT');
+      const group=makeGhostCar({col:'#e8d7a4',acc:'#fff4c9',id:-1},'DEINE BESTZEIT');
       S.add(group);
       ghostRacers.push({ai:{name:'Deine Bestzeit'},time:rec.time,group,lane:0,startGap:0,accel:6.2,seed:7});
     }
@@ -20705,7 +20815,7 @@ function loadLanciaMainVehicle(){
               if(bodyTexUri&&!m.userData.texLoading){
                 m.userData.texLoading=true;
                 const img=new Image();
-                img.onload=()=>{lanciaBodySourceImage=img;refreshLanciaBodyTexture();};
+                img.onload=()=>{lanciaBodySourceImage=img;refreshLanciaBodyTexture();try{ghostsRebuild(true)}catch(e){} };
                 img.onerror=()=>console.warn('Stradale-Farbtextur konnte nicht dekodiert werden');
                 img.src=bodyTexUri;
               }else if(lanciaBodySourceImage)refreshLanciaBodyTexture();
@@ -20932,6 +21042,8 @@ function loadLanciaMainVehicle(){
             window.mountGarage3DPreview(previewHost);
           }
         },0);
+        // Gegnerautos erst jetzt als echte Modellkopien aufbauen.
+        setTimeout(()=>{try{if(typeof ghostsRebuild==='function')ghostsRebuild(true)}catch(e){}},0);
         console.info('Stradale Turbo 4WD als Hauptfahrzeug geladen.',{size:bounds.getSize(new T.Vector3()).toArray(),wheelPivots:lanciaWheelPivots.length});
       }catch(err){console.error('Stradale-Modell konnte nicht eingerichtet werden; nutze Ersatzfahrzeug.',err)}
     },err=>console.error('Stradale-GLB konnte nicht gelesen werden; nutze Ersatzfahrzeug.',err));
@@ -22822,7 +22934,7 @@ function fxGlow(ic){
     _fxGlowTod=tod;
     const sc=skyU.sc.value,r=Math.round(sc.r*255),g=Math.round(sc.g*255),b=Math.round(sc.b*255);
     _fxGlowEl.style.background='radial-gradient(circle,rgba('+r+','+g+','+b+',.95) 0%,rgba('+r+','+g+','+b+',.35) 4%,rgba('+r+','+g+','+b+',.12) 14%,transparent 40%)';
-    _fxVigEl.style.background='radial-gradient(ellipse at 50% 50%,transparent 54%,'+(tod===2?'rgba(0,3,14,.44)':tod===1?'rgba(24,10,18,.28)':'rgba(10,14,18,.20)')+' 100%)';
+    _fxVigEl.style.background='radial-gradient(ellipse at 50% 50%,transparent 54%,'+(tod===2?'rgba(0,2,10,.62)':tod===1?'rgba(24,10,18,.28)':'rgba(10,14,18,.20)')+' 100%)';
     if(!_fxGrade)c3.style.filter=tod===2?'saturate(1.06) contrast(1.05)':'saturate(1.08) contrast(1.03)';
   }
   if(_fxFrame%2)return;
@@ -22849,19 +22961,19 @@ function fxUpdate(ic){
 }
 let egoDark=0; /* 1 = Nacht im Cockpit: Szene wird deutlich abgedunkelt */
 function lightPreset(t,wx){
-  let L=t===1?{d:sunD[1],c:'#ffae72',s:1.58,h:.78,hs:'#d9a8c6',hg:'#8a5f56'}:t===2?{d:sunD[2],c:'#a9c2ff',s:.46,h:.58,hs:'#46598c',hg:'#1a222f'}:{d:sunD[0],c:'#ffe7bd',s:wx?1.42:1.86,h:wx?.98:1.02,hs:'#a8c6e2',hg:'#b3946e'};
-  if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge'||BI.n==='Berge')L={...L,c:t===2?'#91a9d8':t===1?'#f2b58a':'#dce9f3',hs:'#b8cbd8',hg:'#596a76',s:L.s*1.08};
+  let L=t===1?{d:sunD[1],c:'#ffae72',s:1.58,h:.78,hs:'#d9a8c6',hg:'#8a5f56'}:t===2?{d:sunD[2],c:'#7f97c9',s:.14,h:.24,hs:'#26345a',hg:'#060a12'}:{d:sunD[0],c:'#ffe7bd',s:wx?1.42:1.86,h:wx?.98:1.02,hs:'#a8c6e2',hg:'#b3946e'};
+  if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge'||BI.n==='Berge')L={...L,c:t===2?'#6f86b8':t===1?'#f2b58a':'#dce9f3',hs:t===2?'#22304f':'#b8cbd8',hg:t===2?'#05080e':'#596a76',s:L.s*(t===2?.9:1.08)};
   if(BI.n==='Herbstwald'&&t!==2)L={...L,c:t===1?'#ffae69':'#ffc47a',hs:'#e7b78a',hg:'#785743',s:L.s*1.06};
   if(BI.n==='Küste')L={...L,c:t===2?'#91b8c8':t===1?'#ffc08f':'#ffe0b5',hs:t===2?'#829ca2':t===1?'#dfb99b':'#d7dfd0',hg:t===2?'#48575a':t===1?'#88735f':'#897d65',s:L.s*1.04};
   if(FXC.cool&&t!==2)L={...L,hs:t===1?'#a58fcf':BI.n==='Herbstwald'?'#c4b4aa':BI.n==='Küste'?'#b9c9bd':'#a9bfd8'};
   return L;
 }
 function skyPal(t,wx){
-  let pal=t===1?['#7d6ea8','#ffc9a2']:t===2?['#0d1733','#2d4068']:wx?['#a8b8be','#ece3d4']:['#79c1d6','#f6e8c9'];
+  let pal=t===1?['#7d6ea8','#ffc9a2']:t===2?['#02040b','#0d1424']:wx?['#a8b8be','#ece3d4']:['#79c1d6','#f6e8c9'];
   if(BI.n==='Wald'||BI.n==='Dschungel')pal=t===2?pal:t===1?['#776899','#ffc19c']:['#7ac6b4','#f4e8c0'];
   if(BI.n==='Herbstwald'&&t!==2)pal=t===1?['#7a6094','#ffc48e']:['#8fc5c8','#f7dca6'];
-  if(BI.n==='Küste')pal=t===2?['#0d2136','#33566e']:t===1?['#7b6c96','#ffcba4']:['#63b8cf','#f5e5c5'];
-  if(['Alpenpässe','Hochgebirge','Berge','Eissee'].includes(BI.n))pal=t===2?['#0b1730','#38517b']:t===1?['#6f6390','#ffc9a3']:['#7fb6cf','#ebf3f5'];
+  if(BI.n==='Küste')pal=t===2?['#01030a','#0a1522']:t===1?['#7b6c96','#ffcba4']:['#63b8cf','#f5e5c5'];
+  if(['Alpenpässe','Hochgebirge','Berge','Eissee'].includes(BI.n))pal=t===2?['#01030a','#0b1322']:t===1?['#6f6390','#ffc9a3']:['#7fb6cf','#ebf3f5'];
   if(t===0&&(BI.n==='Savanne'||BI.n==='Toskana'||BI.n==='Wüste'||BI.n==='Roter Canyon'))pal=['#86c2c9','#f8e2b2'];
   return pal;
 }
@@ -22911,7 +23023,7 @@ function lighting(ic,wx,y){
   if(advancedLightingMix<=.004){if(bounceLight.intensity!==0)bounceLight.intensity=0;if(rimLight.intensity!==0)rimLight.intensity=0}
   const inCaveNow=!!(caves||[]).find(c=>idx>=c.s&&idx<=c.e);dome.visible=ic<.96||inCaveNow;dome.position.copy(cam3.position);gu.t.value=performance.now()*.001;{const lp=.86+.14*Math.sin(gu.t.value*2.3);for(const m of lavaMats)m.color.setScalar(lp)}
   const lf=(tod===1?.7:tod===2?.28:wx?.85:1)*(1-.22*ic);
-  bgMat.color.lerp(cc(tod===1?'#e0a58c':tod===2?'#2c3550':wx?'#c4a49a':'#e4e8ec'),smooth);
+  bgMat.color.lerp(cc(tod===1?'#e0a58c':tod===2?'#0a0f1a':wx?'#c4a49a':'#e4e8ec'),smooth);
   lightMixColor.copy(gcol).multiplyScalar(lf);
   /* Die Kulisse nutzt eigene Materialien (wegen der Überblendung). Sie müssen
      die Tageszeit-Tönung von bgMat mitbekommen, sonst leuchten die Berge nachts. */
@@ -23189,7 +23301,7 @@ function render3d(){
   /* Keine neuen Color-Objekte pro Frame: Ziel-Farbe direkt im Scratch-Objekt aufbauen. */
   const ic=caveBlendAt(idx);
   const nightK=envNightK();
-  _targetBg.copy(_targetSkyHor).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=nightK>.5&&weather===0&&ic<.9;nightStars.material.opacity=.82*nightK;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):_fxFogT.copy(S.background).lerp(_fxBlue,tod===2?.10:.20),skyBlend);
+  _targetBg.copy(_targetSkyHor).lerp(_tunnelSky,ic);S.background.lerp(_targetBg,skyBlend);nightStars.visible=nightK>.5&&weather===0&&ic<.9;nightStars.material.opacity=.95*nightK;nightStars.position.copy(cam3.position);S.fog.color.lerp(FXC.fog?fxFogTarget(ic):_fxFogT.copy(S.background).lerp(_fxBlue,tod===2?.035:.20),skyBlend);
   let outdoorFogFar=(weather===2)?1100:(weather===4||weather===5?1650:wx?2000:2850);if(BI.n==='Küste')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2100:1450);if(BI.n==='Herbstwald')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2300:1600);if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge')outdoorFogFar=Math.min(outdoorFogFar,weather===0?2600:1700);
   if(FXC.sun&&weather===0)outdoorFogFar*=fxHaze(y);outdoorFogFar*=gfxViewDist;
   const fogNearTarget=300-235*ic,fogFarTarget=outdoorFogFar+(760-outdoorFogFar)*ic,fogBlend=1-Math.exp(-Math.min(.05,Math.max(0,frameDt))*(endlessRun?.5:(gfxAdvancedLighting?1.85:5.5)));
