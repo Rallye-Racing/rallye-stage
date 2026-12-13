@@ -5920,6 +5920,10 @@ function genTrack(){
    dadurch schon vor der Grenze in der Landschaft, statt im Moment der Einfahrt
    umzuschalten. */
 const ENDLESS_BLEND=520; /* normaler Endlosmodus */
+/* Länge der frei generierten Endlosstrecke. Sie wird beim Start in einem Stück
+   gebaut, damit während der Fahrt kein Sektorwechsel und kein Ladebildschirm
+   nötig ist. */
+const ENDLESS_RUN_METERS=240000;
 const ENDURANCE_BIOME_BLEND=1800; /* Langstreckenrennen: langer, sichtbarer Biom-Vorlauf */
 const ENDURANCE_BIOME_END_LEAD=300; /* neuer Look ist 300 m vor Etappenende fertig – vor Ziellinie und Box */
 const ENDURANCE_BIOME_PREVIEW_PTS=Math.ceil(ENDURANCE_BIOME_BLEND/STEP);
@@ -5978,7 +5982,6 @@ function endlessGroundTextureKind(b){return b&&(b.ice?'ice':b.n==='Schnee'?'snow
 function endlessRoadTextureKind(b){return b&&(b.asphalt?'asphalt':b.ice?'ice':(['Küste','Wüste'].includes(b.n)?'sand':'dirt'))||'dirt'}
 function endlessBegin(){
   endlessDist=0;endlessZoneIx=0;endlessMiniDist=0;endlessBestMark=0;endlessMapBlend=null;endlessMapBlendDoneZone=-1;
-  endlessSectorBusy=false;endlessHandoffSpeed=0;endlessHandoffTries=0;
   /* Startwetter muss zum Startbiom passen (kein Gewitter im Schnee). */
   if(endlessWeatherChoices(BI).indexOf(weather)<0)weather=endlessWeatherChoices(BI)[0];
   /* Erste Wetter- und Tageszeitwechsel erst nach ein paar Kilometern. */
@@ -5997,90 +6000,10 @@ function endlessBegin(){
   }
   endlessMiniMap(true);
 }
-/* Der generierte Endlos-Track ist endlich (rund 60 km). Kurz vor seinem Ende
-   wird der nächste Sektor erzeugt und aufgebaut: Weite, Tempo und Fahrzeug-
-   zustand laufen weiter, statt dass der Lauf am Straßenende scheitert. */
-/* Punkte (12 m) vor dem Straßenende, an denen der nächste Sektor gebaut wird:
-   rund 3 km Luft. Während des Aufbaus steht das Auto, damit es nicht über das
-   alte Straßenende hinausrollt, während die neue Welt entsteht. */
-const ENDLESS_HANDOFF_PTS=260;
-let endlessSectorBusy=false,endlessHandoffSpeed=0,endlessHandoffTries=0;
-/* Sektorwechsel anstoßen: Auto anhalten, Ladebildschirm zeigen, Aufbau starten. */
-function startEndlessSector(){
-  if(altContinuousRun||endlessSectorBusy)return;
-  endlessSectorBusy=true;
-  endlessHandoffSpeed=Math.hypot(car.vx,car.vy);
-  endlessHandoffTries=0;
-  state='loading';
-  car.vx=0;car.vy=0;car.crashSpin=0;
-  try{window.showRaceBuildLoader&&window.showRaceBuildLoader()}catch(e){}
-  try{window.setRaceBuildProgress(4,uiT('Nächster Sektor der Endlosstrecke …','Next sector of the endless road …'))}catch(e){}
-  setTimeout(endlessNextSector,0);
-}
-async function endlessNextSector(){
-  if(!endlessRun||altContinuousRun){endlessSectorBusy=false;return}
-  const keepSpeed=endlessHandoffSpeed;
-  const keepBiome=endlessZones.length?endlessZones[endlessZones.length-1].biome:BI;
-  try{
-    /* Anschluss an die letzte Zone: der neue Sektor beginnt im Biom, in dem der
-       alte geendet hat – kein harter Klimasprung an der Naht. */
-    BI=keepBiome||BI;
-    if(endlessWeatherChoices(BI).indexOf(weather)<0)weather=endlessWeatherChoices(BI)[0];
-    if(!endlessTint)makeGrass();
-    genEndlessTrack();
-    for(const z of endlessZones){z.startDist+=endlessDist;z.endDist+=endlessDist}
-    endlessZoneIx=0;
-    endlessNextChange=endlessZones.length?endlessZones[0].endDist:1e9;
-    endlessBgZone=-1;endlessMiniAt=0;endlessMiniDist=endlessDist;
-    endlessGrassOn=!(BI.ice||BI.n==='Schnee');
-    endlessLineTarget=BI.asphalt?1:0;
-    endlessTargetBiome=BI;
-    envWxA=envWxB=weather;envTodA=envTodB=tod;envMix=1;envMixStart=endlessDist;
-    envWxAt=endlessDist+4000+Math.random()*4000;
-    envTodAt=endlessDist+9000+Math.random()*6000;
-    noteKey.i=-1;
-    endlessMiniMap(true);
-    const p=pts[0];
-    Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:Math.cos(p.h)*keepSpeed,vy:Math.sin(p.h)*keepSpeed,z:0,vz:0,st:0});
-    cam.x=p.x;cam.y=p.y;
-    idx=0;dist=0;pL=pR=null;marks=[];debris=[];fx=[];
-    if(typeof window.clearRallySkidMarks==='function')window.clearRallySkidMarks();
-    await window.ensureTrackWorldBuilt(true);
-    endlessHandoffTries=0;
-  }catch(err){
-    console.warn('Endlos-Sektor konnte nicht gebaut werden',err);
-    endlessHandoffTries++;
-    /* Beim Aufbau ist die alte Welt schon abgeräumt: Auto bleibt stehen, der
-       Ladebildschirm bleibt sichtbar und der Aufbau wird erneut versucht,
-       statt den Spieler am Straßenende ins Leere fahren zu lassen. */
-    if(endlessHandoffTries<3){
-      try{window.setRaceBuildProgress(6,uiT('Nächster Sektor wird erneut aufgebaut …','Rebuilding next sector …'))}catch(e){}
-      setTimeout(()=>{try{endlessNextSector()}catch(e){}},1200);
-      return;
-    }
-    /* Nach drei Fehlversuchen zurück auf die alte Straße statt in die Leere. */
-    endlessHandoffTries=0;
-    try{
-      const p=pts[Math.max(0,Math.min(pts.length-6,idx))];
-      Object.assign(car,{x:p.x,y:p.y,a:p.h,vx:Math.cos(p.h)*12,vy:Math.sin(p.h)*12,z:0,vz:0,st:0});
-      cam.x=p.x;cam.y=p.y;
-      toast('⚠️ '+uiT('Nächster Sektor konnte nicht geladen werden','Next sector could not be loaded'));
-    }catch(e){}
-  }
-  try{window.hideRaceBuildLoader&&window.hideRaceBuildLoader()}catch(e){}
-  if(state==='loading')state='play';
-  endlessSectorBusy=false;
-}
 function endlessTick(dt){
   if(!endlessRun||state!=='play')return;
   const sp=Math.hypot(car.vx,car.vy);
   endlessDist+=sp*dt;
-  /* Rund 3 km vor dem Straßenende den Anschluss-Sektor vorbereiten (der Aufbau
-     läuft außerhalb des laufenden Frames; das Auto steht dabei still). */
-  if(!altContinuousRun&&!endlessSectorBusy&&pts.length>200&&idx>=pts.length-ENDLESS_HANDOFF_PTS){
-    startEndlessSector();
-    return;
-  }
   const next=endlessZones[endlessZoneIx+1];
   /* Die Umfärbung hängt an der Strecke, nicht an der Zeit: kurz vor der Grenze
      nimmt die Landschaft die Farben des Bioms an, das dort bereits generiert ist. */
@@ -6253,7 +6176,7 @@ function genEndlessTrack(){
     const avgChicane=545;
     return Math.round(980+turns*(avgStraight+avgArc)+chicanes*avgChicane);
   };
-  const targetPts=Math.max(900,Math.round((hasStagePlan?endlessStagePlan.reduce((a,st)=>a+Math.round(stageMeters(st)/STEP)*STEP,0):60000)/STEP));
+  const targetPts=Math.max(900,Math.round((hasStagePlan?endlessStagePlan.reduce((a,st)=>a+Math.round(stageMeters(st)/STEP)*STEP,0):ENDLESS_RUN_METERS)/STEP));
   pts=[{x:0,y:0,h:-Math.PI/2}];
   const baseH=-Math.PI/2,maxDev=1.45;
   let h=baseH,lastDir=Math.random()<.5?1:-1,sameDirCount=0;
@@ -6323,7 +6246,9 @@ function genEndlessTrack(){
     }
     const biome=planStage?planStage.biome:(endlessZones.length?endlessNextBiome(endlessZones[endlessZones.length-1].biome):BI);
     /* Bei Etappenrennen ist jede bisherige Etappe ein fester Abschnitt derselben Straße. */
-    const zonePts=hasStagePlan?Math.max(36,Math.round(stageMeters(planStage)/STEP)):Math.max(36,Math.round((2600+Math.random()*1400)/STEP));
+    /* Bei der langen Endlosstrecke werden die Biomzonen mit größer, sonst
+       entstehen auf 240 km über 70 Zonen und der Aufbau wird unnötig schwer. */
+    const zonePts=hasStagePlan?Math.max(36,Math.round(stageMeters(planStage)/STEP)):Math.max(36,Math.round((8600+Math.random()*2200)/STEP));
     const end=Math.min(targetPts,start+zonePts);
     straight(200+Math.random()*160);
     let guard=0;
@@ -6421,9 +6346,12 @@ function genEndlessTrack(){
       }
     }
   }
-  if(trees.length>4200){
+  /* Obergrenze mit der Streckenlänge skaliert, damit die Baumdichte auf der
+     langen Endlosstrecke gleich bleibt. */
+  const treeCap=Math.max(4200,Math.round(ENDLESS_RUN_METERS/1000*70));
+  if(trees.length>treeCap){
     for(let i=trees.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=trees[i];trees[i]=trees[j];trees[j]=t}
-    trees.length=4200;
+    trees.length=treeCap;
   }
   resetSolidColliders();addTreeColliders(trees,.72,8,7);buildSolidGrid();
   /* Ein paar Tunnel in den Gebirgszonen und Sprungrampen auf geraden Stücken. */
@@ -19803,7 +19731,7 @@ async function build(){
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
   setRaceBuildProgress(37,uiT("Tunnel, Rampen und Landschaft vorbereiten …","Preparing tunnels, ramps and landscape …"));await nextBuildFrame();
   const tl=(typeof trees!=='undefined'&&trees)||[];
-  const base=tl.filter(t=>t.f).slice(0,4500),ot=tl.filter(t=>!t.f).slice(0,4000),fo=base.slice();
+  const base=tl.filter(t=>t.f).slice(0,18000),ot=tl.filter(t=>!t.f).slice(0,12000),fo=base.slice();
   // Die tatsächlich instanzierten Bäume und Felsbrocken bekommen dieselben physischen Collider wie die 2D-Bäume.
   for(const t of base){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd;if(!M2.has(mk(x,y)))fo.push({x,y,r:t.r*(.75+Math.random()*.45)})}
 
