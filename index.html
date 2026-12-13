@@ -19408,6 +19408,18 @@ for(const z of [-7.2,7.2]){
   addBox(car3,1.0,1.45,2.6,tailM,-26.4,9.0,z);
   addBox(car3,1.1,.24,2.5,whiteM,-26.45,8.05,z);
 }
+/* Scheinwerfer am Außenwagen: zwei Spots vorne an der Karosserie. Sie hängen an
+   car3 und leuchten deshalb in jeder Kameraperspektive die Strecke aus. Die
+   Intensität steuert render3d über die Tageszeit (nachts voll, Dämmerung halb). */
+const headLamps=[];
+for(const s of[-1,1]){
+  const sp=new T.SpotLight(0xfff1c9,0,340,.40,.55,1.4);
+  sp.position.set(27.6,9.4,s*6.0);
+  sp.target.position.set(150,-18,s*9);
+  sp.castShadow=false;
+  car3.add(sp,sp.target);
+  headLamps.push(sp);
+}
 // Gemeinsamer Upgrade-Träger: alle Anbauteile folgen auf der Strecke derselben
 // Karosserie-Absenkung sowie Federungs-/Nick-/Wankbewegung wie das GLB-Modell.
 const lanciaAccessoryRoot=new T.Group();
@@ -22853,6 +22865,9 @@ function render3d(){
     MFX.axP+=(pitT-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
   car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();
+  /* Scheinwerfer: nachts voll, in der Dämmerung gedimmt, tags aus. */
+  const hlNight=envTodWeight(2),hlDusk=envTodWeight(1),hlTarget=hlNight*85+hlDusk*32;
+  for(const l of headLamps)l.intensity+=(hlTarget-l.intensity)*.2;
   /* Aufprall-Stoß: kurzes Nicken, Wanken und Absacken der Karosserie. */
   if(crashFxS.jolt>0){
     crashFxS.jolt=Math.max(0,crashFxS.jolt-frameDt);
@@ -23753,16 +23768,9 @@ function cockpitBuild(){
   dg.setAttribute('position',new T.Float32BufferAttribute(dpos,3));
   dg.setAttribute('uv',new T.Float32BufferAttribute(duv,2));dg.setIndex(didx);
   const dmesh=new T.Mesh(dg,hmat);dmesh.renderOrder=2;root.add(dmesh);
-  // --- Ego-Scheinwerfer: zwei Spots, die nachts die Straße vor dem Wagen ausleuchten ---
-  CK.headLights=[];
-  for(const s of[-1,1]){
-    const sp=new T.SpotLight(0xfff1c9,0,320,.42,.5,1.4);
-    sp.position.set(24.6,10.3,s*4.6);
-    sp.target.position.set(190,-8,s*7);
-    sp.castShadow=false;
-    root.add(sp,sp.target);
-    CK.headLights.push(sp);
-  }
+  // --- Ego-Scheinwerfer: die Spots hängen am Außenwagen (car3), damit sie auch
+  // in der Verfolgerkamera die Straße vor dem Wagen ausleuchten. ---
+  CK.headLights=headLamps;
   // Scheibenwischer auf dem Windlauf.
   box(M.black,[6.55,13.98,-4.60],[.06,.05,1.90],[0,.16,0]);
   box(M.black,[6.55,13.98,1.60],[.06,.05,1.90],[0,.16,0]);
@@ -23837,7 +23845,7 @@ function cockpitUpdate(show){
   if(!CK.root){if(!show)return;cockpitBuild()}
   if(CK.shown!==show)ckSetShown(show);
   if(!show){
-    if(CK.cabinLights&&!CK.lightsOff){for(const l of CK.cabinLights)l.intensity=0;if(CK.domeLight)CK.domeLight.intensity=0;if(CK.headLights)for(const l of CK.headLights)l.intensity=0;CK.lightsOff=true}
+    if(CK.cabinLights&&!CK.lightsOff){for(const l of CK.cabinLights)l.intensity=0;if(CK.domeLight)CK.domeLight.intensity=0;CK.lightsOff=true}
     return;
   }
   if(CK.lightsOff&&CK.cabinLights){for(let i=0;i<CK.cabinLights.length;i++)CK.cabinLights[i].intensity=CK.cabinBase[i];CK.lightsOff=false}
@@ -23881,11 +23889,7 @@ function cockpitUpdate(show){
     CK.domeLight.intensity=.12+CK.domeN*2.05;
     if(CK.domeMat)CK.domeMat.opacity=.45+CK.domeN*.55;
   }
-  // Scheinwerfer: nachts voll, in der Dämmerung gedimmt, tags aus.
-  if(CK.headLights){
-    const hi=typeof tod!=='number'?0:(todNightW*85+todDuskW*32);
-    for(const l of CK.headLights)l.intensity+=(hi-l.intensity)*.2;
-  }
+  /* Scheinwerfer steuert render3d für alle Kameras – hier nur die Cockpit-Anzeigen. */
   cockpitGauge(kmh,CK.rpm,gear);
   if(CK.n%6===0)cockpitInfo();
   cockpitControls(gear,Math.min(.05,Math.max(.001,typeof frameDt==='number'?frameDt:1/60)));
