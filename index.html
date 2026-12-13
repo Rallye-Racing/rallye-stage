@@ -13343,14 +13343,14 @@ function draw(){
   // Tunnel lamps and roadside lamps are deliberately mutually exclusive.
   // This prevents the additive glow of tunnel fixtures from leaking into the outdoor scene.
   const inCave=!!currentCave;
-  const approachCave=!inCave?(caves.find(cvObj=>idx>=cvObj.s-18&&idx<cvObj.s)||null):null;
+  const approachCave=!inCave?(caves.find(cvObj=>idx>=cvObj.s-60&&idx<cvObj.s)||null):null;
   const lampCave=currentCave||approachCave;
   const activeLamps=lampCave?caveLamps:roadLamps;
   if(activeLamps.length&&(lampCave||tod===2)){
     ctx.save();
     ctx.setTransform(s,0,0,s,ox-s*cam.x,oy-s*cam.y);
     for(const L of activeLamps){
-      if(lampCave&&(L.idx<lampCave.s-16||L.idx>lampCave.e))continue;
+      if(lampCave&&(L.idx<lampCave.s-60||L.idx>lampCave.e))continue;
       const lx=L.x-car.x,ly=L.y-car.y;
       if(lx*lx+ly*ly>850*850)continue;
       const gr=inCave?Math.min(118,HW*1.05):(L.big?225:165);
@@ -15879,7 +15879,7 @@ function cave(c,wd){
   }
   for(let r=0;r<rows-1;r++)for(let k=0;k<N;k++){const a=r*(N+1)+k,b=a+N+1;II.push(a,b,a+1,a+1,b,b+1)}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(PP,3));g.setAttribute('uv',new T.Float32BufferAttribute(UU,2));g.setIndex(II);g.computeVertexNormals();
-  const caveInteriorMesh=new T.Mesh(g,new T.MeshLambertMaterial({map:rt,color:'#aaa4a0',side:T.BackSide,flatShading:true}));caveInteriorMesh.name='CameraBlocker-Tunnel-Innenwand';wd.add(caveInteriorMesh);cameraBlockers.push(caveInteriorMesh);
+  const caveInteriorMesh=new T.Mesh(g,new T.MeshLambertMaterial({map:rt,color:'#aaa4a0',emissive:'#1d1712',side:T.BackSide,flatShading:true}));caveInteriorMesh.name='CameraBlocker-Tunnel-Innenwand';wd.add(caveInteriorMesh);cameraBlockers.push(caveInteriorMesh);
   /* Fix: Aussenhülle (Fels), damit die Höhle auch von aussen als Berg/Tunnel sichtbar ist */
   {const PO=[],UO=[],IO=[],RO=R+28,HO=Hh+34,M=N+3,sd=c.s*.37;let r2=0;
    for(let i=c.s;i<=c.e&&pts[i];i++){
@@ -19204,7 +19204,9 @@ function updFloods(){
   if(roadBulbMat)roadBulbMat.color.setRGB(.2+.8*nf,.19+.69*nf,.16+.45*nf);
   if(!n)return;
   const ah=icv>.3?90:320,fx=car.x+Math.cos(car.a)*ah,fz=car.y+Math.sin(car.a)*ah,m=FLOOD_SPOTS.length;let cnt=0;
-  const gf=nf*(1-icv),gr=nf*(1-icv),gc=sm(.04,.5,icv);
+  /* Tunnel-Lampen brennen immer: so sieht man das Licht im Tunnel schon von
+     außen, nicht erst beim Einfahren. */
+  const gf=nf*(1-icv),gr=nf*(1-icv),gc=1;
   for(let i=0;i<m;i++){
     const s=FLOOD_SPOTS[i],g=s.t==='c'?gc:s.t==='r'?gr:gf;if(g<.01)continue;
     const dx=s.x-fx,dz=s.z-fz,d=dx*dx+dz*dz,F=FLP[s.t],bb=F.b*F.b;if(d>bb)continue;
@@ -23469,6 +23471,23 @@ rainGeo.setAttribute('position',new T.BufferAttribute(rainPos,3));snowGeo.setAtt
 {const rc=new Float32Array(wxRainCount*6);for(let i=0;i<wxRainCount;i++)rc.set([.93,.96,.98,.55,.63,.68],i*6);rainGeo.setAttribute('color',new T.BufferAttribute(rc,3))}
 const rainFx=new T.LineSegments(rainGeo,new T.LineBasicMaterial({color:'#ffffff',vertexColors:true,transparent:true,opacity:.5,depthWrite:false}));
 const snowFx=new T.Points(snowGeo,new T.PointsMaterial({color:'#ffffff',size:3.2,transparent:true,opacity:.72,depthWrite:false,sizeAttenuation:true}));
+/* Regen im Tunnel: Tropfen unter dem Tunneldach werden ausgeblendet, die
+   Tropfen draußen bleiben sichtbar. So sieht man durch den Ausgang den Regen. */
+function tunnelDropHidden(x,y,z,c){
+  let bj=c.s,bd=1e18;
+  for(let j=c.s;j<c.e;j+=4){const dx=pts[j].x-x,dz=pts[j].y-z,d=dx*dx+dz*dz;if(d<bd){bd=d;bj=j}}
+  let dist2=1e18,rj=bj;
+  for(let j=Math.max(c.s,bj-4);j<=Math.min(c.e-1,bj+4);j++){
+    const p=pts[j],q=pts[j+1],sx=q.x-p.x,sz=q.y-p.y,l2=sx*sx+sz*sz||1;
+    let t=((x-p.x)*sx+(z-p.y)*sz)/l2;t=t<0?0:t>1?1:t;
+    const dx=x-(p.x+sx*t),dz=z-(p.y+sz*t),d=dx*dx+dz*dz;
+    if(d<dist2){dist2=d;rj=j}
+  }
+  const W=HW+36;
+  if(dist2>W*W)return false;
+  const roof=Math.max(rh[rj]||0,rh[rj+1]||0)+108;
+  return y<roof;
+}
 rainFx.frustumCulled=false;snowFx.frustumCulled=false;rainFx.visible=snowFx.visible=false;S.add(rainFx,snowFx);
 function updateWeatherFx(){
   const inTunnel=!!((pts[idx]&&pts[idx].cv)||(pts[idx+6]&&pts[idx+6].cv)),rainK=envRainK(),snowK=envSnowK(),w=Number(weather)||0;
@@ -23476,17 +23495,20 @@ function updateWeatherFx(){
   /* Regen und Schnee werden mit der Umgebung ein- und ausgeblendet, statt beim
      Wetterwechsel hart umzuschalten. */
   rainFx.material.opacity=.5*Math.min(1,rainK);snowFx.material.opacity=.72*Math.min(1,snowK);
-  rainFx.visible=isRain&&!inTunnel;
-  snowFx.visible=isSnow&&!inTunnel;if(inTunnel||(!isRain&&!isSnow))return;
+  rainFx.visible=isRain;
+  snowFx.visible=isSnow;if(!isRain&&!isSnow)return;
+  /* Aktueller Tunnel: Nur Tropfen darunter werden ausgeblendet. */
+  const tunnelCave=inTunnel?((caves||[]).find(c=>idx>=c.s-8&&idx<=c.e+8)||null):null;
   const now=performance.now()*.001,base=carY()+8;
   if(isRain){const heavy=w===4||w===5||rainK>1.2,fall=heavy?230:165,wdx=heavy?-38:-20,wdz=heavy?22:12,B=640,H=300,sh=.05+.02*MFX.sf,fr=v=>Math.abs(v-Math.floor(v)),
       vx=wdx-car.vx*.75,vz=wdz-car.vy*.75,tx=Math.max(-30,Math.min(30,vx*sh)),tz=Math.max(-30,Math.min(30,vz*sh)),yb=carY()-18,
       cnt=Math.max(2,Math.round((heavy?wxRainCount:900)*Math.min(1,rainK)));
     for(let i=0;i<cnt;i++){const x0=_rX[i]+wdx*now,z0=_rZ[i]+wdz*now,
         x=car.x+((x0-car.x)%B+B)%B-B/2,z=car.y+((z0-car.y)%B+B)%B-B/2,y=yb+(((_rY[i]-now*fall)%H)+H)%H,k=i*6;
+      if(tunnelCave&&tunnelDropHidden(x,y+fall*sh*.5,z,tunnelCave)){for(let v=0;v<6;v++)rainPos[k+v]=-9999;continue}
       rainPos[k]=x;rainPos[k+1]=y;rainPos[k+2]=z;rainPos[k+3]=x-tx;rainPos[k+4]=y+fall*sh;rainPos[k+5]=z-tz}
     rainGeo.setDrawRange(0,cnt*2);rainGeo.attributes.position.needsUpdate=true;}
-  if(isSnow){const cnt=Math.max(2,Math.round(wxSnowCount*Math.min(1,snowK)));for(let i=0;i<cnt;i++){const x=car.x+Math.sin(i*14.17+now*.22)*295+Math.sin(now*.45+i)*10,z=car.y+Math.cos(i*8.37+now*.18)*295,y=base+((i*53-now*34)%240+240)%240,k=i*3;snowPos[k]=x;snowPos[k+1]=y;snowPos[k+2]=z;}snowGeo.setDrawRange(0,cnt);snowGeo.attributes.position.needsUpdate=true;}
+  if(isSnow){const cnt=Math.max(2,Math.round(wxSnowCount*Math.min(1,snowK)));for(let i=0;i<cnt;i++){const x=car.x+Math.sin(i*14.17+now*.22)*295+Math.sin(now*.45+i)*10,z=car.y+Math.cos(i*8.37+now*.18)*295,y=base+((i*53-now*34)%240+240)%240,k=i*3;const hidden=tunnelCave&&tunnelDropHidden(x,y,z,tunnelCave);snowPos[k]=x;snowPos[k+1]=hidden?-9999:y;snowPos[k+2]=z;}snowGeo.setDrawRange(0,cnt);snowGeo.attributes.position.needsUpdate=true;}
 }
 let ca=0,ini=0,cameraReady=false,cb=0;
 const _gyroLookQ=new T.Quaternion();
