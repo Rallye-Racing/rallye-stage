@@ -17316,15 +17316,17 @@ function addRallyBarrierProps(list){
          entlang der Strecke. Nur eine leichte Neigung, eine eigene Drehung und
          etwas andere Maße unterscheiden die Ballen. */
       const f1=propRnd(b.x,b.z,1),f2=propRnd(b.x,b.z,2),f3=propRnd(b.x,b.z,3);
-      const sc=.975+.055*f1,hi=.965+.07*f2;
-      const lean=.03+.045*f3,la=f3*6.283;
+      const sc=.93+.14*f1,hi=.92+.16*f2;
+      const lean=.02+.07*f3,la=f3*6.283;
       axis.set(Math.cos(la)*lean,1,Math.sin(la)*lean).normalize();
       const gy=tH(b.x,b.z),hy=RALLY_HAY_LEN*hi*.5;
       o.position.set(b.x,gy+hy*.97,b.z);
       o.quaternion.setFromUnitVectors(UP,axis);
       o.quaternion.multiply(_hayRoll.setFromAxisAngle(UP,6.283*f1));
       o.scale.set(sc,hi,sc);o.updateMatrix();m.setMatrixAt(i,o.matrix);
-      m.setColorAt(i,new T.Color().setScalar(.9+.14*((i*3)%5)/4));
+      /* Etwas breitere Helligkeits- und Farbstreuung: kein Ballen gleicht dem anderen. */
+      const cw=.82+.18*propRnd(b.x,b.z,4);
+      m.setColorAt(i,new T.Color(cw,cw*.985,cw*.93));
       if(b.col){
         const prt=[{mesh:m,k:i,x:b.x,y:o.position.y,z:b.z,q:o.quaternion.clone(),sx:sc,sy:hi,sz:sc}];
         b.col.bparts=prt;BARRIER_PARTS.set(b.col,prt);b.col.homeX=b.x;b.col.homeZ=b.z;
@@ -17343,14 +17345,17 @@ function addRallyBarrierProps(list){
          die nächste Stelle an, statt nur zwei einzelne Türme zu setzen.
          Der Abstand der Stapel ist nicht überall gleich: jeder Platz bekommt
          seinen eigenen Versatz, sonst sieht die Reihe aus wie gestanzt. */
-      const sp=RALLY_TYRE_R*2.12*(.9+.26*propRnd(b.x,b.z,4));
+      const sp=RALLY_TYRE_R*1.50*(.97+.05*propRnd(b.x,b.z,4));
       for(let stack=0;stack<3;stack++){
-        const off=(stack-1)*sp+(propRnd(b.x,b.z,5+stack)-.5)*2.2;
-        const bx=b.x+Math.cos(h)*off+(propRnd(b.x,b.z,9+stack)-.5)*1.6;
-        const bz=b.z+Math.sin(h)*off+(propRnd(b.x,b.z,12+stack)-.5)*1.6;
+        const off=(stack-1)*sp+(propRnd(b.x,b.z,5+stack)-.5)*.5;
+        const bx=b.x+Math.cos(h)*off+(propRnd(b.x,b.z,9+stack)-.5)*.7;
+        const bz=b.z+Math.sin(h)*off+(propRnd(b.x,b.z,12+stack)-.5)*.7;
         const gy=tH(bx,bz);
-        for(let s=0;s<RALLY_TYRE_N;s++){
-          const px=bx+(propRnd(bx,bz,s*3.1)-.5)*1.1,pz=bz+(propRnd(bz,bx,s*2.7)-.5)*1.1;
+        /* Manche Stapel sind einen Reifen niedriger: die Reihe wirkt gewachsen,
+           nicht gestanzt. */
+        const lv=RALLY_TYRE_N-(propRnd(b.x,b.z,20+stack)<.35?1:0);
+        for(let s=0;s<lv;s++){
+          const px=bx+(propRnd(bx,bz,s*3.1)-.5)*.65,pz=bz+(propRnd(bz,bx,s*2.7)-.5)*.65;
           const py=gy+RALLY_TYRE_H*(.5+s*.93)+(propRnd(bx,bx,s)-.5)*.16;
           const ry=h+(propRnd(b.x,b.z,s*1.9+stack)*12.56)+(stack-1)*.19;
           const tilt=(propRnd(bx,bz,s*5.3)-.5)*.05;
@@ -17358,15 +17363,18 @@ function addRallyBarrierProps(list){
           o.quaternion.setFromAxisAngle(UP,ry);
           axis.set(Math.cos(ry+1.57),0,-Math.sin(ry+1.57));
           o.quaternion.multiply(_hayRoll.setFromAxisAngle(axis,tilt));
-          o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
-          m.setColorAt(k,new T.Color().setScalar(.84+.24*((k*5)%7)/6));
-          parts.push({mesh:m,k,x:px,y:py,z:pz,q:o.quaternion.clone(),sx:1,sy:1,sz:1});
+          /* Reifen fallen unterschiedlich dick aus, sitzen aber dicht an dicht. */
+          const ts=.95+.09*propRnd(bx,bz,s*7.7);
+          o.scale.set(ts,1,ts);o.updateMatrix();m.setMatrixAt(k,o.matrix);
+          m.setColorAt(k,new T.Color().setScalar(.8+.22*propRnd(bx,bz,s*3.3+stack)));
+          parts.push({mesh:m,k,x:px,y:py,z:pz,q:o.quaternion.clone(),sx:ts,sy:1,sz:ts});
           k++;
         }
       }
       if(b.col&&parts.length){b.col.bparts=parts;BARRIER_PARTS.set(b.col,parts);b.col.homeX=b.x;b.col.homeZ=b.z}
     });
-    m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
+    /* Nur die belegten Plätze zeichnen; die restlichen Plätze bleiben leer. */
+    m.count=k;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
   }
 }
@@ -17449,7 +17457,9 @@ function addBarriers(){
        Fahrbahnkante und steht ein Stück auf dem Schotter. Die Ballen werden
        über die Bogenlänge gesetzt, nicht über die Streckenpunkte: nur so
        schließen sie ohne Lücke aneinander an. */
-    const dir=n.dir||1,side=-dir,mid=(n.s+n.e)*.5,gap=RALLY_HAY_LEN*.90;
+    /* Der Abstand bleibt unter dem Ballendurchmesser, damit sich die Ballen
+       berühren und keine Lücke entsteht. */
+    const dir=n.dir||1,side=-dir,mid=(n.s+n.e)*.5,gap=RALLY_HAY_LEN*.70;
     let phase=0;
     for(let i=n.s;i<n.e;i++){
       const a=pts[i],b=pts[i+1];
@@ -17465,10 +17475,10 @@ function addBarriers(){
         /* Kein fester Takt: Ballen stehen mal dichter, mal weiter auseinander
            und leicht versetzt auf dem Schotter. Sonst wirkt die Reihe wie eine
            Perlenkette mit gleichem Abstand. */
-        const jl=lat+(propRnd(a.x,a.y+d,7)-.5)*4.6;
+        const jl=lat+(propRnd(a.x,a.y+d,7)-.5)*2.6;
         const fx=a.x+(b.x-a.x)*t-Math.sin(h)*jl,fz=a.y+(b.y-a.y)*t+Math.cos(h)*jl;
         if(!inRallyClearZone(fx,fz,14))list.push({x:fx,z:fz,h,y:tH(fx,fz),tyre});
-        d+=gap*(.84+.34*propRnd(a.x+a.y,d,8));
+        d+=gap*(.94+.12*propRnd(a.x+a.y,d,8));
       }
       phase=d-seg;
     }
@@ -19311,8 +19321,11 @@ function addRallyCrowds(){
     const rimData=[];
     for(const g of groups){
       const barOff=HW+80;
-      for(let k=0;k<8;k++){
-        const along=(k-3.5)*16.2,x=g.px+Math.cos(g.h)*along-Math.sin(g.h)*g.side*barOff,z=g.py+Math.sin(g.h)*along+Math.cos(g.h)*g.side*barOff;
+      /* 13 statt 8 Ballen und 9,4 statt 16,2 Abstand: die Reihe schließt
+         ohne Lücke aneinander an und bekommt leichte Höhenversätze. */
+      for(let k=0;k<13;k++){
+        const along=(k-6)*9.4,jit=(propRnd(g.px+k,g.py,3)-.5)*2.2;
+        const x=g.px+Math.cos(g.h)*along-Math.sin(g.h)*g.side*barOff-Math.sin(g.h)*jit,z=g.py+Math.sin(g.h)*along+Math.cos(g.h)*g.side*barOff+Math.cos(g.h)*jit;
         rimData.push({x,z,y:tH(x,z),h:g.h});
       }
     }
