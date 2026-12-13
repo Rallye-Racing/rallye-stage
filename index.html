@@ -23359,7 +23359,7 @@ function fxGlow(ic){
     _fxGlowTod=tod;
     const sc=skyU.sc.value,r=Math.round(sc.r*255),g=Math.round(sc.g*255),b=Math.round(sc.b*255);
     _fxGlowEl.style.background='radial-gradient(circle,rgba('+r+','+g+','+b+',.95) 0%,rgba('+r+','+g+','+b+',.35) 4%,rgba('+r+','+g+','+b+',.12) 14%,transparent 40%)';
-    _fxVigEl.style.background='radial-gradient(ellipse at 50% 50%,transparent 54%,'+(tod===2?'rgba(0,2,10,.62)':tod===1?'rgba(24,10,18,.28)':'rgba(10,14,18,.20)')+' 100%)';
+    _fxVigEl.style.background='radial-gradient(ellipse at 50% 50%,transparent 54%,'+(tod===2?'rgba(0,2,10,.52)':tod===1?'rgba(24,10,18,.28)':'rgba(10,14,18,.20)')+' 100%)';
     if(!_fxGrade)c3.style.filter=tod===2?'saturate(1.06) contrast(1.05)':'saturate(1.08) contrast(1.03)';
   }
   if(_fxFrame%2)return;
@@ -23386,7 +23386,7 @@ function fxUpdate(ic){
 }
 let egoDark=0; /* 1 = Nacht im Cockpit: Szene wird deutlich abgedunkelt */
 function lightPreset(t,wx){
-  let L=t===1?{d:sunD[1],c:'#ffae72',s:1.58,h:.78,hs:'#d9a8c6',hg:'#8a5f56'}:t===2?{d:sunD[2],c:'#7f97c9',s:.14,h:.24,hs:'#26345a',hg:'#060a12'}:{d:sunD[0],c:'#ffe7bd',s:wx?1.42:1.86,h:wx?.98:1.02,hs:'#a8c6e2',hg:'#b3946e'};
+  let L=t===1?{d:sunD[1],c:'#ffae72',s:1.58,h:.78,hs:'#d9a8c6',hg:'#8a5f56'}:t===2?{d:sunD[2],c:'#8ea6d4',s:.19,h:.33,hs:'#31436b',hg:'#080d16'}:{d:sunD[0],c:'#ffe7bd',s:wx?1.42:1.86,h:wx?.98:1.02,hs:'#a8c6e2',hg:'#b3946e'};
   if(BI.n==='Alpenpässe'||BI.n==='Hochgebirge'||BI.n==='Berge')L={...L,c:t===2?'#6f86b8':t===1?'#f2b58a':'#dce9f3',hs:t===2?'#22304f':'#b8cbd8',hg:t===2?'#05080e':'#596a76',s:L.s*(t===2?.9:1.08)};
   if(BI.n==='Herbstwald'&&t!==2)L={...L,c:t===1?'#ffae69':'#ffc47a',hs:'#e7b78a',hg:'#785743',s:L.s*1.06};
   if(BI.n==='Küste')L={...L,c:t===2?'#91b8c8':t===1?'#ffc08f':'#ffe0b5',hs:t===2?'#829ca2':t===1?'#dfb99b':'#d7dfd0',hg:t===2?'#48575a':t===1?'#88735f':'#897d65',s:L.s*1.04};
@@ -24549,7 +24549,7 @@ function cockpitBuild(){
   // --- Ego-Scheinwerfer: zwei Spots, die nachts die Straße vor dem Wagen ausleuchten ---
   CK.headLights=[];
   for(const s of[-1,1]){
-    const sp=new T.SpotLight(0xfff1c9,0,320,.42,.5,1.4);
+    const sp=new T.SpotLight(0xfff1c9,0,560,.46,.55,1.4);
     sp.position.set(24.6,10.3,s*4.6);
     sp.target.position.set(190,-8,s*7);
     sp.castShadow=false;
@@ -24679,7 +24679,7 @@ function cockpitUpdate(show){
   if(CK.headLights){
     /* Das Aussenauto hat schon einen eigenen Scheinwerfer (hl). Zwei zusaetzliche
        Spots mit 85 machten die Ego-Ansicht nachts deutlich heller als die Verfolgerkamera. */
-    const hi=typeof tod!=='number'?0:(todNightW*14+todDuskW*5);
+    const hi=typeof tod!=='number'?0:(todNightW*32+todDuskW*12);
     for(const l of CK.headLights)l.intensity+=(hi-l.intensity)*.2;
   }
   cockpitGauge(kmh,CK.rpm,gear);
