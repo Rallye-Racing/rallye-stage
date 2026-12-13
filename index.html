@@ -2338,7 +2338,7 @@ function todClockTick(dt){
    Skript verfügbar ist. */
 let endlessMode=false,endlessRun=false,endlessDist=0,endlessNextChange=0;
 let endlessBestMark=0;
-let endlessTargetBiome=null,endlessTint=null,endlessLineTarget=0,endlessMapBlend=null,endlessMapBlendDoneZone=-1;
+let endlessTargetBiome=null,endlessTint=null,endlessLineTarget=0,endlessMapBlend=null,endlessMapBlendDoneZone=-1,endlessRoadKit=null,endlessStreamBusy=false;
 let endlessTargetColors=null;
 let endlessZones=[],endlessZoneIx=0,endlessMiniAt=0,endlessMiniDist=0;
 /* Etappenrennen werden als eine einzige Endless-Geometrie mit festen Biom-Sektoren gebaut. */
@@ -5183,15 +5183,37 @@ const RALLY_ADS=[
 ];
 // Prüft den Abstand zum tatsächlichen Straßenverlauf, nicht nur zur lokalen
 // Streckenrichtung. So können Schilder auch in engen Bögen nicht auf die Straße rutschen.
+/* Abstand zur Straße über ein Segmentraster. Vorher lief hier bei jedem
+   Requisit eine Schleife über die ganze Strecke; auf der endlosen Strecke
+   wurde das mit jedem Kilometer langsamer. */
+const RCL_CELL=180;
+let rclGrid=new Map(),rclPts=null,rclN=0;
+function rclSync(){
+  if(rclPts!==pts||rclN>pts.length){rclGrid=new Map();rclPts=pts;rclN=0}
+  for(let i=rclN;i<pts.length-1;i++){
+    const a=pts[i],b=pts[i+1];if(!a||!b)continue;
+    const x0=Math.floor(Math.min(a.x,b.x)/RCL_CELL),x1=Math.floor(Math.max(a.x,b.x)/RCL_CELL);
+    const z0=Math.floor(Math.min(a.y,b.y)/RCL_CELL),z1=Math.floor(Math.max(a.y,b.y)/RCL_CELL);
+    for(let cx=x0;cx<=x1;cx++)for(let cz=z0;cz<=z1;cz++){
+      const k=cx+','+cz;let l=rclGrid.get(k);if(!l)rclGrid.set(k,l=[]);l.push(i);
+    }
+  }
+  rclN=pts.length;
+}
 function rallyRoadClearance(x,z,minGap=HW+54){
   if(!pts||pts.length<2)return true;
-  const lim=minGap*minGap;
-  for(let i=0;i<pts.length-1;i++){
-    const a=pts[i],b=pts[i+1];if(!a||!b)continue;
-    const vx=b.x-a.x,vz=b.y-a.y,wx=x-a.x,wz=z-a.y;
-    const den=vx*vx+vz*vz||1,t=Math.max(0,Math.min(1,(wx*vx+wz*vz)/den));
-    const dx=x-(a.x+vx*t),dz=z-(a.y+vz*t);
-    if(dx*dx+dz*dz<lim)return false;
+  rclSync();
+  const lim=minGap*minGap,rad=Math.ceil(minGap/RCL_CELL)+1;
+  const gx=Math.floor(x/RCL_CELL),gz=Math.floor(z/RCL_CELL);
+  for(let ox=-rad;ox<=rad;ox++)for(let oz=-rad;oz<=rad;oz++){
+    const l=rclGrid.get((gx+ox)+','+(gz+oz));if(!l)continue;
+    for(const i of l){
+      const a=pts[i],b=pts[i+1];if(!a||!b)continue;
+      const vx=b.x-a.x,vz=b.y-a.y,wx=x-a.x,wz=z-a.y;
+      const den=vx*vx+vz*vz||1,t=Math.max(0,Math.min(1,(wx*vx+wz*vz)/den));
+      const dx=x-(a.x+vx*t),dz=z-(a.y+vz*t);
+      if(dx*dx+dz*dz<lim)return false;
+    }
   }
   return true;
 }
@@ -5920,10 +5942,13 @@ function genTrack(){
    dadurch schon vor der Grenze in der Landschaft, statt im Moment der Einfahrt
    umzuschalten. */
 const ENDLESS_BLEND=520; /* normaler Endlosmodus */
-/* Länge der frei generierten Endlosstrecke. Sie wird beim Start in einem Stück
-   gebaut, damit während der Fahrt kein Sektorwechsel und kein Ladebildschirm
-   nötig ist. */
-const ENDLESS_RUN_METERS=240000;
+/* Endlos: Die Straße wächst beim Fahren nach. Beim Start wird nur der erste
+   Abschnitt gebaut, damit der Ladebildschirm kurz bleibt. Weit vor dem Ende
+   hängt der Motor den nächsten Abschnitt lautlos an – ohne Ladebildschirm und
+   ohne Sektorwechsel. */
+const ENDLESS_START_METERS=18000;
+const ENDLESS_CHUNK_METERS=12000;
+const ENDLESS_STREAM_AHEAD=5200;
 const ENDURANCE_BIOME_BLEND=1800; /* Langstreckenrennen: langer, sichtbarer Biom-Vorlauf */
 const ENDURANCE_BIOME_END_LEAD=300; /* neuer Look ist 300 m vor Etappenende fertig – vor Ziellinie und Box */
 const ENDURANCE_BIOME_PREVIEW_PTS=Math.ceil(ENDURANCE_BIOME_BLEND/STEP);
@@ -6004,6 +6029,7 @@ function endlessTick(dt){
   if(!endlessRun||state!=='play')return;
   const sp=Math.hypot(car.vx,car.vy);
   endlessDist+=sp*dt;
+  if(!altContinuousRun&&window.endlessStreamTick)window.endlessStreamTick();
   const next=endlessZones[endlessZoneIx+1];
   /* Die Umfärbung hängt an der Strecke, nicht an der Zeit: kurz vor der Grenze
      nimmt die Landschaft die Farben des Bioms an, das dort bereits generiert ist. */
@@ -6176,7 +6202,7 @@ function genEndlessTrack(){
     const avgChicane=545;
     return Math.round(980+turns*(avgStraight+avgArc)+chicanes*avgChicane);
   };
-  const targetPts=Math.max(900,Math.round((hasStagePlan?endlessStagePlan.reduce((a,st)=>a+Math.round(stageMeters(st)/STEP)*STEP,0):ENDLESS_RUN_METERS)/STEP));
+  const targetPts=Math.max(900,Math.round((hasStagePlan?endlessStagePlan.reduce((a,st)=>a+Math.round(stageMeters(st)/STEP)*STEP,0):ENDLESS_START_METERS)/STEP));
   pts=[{x:0,y:0,h:-Math.PI/2}];
   const baseH=-Math.PI/2,maxDev=1.45;
   let h=baseH,lastDir=Math.random()<.5?1:-1,sameDirCount=0;
@@ -6278,26 +6304,7 @@ function genEndlessTrack(){
   }
 
   trackSlopes=new Array(pts.length).fill(0);slopeSm=0;
-  for(const z of endlessZones){
-    const P=ENDLESS_GRADE[z.biome.n]||{a:.09,c:2},len=Math.max(1,z.e-z.s);
-    for(let i=z.s;i<z.e;i++){
-      const u=(i-z.s)/len;
-      let g=P.a*Math.sin(u*Math.PI*2*P.c);
-      /* An den Zonengrenzen auslaufen lassen, damit kein Höhensprung entsteht. */
-      const edge=Math.min(1,(i-z.s)/9,(z.e-1-i)/9);
-      g*=Math.max(0,edge);
-      trackSlopes[i]=Math.max(-2,Math.min(2,Math.round(g/.075)));
-    }
-    /* Rundungsreste ausgleichen: Jede Zone endet auf ihrer Anfangshöhe. */
-    let sum=0;for(let i=z.s;i<z.e;i++)sum+=CT_K[trackSlopes[i]+2];
-    let guard=0;
-    while(sum!==0&&guard++<1600){
-      const i=z.s+8+Math.floor(Math.random()*Math.max(1,len-16));
-      const cur=trackSlopes[i];
-      if(sum>0&&cur>-2){trackSlopes[i]=cur-1;sum+=CT_K[trackSlopes[i]+2]-CT_K[cur+2]}
-      else if(sum<0&&cur<2){trackSlopes[i]=cur+1;sum+=CT_K[trackSlopes[i]+2]-CT_K[cur+2]}
-    }
-  }
+  for(const z of endlessZones)endlessZoneSlopes(z);
   notes=customNotes(pts);straights=customStraights(pts,notes);
   ramps=[];caves=[];caveRocks=[];caveLamps=[];decor=[];
   rallyCrowdSpots=[];rallyBannerSpots=[];rallySponsorFlags=[];rallyArchGates=[];rallyClearZones=[];
@@ -6346,9 +6353,9 @@ function genEndlessTrack(){
       }
     }
   }
-  /* Obergrenze mit der Streckenlänge skaliert, damit die Baumdichte auf der
-     langen Endlosstrecke gleich bleibt. */
-  const treeCap=Math.max(4200,Math.round(ENDLESS_RUN_METERS/1000*70));
+  /* Obergrenze folgt der tatsächlich gebauten Länge: Beim Start ist nur der
+     erste Abschnitt da, der Rest kommt beim Fahren dazu. */
+  const treeCap=Math.max(700,Math.round(pts.length*STEP/1000*70));
   if(trees.length>treeCap){
     for(let i=trees.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=trees[i];trees[i]=trees[j];trees[j]=t}
     trees.length=treeCap;
@@ -6380,6 +6387,104 @@ function genEndlessTrack(){
   notes.sort((a,b)=>a.s-b.s);
   road=new Path2D();pts.forEach((p,i)=>i?road.lineTo(p.x,p.y):road.moveTo(p.x,p.y));
   endlessMiniMap(true);
+}
+/* ===== Endlos ohne Ende =====
+   Die Straße wächst beim Fahren nach. Neue Punkte, Höhen und Biomzonen hängen
+   direkt am bisherigen Ende. Fahrbahn, Bäume und Absperrungen entstehen viele
+   Kilometer voraus; es gibt keinen Sektorwechsel und keinen Ladebildschirm. */
+function endlessDensityScale(z){
+  const len=Math.max(1,z.e-z.s),ref=Math.max(1,Math.round(9000/STEP));
+  return Math.max(.22,Math.min(1,len/ref));
+}
+function endlessZoneSlopes(z){
+  const P=ENDLESS_GRADE[z.biome.n]||{a:.09,c:2},len=Math.max(1,z.e-z.s);
+  for(let i=z.s;i<z.e;i++){
+    const u=(i-z.s)/len;
+    let g=P.a*Math.sin(u*Math.PI*2*P.c);
+    const edge=Math.min(1,(i-z.s)/9,(z.e-1-i)/9);
+    g*=Math.max(0,edge);
+    trackSlopes[i]=Math.max(-2,Math.min(2,Math.round(g/.075)));
+  }
+  /* Rundungsreste ausgleichen: Jede Zone endet auf ihrer Anfangshöhe. */
+  let sum=0;for(let i=z.s;i<z.e;i++)sum+=CT_K[trackSlopes[i]+2];
+  let guard=0;
+  while(sum!==0&&guard++<1600){
+    const i=z.s+8+Math.floor(Math.random()*Math.max(1,len-16));
+    const cur=trackSlopes[i];
+    if(sum>0&&cur>-2){trackSlopes[i]=cur-1;sum+=CT_K[trackSlopes[i]+2]-CT_K[cur+2]}
+    else if(sum<0&&cur<2){trackSlopes[i]=cur+1;sum+=CT_K[trackSlopes[i]+2]-CT_K[cur+2]}
+  }
+}
+function endlessAppendZones(meters){
+  if(!pts.length||!(meters>0))return null;
+  const from=pts.length,target=from+Math.max(2,Math.round(meters/STEP));
+  const sep=HW*3.4,sep2=sep*sep,cell=sep,grid=new Map();
+  let gridLen=0;
+  const syncGrid=()=>{
+    if(gridLen>pts.length){grid.clear();gridLen=0}
+    for(let i=gridLen;i<pts.length;i++){
+      if(i%3)continue;
+      const q=pts[i],k=Math.floor(q.x/cell)+','+Math.floor(q.y/cell);
+      let b=grid.get(k);if(!b)grid.set(k,b=[]);b.push(i);
+    }
+    gridLen=pts.length;
+  };
+  const hits=(x,y,ignore=44)=>{
+    syncGrid();const lim=pts.length-ignore;if(lim<=0)return false;
+    const gx=Math.floor(x/cell),gy=Math.floor(y/cell);
+    for(let ox=-1;ox<=1;ox++)for(let oy=-1;oy<=1;oy++){
+      const b=grid.get((gx+ox)+','+(gy+oy));if(!b)continue;
+      for(const i of b){if(i>=lim)continue;const dx=pts[i].x-x,dy=pts[i].y-y;if(dx*dx+dy*dy<sep2)return true}
+    }
+    return false;
+  };
+  let h=pts[from-1].h,lastDir=Math.random()<.5?1:-1,sameDirCount=0,dev=0;
+  const step=()=>{const p=pts[pts.length-1];pts.push({x:p.x+Math.cos(h)*STEP,y:p.y+Math.sin(h)*STEP,h})};
+  const straight=len=>{
+    const n=Math.max(2,Math.round(len/STEP));
+    for(let i=0;i<n;i++){
+      const p=pts[pts.length-1],nx=p.x+Math.cos(h)*STEP,ny=p.y+Math.sin(h)*STEP;
+      if(pts.length>from+60&&hits(nx,ny))break;
+      pts.push({x:nx,y:ny,h});
+    }
+  };
+  const angList=trackType==='curved'?[0,2.5,2.0,1.5,1.1,0.8,0.55]:trackType==='straight'?[0,1.8,1.3,0.95,0.75,0.6,0.45]:[0,2.4,1.9,1.4,1.0,0.72,0.45];
+  const radList=trackType==='curved'?[0,110,135,175,230,300,360]:trackType==='straight'?[0,150,215,310,400,470,540]:[0,115,140,185,250,350,520];
+  const zones=[];
+  const lastBiome=()=>endlessZones.length?endlessZones[endlessZones.length-1].biome:BI;
+  while(pts.length<target){
+    const start=pts.length;
+    const biome=endlessNextBiome(lastBiome());
+    const zonePts=Math.max(36,Math.round((8600+Math.random()*2200)/STEP));
+    const end=Math.min(target,start+zonePts);
+    straight(180+Math.random()*180);
+    let guard=0;
+    while(pts.length<end&&guard++<3000){
+      const strLen=trackType==='straight'?280+Math.random()*280:trackType==='curved'?90+Math.random()*160:150+Math.random()*240;
+      if(pts.length+Math.round(strLen/STEP)>=end)break;
+      straight(strLen);
+      let sv=1+Math.floor(Math.random()*(angList.length-1));
+      if(sv===1&&Math.random()<.35)sv=2+Math.floor(Math.random()*(angList.length-2));
+      const baseA=angList[sv]*(.88+Math.random()*.24),r=radList[sv];
+      const prefDir=Math.abs(dev)>1.05?(dev>0?-1:1):(sameDirCount>=2?-lastDir:(Math.random()<.62?-lastDir:lastDir));
+      let turned=false;
+      for(const dir of [prefDir,-prefDir]){
+        const room=1.45-dir*dev;if(room<.3)continue;
+        const a=Math.min(baseA,Math.max(.3,room));if(a<.3)continue;
+        const saved=pts.length,savedH=h;
+        const n=Math.max(4,Math.round(a*r/STEP)),dh=dir*a/n;
+        for(let i=0;i<n;i++){h+=dh;step()}
+        const tail=pts[pts.length-1];
+        if(hits(tail.x,tail.y,60)){pts.length=saved;h=savedH;gridLen=Math.min(gridLen,saved);continue}
+        dev+=dir*a;sameDirCount=dir===lastDir?sameDirCount+1:1;lastDir=dir;turned=true;break;
+      }
+      if(!turned)straight(140+Math.random()*160);
+    }
+    while(pts.length<end)step();
+    const z={s:start,e:pts.length,startDist:start*STEP,endDist:pts.length*STEP,biome,stageIndex:-1,stage:null};
+    endlessZones.push(z);zones.push(z);
+  }
+  return zones;
 }
 function endlessMiniMap(force){
   if(!endlessRun||!pts.length)return;
@@ -10613,7 +10718,7 @@ window.start=async function(){
   if(raceStartBusy)return;raceStartBusy=true;
   try{
   clearPauseState();
-  altContinuousRun=false;endlessStagePlan=[];
+  altContinuousRun=false;endlessStagePlan=[];endlessStreamBusy=false;
   pitExitSpot=null;pitBoxMoveAt=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
   endlessRun=!!endlessMode&&!wmActive&&!resDay&&!schoolActive;
   activeQuest=questOffers.find(q=>q.id===selectedQuestId)||null;
@@ -15595,9 +15700,10 @@ function rcEdge(j,s,w,y,K){
   const p=pts[j],o=s>0?(K.kp[j]>1e-5?Math.min(ww,Math.max(ww*.2,.96/K.kp[j])):ww):(K.km[j]>1e-5?Math.min(ww,Math.max(ww*.2,.96/K.km[j])):ww);
   return [p.x-Math.sin(p.h)*s*o,y+(rh[j]||0)+(CSL[j]||0)*(-s*o),p.y+Math.cos(p.h)*s*o];
 }
-function ribbon(w,y,color,every,hFn){
+function ribbon(w,y,color,every,hFn,i0,i1){
   const P=[],I=[],UV=[],NN=[],K=ribbonCurv();let n=0;
-  for(let i=0;i<pts.length-1;i++){
+  const s0=Math.max(0,i0|0),s1=Math.min(pts.length-1,i1===undefined?pts.length-1:i1);
+  for(let i=s0;i<s1;i++){
     if(every&&(i%every[0])>=every[1])continue;
     const a=pts[i],b=pts[i+1];
     for(const p of [a,b]){
@@ -15625,9 +15731,10 @@ function ribbon(w,y,color,every,hFn){
   const mm=new T.Mesh(g,color&&color.isMaterial?color:new T.MeshLambertMaterial({color,side:T.DoubleSide}));
   mm.receiveShadow=true;return splitQuadMesh(mm,192);
 }
-function sideRibbon(offset,width,y,material,offFn,hFn){
+function sideRibbon(offset,width,y,material,offFn,hFn,i0,i1){
   const P=[],I=[],UV=[];let n=0;
-  for(let i=0;i<pts.length-1;i++){
+  const s0=Math.max(0,i0|0),s1=Math.min(pts.length-1,i1===undefined?pts.length-1:i1);
+  for(let i=s0;i<s1;i++){
     const a=pts[i],b=pts[i+1];
     for(const p of [a,b]){
       const nx=-Math.sin(p.h),nz=Math.cos(p.h),side=Math.sign(offset)||1,j=p===a?i:i+1;
@@ -15645,9 +15752,10 @@ function sideRibbon(offset,width,y,material,offFn,hFn){
 /* Schotterbank neben der Fahrbahn: innen an der unebenen Fahrbahnkante,
    aussen am Gelaende. Die Aussenkante folgt dem Boden, damit der Streifen
    nicht als flaches Band ueber der Landschaft schwebt. */
-function vergeRibbon(wIn,wOut,material){
+function vergeRibbon(wIn,wOut,material,i0,i1){
   const P=[],I=[],UV=[],K=ribbonCurv();let n=0;
-  for(let i=0;i<pts.length-1;i++){
+  const s0=Math.max(0,i0|0),s1=Math.min(pts.length-1,i1===undefined?pts.length-1:i1);
+  for(let i=s0;i<s1;i++){
     const a=pts[i],b=pts[i+1];
     for(const s of [-1,1]){
       const q=[];
@@ -17376,11 +17484,12 @@ function pushNearbyBarriers(dt){
     }
   }
 }
-function addBarriers(){
+function addBarriers(fromIdx=0){
   const list=[];
-  rallyBarrierCols.length=0;
+  if(fromIdx<=0)rallyBarrierCols.length=0;
   for(const n of (typeof notes!=='undefined'?notes:[])){
     if(!n.isTight)continue;
+    if(n.e<fromIdx)continue;
     /* Außenseite der Kurve. Die Bande folgt der echten, unruhigen
        Fahrbahnkante und steht ein Stück auf dem Schotter. Die Ballen werden
        über die Bogenlänge gesetzt, nicht über die Streckenpunkte: nur so
@@ -17389,7 +17498,7 @@ function addBarriers(){
        berühren und keine Lücke entsteht. */
     const dir=n.dir||1,side=-dir,mid=(n.s+n.e)*.5,gap=RALLY_HAY_LEN*.70;
     let phase=0;
-    for(let i=n.s;i<n.e;i++){
+    for(let i=Math.max(n.s,fromIdx);i<n.e;i++){
       const a=pts[i],b=pts[i+1];
       if(!a||!b||a.cv||b.cv)continue;
       const seg=Math.hypot(b.x-a.x,b.y-a.y);if(!(seg>.01))continue;
@@ -18409,6 +18518,170 @@ window.setRaceBuildProgress=setRaceBuildProgress;
 window.showRaceBuildLoader=showRaceBuildLoader;
 window.hideRaceBuildLoader=hideRaceBuildLoader;
 window.ensureTrackWorldBuilt=(forceRetry)=>ensureTrackWorldBuilt(!!forceRetry);
+
+function endlessExtendTrack(meters){
+  if(!pts.length)return null;
+  const from=pts.length;
+  const zones=endlessAppendZones(meters);
+  if(!zones||!zones.length)return null;
+  const n=pts.length,ocv=cvk;
+  cvk=new Float32Array(n);
+  for(let i=0;i<Math.min(ocv.length,n);i++)cvk[i]=ocv[i];
+  while(trackSlopes.length<n)trackSlopes.push(0);
+  for(const z of zones)endlessZoneSlopes(z);
+  /* Jede Zone endet auf ihrer Anfangshöhe. Der neue Abschnitt startet deshalb
+     genau auf der Höhe des letzten vorhandenen Punktes – ohne Sprung. */
+  const base=from>0&&rh.length>=from?(rh[from-1]||0):0;
+  rh.length=from;
+  let ah=base;
+  for(let i=from;i<n;i++){ah+=ctK(trackSlopes[i]);rh[i]=ah}
+  const s0=Math.max(0,from-10);
+  for(let pass=0;pass<3;pass++){
+    const src=rh.slice(s0);
+    for(let i=s0+1;i<n;i++){
+      let sum=0,cnt=0;
+      for(let j=Math.max(0,i-8);j<=Math.min(n-1,i+8);j++){sum+=src[j-s0];cnt++}
+      rh[i]=sum/cnt;
+    }
+  }
+  /* Querneigung der neuen Punkte, an die vorhandenen Werte anschließen. */
+  const csOff=HW+170;
+  const raw=new Float32Array(n-from);
+  for(let i=from;i<n;i++){
+    const p=pts[i],nx=-Math.sin(p.h),nz=Math.cos(p.h);
+    const hL=hill(p.x+nx*csOff,p.y+nz*csOff,TGK),hR=hill(p.x-nx*csOff,p.y-nz*csOff,TGK);
+    raw[i-from]=Math.max(-ROAD_TILT_MAX,Math.min(ROAD_TILT_MAX,(hR-hL)/(2*csOff)));
+  }
+  const ocs=CSL;
+  CSL=new Float32Array(n);
+  for(let i=0;i<Math.min(ocs.length,n);i++)CSL[i]=ocs[i];
+  for(let i=from;i<n;i++){
+    let sum=0,cnt=0;
+    for(let q=Math.max(0,i-14);q<=Math.min(n-1,i+14);q++){sum+=(q<from?(CSL[q]||0):raw[q-from]);cnt++}
+    CSL[i]=sum/cnt;
+  }
+  /* Grundrelief-Zellen (baseC) ergänzen. */
+  if(CBG){
+    for(let i=from;i<n;i++){
+      const p=pts[i],k=Math.floor(p.x/240)+','+Math.floor(p.y/240);
+      let c=CBG.get(k);
+      if(!c){CBG.set(k,c={x:p.x,z:p.y,h:rh[i],n:1})}
+      else{c.x=(c.x*c.n+p.x)/(c.n+1);c.z=(c.z*c.n+p.y)/(c.n+1);c.h=(c.h*c.n+rh[i])/(c.n+1);c.n++}
+    }
+  }
+  /* Streckenraster für tH und Freiraum-Masken ergänzen. */
+  for(let i=from;i<n;i++){
+    const p=pts[i],k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;
+    let l=GR.get(k);if(!l)GR.set(k,l=[]);l.push(i);
+  }
+  for(let i=from;i<n;i++){
+    const p=pts[i],cx=Math.floor(p.x/20),cz=Math.floor(p.y/20);
+    for(let a=-6;a<=6;a++)for(let b=-6;b<=6;b++){
+      const d=Math.hypot(a*20,b*20);
+      if(d<=HW+45){const k=(cx+a+5000)*20000+cz+b+5000;M2.add(k);if(d<=HW+14)M1.add(k)}
+    }
+  }
+  /* Biom-Landschaftsformen für die neuen Punkte neu verteilen. */
+  try{buildBiomeRelief()}catch(e){}
+  /* Kurvennotizen und Geraden für die neuen Punkte. */
+  const noteOff=from-1;
+  for(const q of customNotes(pts.slice(noteOff))){q.s+=noteOff;q.e+=noteOff;notes.push(q)}
+  notes.sort((a,b)=>a.s-b.s);
+  straights=customStraights(pts,notes);
+  if(road){for(let i=from;i<n;i++)road.lineTo(pts[i].x,pts[i].y)}
+  else{road=new Path2D();pts.forEach((p,i)=>i?road.lineTo(p.x,p.y):road.moveTo(p.x,p.y))}
+  trackLen=n*STEP;
+  pts._cd=null;
+  endlessZoneGrid=null;
+  const zc=endlessZones[endlessZoneIx];
+  endlessNextChange=(endlessZoneIx<endlessZones.length-1&&zc)?zc.endDist:1e9;
+  return {from,zones};
+}
+async function endlessBuildChunk(from){
+  const token=world;
+  const alive=()=>!!world&&world===token&&endlessRun;
+  if(!alive())return;
+  const zones=endlessZones.filter(z=>z.s>=from);
+  if(!zones.length)return;
+  /* 1. Fahrbahn, Randstreifen und Linien */
+  try{
+    const kit=endlessRoadKit;if(!kit)return;
+    world.add(vergeRibbon(roadHalfWidth,roadVergeWidth,kit.edge,from-1));
+    world.add(ribbon(roadHalfWidth,.15,kit.road,null,(j,s)=>-(CSL[j]||0)*roadHalfWidth(j,s)*s,from-1));
+    const lineOff=(j,s)=>Math.max(4,roadHalfWidth(j,s)-3.4);
+    world.add(sideRibbon(1,2.0,.28,kit.lineMat,lineOff,(j,s)=>-(CSL[j]||0)*lineOff(j,s)*s,from-1));
+    world.add(sideRibbon(-1,2.0,.28,kit.lineMat,lineOff,(j,s)=>-(CSL[j]||0)*lineOff(j,s)*s,from-1));
+    if(kit.center)world.add(ribbon(2.2,.31,kit.center,[6,3],null,from-1));
+    world.updateMatrixWorld(true);
+  }catch(e){console.warn('Endlos-Fahrbahn',e)}
+  await nextBuildFrame();
+  /* 2. Bäume, Felsen, Büsche und Blumen je Zone */
+  for(const z of zones){
+    if(!alive())return;
+    const b=z.biome;if(!b)continue;
+    if(!b.noTrees){
+      const dens=Math.max(.05,b.dens||.2),rm=b.rm||1,tl=[];
+      for(let i=z.s+5;i<z.e-5;i+=2){
+        const p=pts[i];
+        for(const sd of [-1,1]){
+          if(Math.random()>dens*1.8)continue;
+          const near=HW+100+Math.random()*300,along=(Math.random()-.5)*80;
+          for(let c=0;c<2;c++){
+            const off=c?near+60+Math.pow(Math.random(),.7)*560:near;
+            const al=along+(Math.random()-.5)*(c?110:0);
+            const tx=p.x-Math.sin(p.h)*sd*off+Math.cos(p.h)*al,ty=p.y+Math.cos(p.h)*sd*off+Math.sin(p.h)*al;
+            if(roadClearance(tx,ty,i)<=HW+12)continue;
+            tl.push({x:tx,y:ty,r:(15+Math.random()*13)*rm,f:Math.random()<.38?1:0});
+          }
+        }
+      }
+      const treeList=tl.filter(t=>t.f),rockList=tl.filter(t=>!t.f&&!inPool(t.x,t.y));
+      if(treeList.length){
+        const fcol=col((b.fDeco&&b.fDeco[0])||'#2f6e4a'),s3=styleOf3(b);
+        try{if(BIOME3[s3])biomeTrees(s3,b,treeList,fcol);else stdTrees(treeList,b,fcol)}catch(e){console.warn('Endlos-Bäume',e)}
+      }
+      if(rockList.length){
+        const rock=new T.DodecahedronGeometry(1,0);rock.translate(0,.3,0);
+        try{
+          const rocksMesh=await instAsync(rock,col(rockHexOf(b)),rockList,.5,.7);
+          if(!alive())return;
+          world.add(rocksMesh);
+        }catch(e){console.warn('Endlos-Felsen',e)}
+        addSolidList(rockList,.62,3.5,'Fels');
+      }
+      await nextBuildFrame();
+      if(!alive())return;
+    }
+    const prevBI=BI;
+    BI=b;scatSpan=[z.s,z.e];scatScale=endlessDensityScale(z);scatBiomeRamp=null;
+    const fcol=col((b.fDeco&&b.fDeco[0])||'#2f6e4a'),s3=styleOf3(b),kd=kdOf(b);
+    try{if(BIOME3[s3])biomeDeco(s3,fcol,kd);else stdDeco(fcol,kd)}catch(e){console.warn('Endlos-Deko',e)}
+    finally{BI=prevBI;scatSpan=null;scatScale=1;scatBiomeRamp=null}
+    await nextBuildFrame();
+  }
+  if(!alive())return;
+  /* 3. Absperrungen und Kollisionen */
+  try{addBarriers(from)}catch(e){console.warn('Endlos-Banden',e)}
+  try{buildSolidGrid()}catch(e){}
+  try{world.updateMatrixWorld(true);R.shadowMap.needsUpdate=true}catch(e){}
+}
+function endlessStreamTick(){
+  if(endlessStreamBusy||!endlessRun||altContinuousRun||!world||state!=='play')return;
+  const remain=(pts.length-1)*STEP-endlessDist;
+  if(remain>ENDLESS_STREAM_AHEAD)return;
+  endlessStreamBusy=true;
+  const token=world;
+  setTimeout(()=>{
+    let res=null;
+    try{
+      if(world!==token||!endlessRun){endlessStreamBusy=false;return}
+      res=endlessExtendTrack(ENDLESS_CHUNK_METERS);
+    }catch(e){console.warn('Endlos-Strecke verlängern',e);endlessStreamBusy=false;return}
+    if(!res){endlessStreamBusy=false;return}
+    endlessBuildChunk(res.from).catch(e=>console.warn('Endlos-Streckendeko',e)).finally(()=>{endlessStreamBusy=false});
+  },0);
+}
+window.endlessStreamTick=endlessStreamTick;
 function addScenicHouses(){
   // Kleine, biomtypische Siedlungen mit mehreren Haus-Silhouetten statt einer
   // einzigen wiederholten Standardhütte. Objekte stehen bewusst näher an der Strecke,
@@ -19681,7 +19954,7 @@ window.updateResearchGateModelStatus=function(g,ok){
 async function build(){
   // Shaderprogramme werden pro Biom einmal vorgewärmt und danach vom Renderer wiederverwendet.
   shadersWarm=shadersWarmBiomes.has((endlessRun?'endless':(BI&&BI.n?BI.n:'default'))+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open'));
-  endlessTint=null;endlessMapBlend=null;endlessMapBlendDoneZone=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
+  endlessTint=null;endlessRoadKit=null;endlessMapBlend=null;endlessMapBlendDoneZone=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
   researchGateVisualGroup=null;
   cameraBlockers=[];
   if(world){
@@ -19717,15 +19990,18 @@ async function build(){
    if(desert){roadMat.emissive=new T.Color('#3e2810');roadMat.emissiveIntensity=.045;}
   world.add(ribbon(roadHalfWidth,.15,roadMat,null,(j,s)=>-(CSL[j]||0)*roadHalfWidth(j,s)*s));
   const endlessLineMats=[];
+  let endlessLineMat=null,endlessCenterMat=null;
   const lineTint=c=>{const lm=new T.MeshLambertMaterial({color:c,transparent:!!endlessRun,opacity:(endlessRun&&!BI.asphalt)?0:1});if(endlessRun)endlessLineMats.push(lm);return lm};
   if(BI.asphalt||endlessRun){
-    const lineMat=lineTint(BI.n==='Vulkan'?'#d5a18a':'#e9e7d8');
+    const lineMat=endlessLineMat=lineTint(BI.n==='Vulkan'?'#d5a18a':'#e9e7d8');
     const lineOff=(j,s)=>Math.max(4,roadHalfWidth(j,s)-3.4);
     world.add(sideRibbon(1,2.0,.28,lineMat,lineOff,(j,s)=>-(CSL[j]||0)*lineOff(j,s)*s));
     world.add(sideRibbon(-1,2.0,.28,lineMat,lineOff,(j,s)=>-(CSL[j]||0)*lineOff(j,s)*s));
-    world.add(ribbon(2.2,.31,lineTint('#e8e8d0'),[6,3]));
+    endlessCenterMat=lineTint('#e8e8d0');
+    world.add(ribbon(2.2,.31,endlessCenterMat,[6,3]));
   }
   if(endlessRun)endlessTint={gnd:gnd.material,road:roadMat,edge:edgeRibbonMat,lines:endlessLineMats,groundBiome:BI.n};
+  if(endlessRun&&!altContinuousRun)endlessRoadKit={road:roadMat,edge:edgeRibbonMat,lineMat:endlessLineMat,center:endlessCenterMat,lines:endlessLineMats};
   world.add(finish(FI));
   pitRig=null;pitRigPts=null;try{if(pitBoxWanted()){pitRigPts=pts;world.add(buildPitBox())}}catch(e){console.warn('Boxenanlage',e)}
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
@@ -19764,7 +20040,7 @@ async function build(){
        for(const z of endlessZones){
          const b3=z.biome||BI,preview=altContinuousRun&&z.stageIndex>0?ENDURANCE_BIOME_PREVIEW_PTS:0,span=[Math.max(3,z.s-preview),Math.min(pts.length-6,z.e)];
          if(span[1]<=span[0])continue;
-         scatSpan=span;scatScale=Math.max(.06,Math.min(1,((z.e-z.s)+preview*.5)/ztot));scatBiomeRamp=preview?{start:z.s-preview,end:z.s}:null;
+         scatSpan=span;scatScale=altContinuousRun?Math.max(.06,Math.min(1,((z.e-z.s)+preview*.5)/ztot)):endlessDensityScale(z);scatBiomeRamp=preview?{start:z.s-preview,end:z.s}:null;
          const fcol=col((b3.fDeco&&b3.fDeco[0])||'#2f6e4a'),s3=styleOf3(b3),prevB=BI;
          /* BI und Bodenart muessen die der Zone sein, sonst bekommen alle Zonen
             Farben, Blumen und Felsen des Startbioms. */
@@ -19790,7 +20066,7 @@ async function build(){
       const preview=altContinuousRun&&z.stageIndex>0?ENDURANCE_BIOME_PREVIEW_PTS:0,lo=Math.max(3,z.s-preview),hi=Math.min(pts.length-8,z.e);
       if(hi-lo<12)continue;
       const prevBI=BI;
-      BI=zb;propSpan=[lo,hi];propScale=Math.max(.06,Math.min(1,((z.e-z.s)+preview*.5)/ztot));propBiomeRamp=preview?{start:z.s-preview,end:z.s}:null;
+      BI=zb;propSpan=[lo,hi];propScale=altContinuousRun?Math.max(.06,Math.min(1,((z.e-z.s)+preview*.5)/ztot)):endlessDensityScale(z);propBiomeRamp=preview?{start:z.s-preview,end:z.s}:null;
       try{addBiomeLandmarks()}catch(e){console.warn('Biom-Objekte',e)}
       try{addBiomeSignatureProps()}catch(e){console.warn('Biom-Wahrzeichen',e)}
       try{addMicroLandscapeProps()}catch(e){console.warn('Kleine Landschaftsdetails',e)}
