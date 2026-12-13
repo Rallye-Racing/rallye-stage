@@ -230,8 +230,8 @@ body.play #revBtn{display:block}
 #big.go{animation:pulse .9s ease-out}
 @keyframes pulse{0%{opacity:1;transform:translate(-50%,-50%) scale(1.3)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(.9)}}
 #hitFx{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,120,70,.05) 8%,rgba(226,52,24,.6) 58%,rgba(126,10,5,.96) 100%)}
-#hitFx.on{animation:hitpulse .82s ease-out}
-@keyframes hitpulse{0%{opacity:1}24%{opacity:.82}58%{opacity:.42}100%{opacity:0}}
+#hitFx.on{animation:hitpulse var(--hd,.82s) ease-out}
+@keyframes hitpulse{0%{opacity:var(--hk,1)}24%{opacity:calc(var(--hk,1)*.82)}58%{opacity:calc(var(--hk,1)*.42)}100%{opacity:0}}
 #toast{position:absolute;left:50%;top:34%;transform:translateX(-50%);font-size:26px;color:#fff4e0;background:rgba(16,24,18,.82);padding:6px 18px;border-radius:99px;border:1px solid rgba(255,184,46,.45);box-shadow:0 10px 28px rgba(0,0,0,.5);text-shadow:0 2px 6px rgba(0,0,0,.7);opacity:0;white-space:nowrap}
 #toast.go{animation:tp 1.3s ease-out}
 @keyframes tp{0%{opacity:0;transform:translateX(-50%) translateY(8px) scale(.92)}14%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}72%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.96)}}
@@ -10666,8 +10666,16 @@ function fmt(s){const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padSta
    ohne dass eine Sekunde kürzer wird. fmt() bleibt für alle anderen Stellen. */
 function fmtCs(s){const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(2)}
 function toast(m){const e=$('toast');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
-/* Roter Randblitz beim Aufprall – reine Compositor-Animation, kein Text. */
-function crashFlash(){const e=document.getElementById('hitFx');if(!e)return;e.classList.remove('on');void e.offsetWidth;e.classList.add('on')}
+/* Roter Randblitz beim Aufprall – reine Compositor-Animation, kein Text.
+   k = Härte 0..1: ein Streifer blitzt kurz und schwach, ein harter Einschlag
+   voll und lang. */
+function crashFlash(k){
+  const e=document.getElementById('hitFx');if(!e)return;
+  const h=k==null?1:Math.max(0,Math.min(1,Number(k)));if(!isFinite(h))return;
+  e.style.setProperty('--hk',(h*h).toFixed(3));
+  e.style.setProperty('--hd',(.5+.45*h).toFixed(2)+'s');
+  e.classList.remove('on');void e.offsetWidth;e.classList.add('on');
+}
 function big(m){const e=$('big');e.textContent=m;e.className='';void e.offsetWidth;e.className='go'}
 
 let raceStartBusy=false;
@@ -12192,11 +12200,13 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     /* Aufprall sichtbar machen: Staub und Funken am Einschlagpunkt, roter
        Randblitz, Kamera-Ruck und Karosserie-Stoß. Kein Text mit Schaden oder
        Verursacher – die Wirkung soll die Rückmeldung tragen. */
-    const _cf=Math.cos(car.a),_sf=Math.sin(car.a),_hs=hitSide||0;
+    const _cf=Math.cos(car.a),_sf=Math.sin(car.a),_hs=hitSide||0,_hard=Math.max(0,Math.min(1,.18+impactSpd/520));
     const _hx=car.x+_cf*18-_sf*_hs*16,_hz=car.y+_sf*18+_cf*_hs*16;
     try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(_hx,_hz,impactSpd,isWall,_hs)}catch(e){}
-    crashFlash();
-    for(let _k=0;_k<20;_k++)fx.push({x:_hx,y:_hz,vx:(Math.random()-.5)*200,vy:(Math.random()-.5)*200,col:isWall&&_k%3===0?'#ffd45a':'#b8a58a',sz:2.4+Math.random()*3,life:.4+Math.random()*.45});
+    crashFlash(_hard);
+    /* Funken und Staub am Einschlagpunkt: Menge, Tempo und Größe folgen der Härte. */
+    const _spk=Math.round(8+18*_hard),_spv=110+300*_hard;
+    for(let _k=0;_k<_spk;_k++)fx.push({x:_hx,y:_hz,vx:(Math.random()-.5)*_spv,vy:(Math.random()-.5)*_spv,col:isWall&&_k%3===0?'#ffd45a':'#b8a58a',sz:(1.8+2.6*_hard)*(.7+Math.random()*.7),life:.35+Math.random()*.45});
 
     let lostWheel = false;
     const currentMissing = 4 - (car.wheels[0]+car.wheels[1]+car.wheels[2]+car.wheels[3]);
@@ -12369,7 +12379,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
           sndEvent('crash',Math.max(4,Math.round(spdNow/12)));
           try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(softHit.px,softHit.py,Math.min(240,spdNow),false,0)}catch(e){}
           crashDebris(softHit.px,softHit.py,softHit.dx/sd,softHit.dy/sd,Math.min(spdNow,200),false);
-          if(spdNow>70)crashFlash();
+          if(spdNow>70)crashFlash(.15+(spdNow-70)/450);
         }
         const dmg=spdNow>25?Math.max(1,Math.min(4,Math.round((1+spdNow/130)*st.dmgMult))):0;
         if(dmg>0){
@@ -22521,7 +22531,7 @@ function crashFx3d(px,pz,power,wall,side){
     }
   }
   if(p>110)partSpawn(px,py,pz,p);
-  crashFxS.shake=Math.max(crashFxS.shake,Math.min(1,p/300));
+  crashFxS.shake=Math.max(crashFxS.shake,Math.min(1.25,p/380));
   crashFxS.jolt=Math.max(crashFxS.jolt,.55);
   crashFxS.pitch=Math.min(.085,p/2600)*(wall?1:.65);
   crashFxS.roll=Math.max(-1,Math.min(1,side||0))*Math.min(.075,p/3200);
