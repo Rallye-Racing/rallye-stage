@@ -306,6 +306,9 @@ th{color:var(--accent);background:rgba(0,0,0,.32);font-weight:700;text-transform
 #tc .wheel .wsvg{position:absolute;left:50%;top:50%;height:min(100%,min(42vw,calc(220px*var(--ui))));aspect-ratio:1;transform:translate(-50%,-50%) rotate(var(--rot,0deg));transition:transform .11s cubic-bezier(.22,.75,.35,1);filter:drop-shadow(0 8px 12px rgba(0,0,0,.62));pointer-events:none}
 #tc .wheel button{position:relative;flex:1;width:auto;height:100%;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:0;color:transparent;-webkit-tap-highlight-color:transparent}
 #tc .wheel button[data-t="l"]{border-radius:40px 0 0 40px}#tc .wheel button[data-t="r"]{border-radius:0 40px 40px 0}
+#tc .wheel button[data-t]:after{content:"◀";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:700 calc(26px*var(--ui))/1 "Chakra Petch",system-ui,sans-serif;color:rgba(255,255,255,.9);text-shadow:0 2px 7px rgba(0,0,0,.9);opacity:.85;pointer-events:none}
+#tc .wheel button[data-t="r"]:after{content:"▶"}
+#tc .wheel button.on:after{opacity:1;color:#ffd28a}
 #tc .wheel button.on{background:rgba(255,184,46,.12)}
 #tc button.real{width:min(19vw,calc(102px*var(--ui)));border:0;background:transparent;box-shadow:none;padding:0;font-size:0;-webkit-tap-highlight-color:transparent}
 #tc button.real svg{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 8px 10px rgba(0,0,0,.62));transition:filter .12s ease,transform .12s ease;pointer-events:none}
@@ -2109,52 +2112,21 @@ function releaseTouchControl(pointerId){
   const stillHeld=Array.from(activeTouchPointers.values()).some(el=>el===b);
   if(!stillHeld)touch[k]=0;
   b.classList.toggle('on',!!touch[k]);
+  const wh=b.closest('.wheel');if(wh)wh.style.setProperty('--rot',(touch.r?55:touch.l?-55:0)+'deg');
 }
 document.querySelectorAll('#tc [data-t]').forEach(b=>{
   const k=b.dataset.t;
+  /* Zwei Lenkknöpfe: linke Radhälfte lenkt voll links, rechte voll rechts. */
+  const rot=()=>{const wh=b.closest('.wheel');if(wh)wh.style.setProperty('--rot',(touch.r?55:touch.l?-55:0)+'deg')};
   b.addEventListener('pointerdown',e=>{
-    /* Das Lenkrad liest den Finger selbst und stufenlos (siehe unten). */
-    if(k==='l'||k==='r')return;
     if(e.pointerType==='mouse'&&e.button!==0)return;
     e.preventDefault();
-    activeTouchPointers.set(e.pointerId,b);touch[k]=1;b.classList.add('on');noteInputSource('touch');
+    activeTouchPointers.set(e.pointerId,b);touch[k]=1;b.classList.add('on');rot();noteInputSource('touch');
     try{b.setPointerCapture(e.pointerId)}catch(_){}
   });
   b.addEventListener('contextmenu',e=>e.preventDefault());
   b.addEventListener('lostpointercapture',e=>releaseTouchControl(e.pointerId));
 });
-/* Analoges Lenkrad: Der Lenkwert kommt aus dem Abstand des Fingers zur
-   Radmitte. Nah an der Mitte tippen lenkt wenig, weiter außen lenkt stärker.
-   Die Richtung gibt die Seite (links/rechts) an. Der Wert bleibt beim Gleiten
-   erhalten, darum lenkt das Auto stufenlos. */
-(function(){
-  const wh=document.querySelector('#tc .wheel');if(!wh)return;
-  let pid=null;
-  const wheelAngle=v=>wh.style.setProperty('--rot',(v*55).toFixed(1)+'deg');
-  const setFromEvent=e=>{
-    const r=wh.getBoundingClientRect();if(!r.width)return;
-    const rx=r.width*.5,ry=r.height*.5;
-    let dx=(e.clientX-(r.left+rx))/rx;
-    let dy=(e.clientY-(r.top+ry))/ry;
-    dx=Math.max(-1,Math.min(1,dx));dy=Math.max(-1,Math.min(1,dy));
-    /* Stärke aus dem Abstand zur Mitte (0 = Mitte, 1 = Rand). */
-    const rad=Math.min(1,Math.hypot(dx,dy));
-    const dead=.08,mag=rad<=dead?0:(rad-dead)/(1-dead);
-    /* Richtung aus der Seite. Ganz nah an der Mittellinie bleibt es neutral. */
-    const dir=Math.abs(dx)<.06?0:Math.sign(dx);
-    const v=dir*mag;
-    touch.steer=v;wheelAngle(v);wh.classList.toggle('on',Math.abs(v)>.02);
-  };
-  const end=e=>{if(e&&e.pointerId!==pid)return;pid=null;touch.steer=0;wheelAngle(0);wh.classList.remove('on')};
-  wh.addEventListener('pointerdown',e=>{
-    if(pid!==null)return;
-    if(e.pointerType==='mouse'&&e.button!==0)return;
-    e.preventDefault();pid=e.pointerId;setFromEvent(e);noteInputSource('touch');
-    try{wh.setPointerCapture(e.pointerId)}catch(_){}
-  });
-  wh.addEventListener('pointermove',e=>{if(e.pointerId===pid)setFromEvent(e)});
-  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>wh.addEventListener(t,end));
-})();
 window.addEventListener('pointerup',e=>releaseTouchControl(e.pointerId),{passive:true});
 window.addEventListener('pointercancel',e=>releaseTouchControl(e.pointerId),{passive:true});
 window.addEventListener('blur',()=>{for(const id of Array.from(activeTouchPointers.keys()))releaseTouchControl(id)});
