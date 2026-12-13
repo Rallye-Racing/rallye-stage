@@ -12374,13 +12374,17 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
         /* Frontal (hf~1) bremst stark, streifend (hf~0) behaelt das Auto Tempo und rutscht entlang. */
         const hf=Math.abs(nx*c+ny*s),tf=.95-.36*hf*(impactSpd/(impactSpd+140)),crumple=1-.16*hf*Math.min(1,impactSpd/320);
         car.vx=(vN*nx+txv*tf)*crumple;car.vy=(vN*ny+tyv*tf)*crumple;
-        if(hit.ob)pushBarrierProps(hit.ob,nx,ny,impactSpd);
+        /* Die Absperrung liegt in einem anderen Modulteil: nur über den Haken
+           erreichbar. Ohne ihn wirft die Zeile einen Fehler, und der Rest der
+           Aufprallfolge (Schaden, Ton, Blitz) wird nie ausgeführt. */
+        try{if(hit.ob&&window.rallyPushBarrier)window.rallyPushBarrier(hit.ob,nx,ny,impactSpd)}catch(e){}
         crashSpinKick(nx,ny,impactSpd);crashDebris(hit.px+(hit.wall?0:-nx*hit.r*.5),hit.py+(hit.wall?0:-ny*hit.r*.5),nx,ny,impactSpd,hit.wall);
         const carSide=((-s)*(-nx)+c*(-ny))>=0?1:-1;
         applyImpactDamage(hit.kind,impactSpd,carSide,hit.wall);
         if(hit.wall&&Math.random()<.55)fx.push({x:hit.px,y:hit.py,vx:nx*18+(Math.random()-.5)*35,vy:ny*18+(Math.random()-.5)*35,col:'#ffd45a',sz:2.8,life:.24});
         else if(Math.random()<.7)fx.push({x:car.x,y:car.y,vx:nx*16+(Math.random()-.5)*30,vy:ny*16+(Math.random()-.5)*30,col:'#b8a58a',sz:3+Math.random()*2,life:.28});
       }else if(softHit&&softCd<=0&&state==='play'){
+
         // Durchfahren statt Anstoßen: spürbarer Tempo- und kleiner Zustandsverlust.
         softCd=.55;
         const spdNow=Math.hypot(car.vx,car.vy);
@@ -12405,6 +12409,9 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
       }
     }
   }
+
+  /* Leichte Absperrung mitschieben (Ballen, Reifenstapel). */
+  try{if(window.rallyBarrierTick)window.rallyBarrierTick(dt)}catch(e){}
 
   /* Hangneigung neben der Strecke. Zwei Stufen:
      1) Ab etwa 20 Grad zieht die Schwerkraft hangabwärts. Der Wagen verliert
@@ -17239,7 +17246,18 @@ function addRivers(){
    nicht auf dem Asphalt stehen. Ein Treffer schiebt sie ein Stück weg
    (pushBarrierProps). */
 const RALLY_HAY_R=6.2,RALLY_HAY_LEN=12.4,RALLY_TYRE_R=4.0,RALLY_TYRE_H=2.9,RALLY_TYRE_N=4;
-let _barrierMatrixObj=null;
+/* Fester Pseudo-Zufall aus der Lage: gleiche Stelle = gleicher Wert, damit ein
+   Streckenneuaufbau die Absperrung nicht jedes Mal anders aussehen lässt. */
+function propRnd(x,z,s){const v=Math.sin((x||0)*127.1+(z||0)*311.7+(s||0)*74.7)*43758.5453;return v-Math.floor(v)}
+/* Ballen und Reifenstapel brauchen ihre Instanz-Indizes beim Wegstoßen.
+   Die Map hält sie auch dann, wenn ein Kollider keinen Verweis bekommt. */
+const BARRIER_PARTS=new Map();
+function barrierPartsOf(ob){
+  if(!ob)return null;
+  if(ob.bparts&&ob.bparts.length)return ob.bparts;
+  return BARRIER_PARTS.get(ob)||null;
+}
+let _barrierMatrixObj=null,_barrierMissWarn=false;
 let _strawSideTex=null,_strawCapTex=null,_tyreTex=null,_hayGeo=null,_tyreGeo=null;
 /* Stroh: Halme laufen um den Ballen, dunkle Netzbahnen quer dazu. */
 function strawSideTexture(){
@@ -17312,21 +17330,23 @@ function addRallyBarrierProps(list){
       new T.MeshLambertMaterial({map:strawCapTexture()})
     ],hay.length);
     hay.forEach((b,i)=>{
-      /* Jeder Ballen bekommt einen eigenen Faktor: etwas andere Größe, eine
-         leichte Drehung um die eigene Längsachse und ein kleiner Versatz im
-         Winkel. So wirkt die Reihe gewachsen und nicht kopiert. */
-      const f1=Math.sin(i*1.7+(b.x||0)*.021),f2=Math.sin(i*2.3+(b.z||0)*.017),f3=Math.sin(i*.91+(b.x||0)*.013);
-      const sc=1+.028*f1,len=1.02+.028*f2;
-      const h=(b.h||0)+.05*f3;
-      const hx=Math.cos(h),hz=Math.sin(h),half=RALLY_HAY_LEN*len*.5;
-      const y0=tH(b.x-hx*half,b.z-hz*half),y1=tH(b.x+hx*half,b.z+hz*half);
-      axis.set(hx,(y1-y0)/RALLY_HAY_LEN,hz).normalize();
-      o.position.set(b.x,(y0+y1)/2+RALLY_HAY_R*sc*.92,b.z);
+      /* Rundballen stehen aufrecht: die Zylinderachse zeigt nach oben, nicht
+         entlang der Strecke. Nur eine leichte Neigung, eine eigene Drehung und
+         etwas andere Maße unterscheiden die Ballen. */
+      const f1=propRnd(b.x,b.z,1),f2=propRnd(b.x,b.z,2),f3=propRnd(b.x,b.z,3);
+      const sc=.975+.055*f1,hi=.965+.07*f2;
+      const lean=.03+.045*f3,la=f3*6.283;
+      axis.set(Math.cos(la)*lean,1,Math.sin(la)*lean).normalize();
+      const gy=tH(b.x,b.z),hy=RALLY_HAY_LEN*hi*.5;
+      o.position.set(b.x,gy+hy*.97,b.z);
       o.quaternion.setFromUnitVectors(UP,axis);
-      o.quaternion.multiply(_hayRoll.setFromAxisAngle(UP,.09*f1));
-      o.scale.set(sc,len,sc);o.updateMatrix();m.setMatrixAt(i,o.matrix);
+      o.quaternion.multiply(_hayRoll.setFromAxisAngle(UP,6.283*f1));
+      o.scale.set(sc,hi,sc);o.updateMatrix();m.setMatrixAt(i,o.matrix);
       m.setColorAt(i,new T.Color().setScalar(.9+.14*((i*3)%5)/4));
-      if(b.col){b.col.bparts=[{mesh:m,k:i,x:b.x,y:o.position.y,z:b.z,q:o.quaternion.clone(),sx:sc,sy:len,sz:sc}];b.col.homeX=b.x;b.col.homeZ=b.z}
+      if(b.col){
+        const prt=[{mesh:m,k:i,x:b.x,y:o.position.y,z:b.z,q:o.quaternion.clone(),sx:sc,sy:hi,sz:sc}];
+        b.col.bparts=prt;BARRIER_PARTS.set(b.col,prt);b.col.homeX=b.x;b.col.homeZ=b.z;
+      }
     });
     m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
@@ -17336,24 +17356,33 @@ function addRallyBarrierProps(list){
     const m=new T.InstancedMesh(barrierTyreGeometry(),new T.MeshLambertMaterial({map:tyreTexture()}),tyres.length*per);
     let k=0;
     tyres.forEach((b,j)=>{
-      const parts=b.col?[]:null,h=b.h||0;
+      const parts=[],h=b.h||0;
       /* Drei Stapel je Stelle: Damit schließt die Reifenreihe ohne Lücke an
-         die nächste Stelle an, statt nur zwei einzelne Türme zu setzen. */
+         die nächste Stelle an, statt nur zwei einzelne Türme zu setzen.
+         Der Abstand der Stapel ist nicht überall gleich: jeder Platz bekommt
+         seinen eigenen Versatz, sonst sieht die Reihe aus wie gestanzt. */
+      const sp=RALLY_TYRE_R*2.12*(.9+.26*propRnd(b.x,b.z,4));
       for(let stack=0;stack<3;stack++){
-        const off=(stack-1)*RALLY_TYRE_R*2.12;
-        const bx=b.x+Math.cos(h)*off,bz=b.z+Math.sin(h)*off;
+        const off=(stack-1)*sp+(propRnd(b.x,b.z,5+stack)-.5)*2.2;
+        const bx=b.x+Math.cos(h)*off+(propRnd(b.x,b.z,9+stack)-.5)*1.6;
+        const bz=b.z+Math.sin(h)*off+(propRnd(b.x,b.z,12+stack)-.5)*1.6;
         const gy=tH(bx,bz);
         for(let s=0;s<RALLY_TYRE_N;s++){
-          const px=bx+Math.cos(j*1.7+s*.9+stack)*.3,pz=bz+Math.sin(j*1.3+s*1.1+stack)*.3;
-          const py=gy+RALLY_TYRE_H*(.5+s*.94),ry=h+.18*stack+s*.55+(j%2)*.3+(stack-1)*.21;
-          o.position.set(px,py,pz);o.quaternion.setFromAxisAngle(UP,ry);
+          const px=bx+(propRnd(bx,bz,s*3.1)-.5)*1.1,pz=bz+(propRnd(bz,bx,s*2.7)-.5)*1.1;
+          const py=gy+RALLY_TYRE_H*(.5+s*.93)+(propRnd(bx,bx,s)-.5)*.16;
+          const ry=h+(propRnd(b.x,b.z,s*1.9+stack)*12.56)+(stack-1)*.19;
+          const tilt=(propRnd(bx,bz,s*5.3)-.5)*.05;
+          o.position.set(px,py,pz);
+          o.quaternion.setFromAxisAngle(UP,ry);
+          axis.set(Math.cos(ry+1.57),0,-Math.sin(ry+1.57));
+          o.quaternion.multiply(_hayRoll.setFromAxisAngle(axis,tilt));
           o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(k,o.matrix);
           m.setColorAt(k,new T.Color().setScalar(.84+.24*((k*5)%7)/6));
-          if(parts)parts.push({mesh:m,k,x:px,y:py,z:pz,q:o.quaternion.clone(),sx:1,sy:1,sz:1});
+          parts.push({mesh:m,k,x:px,y:py,z:pz,q:o.quaternion.clone(),sx:1,sy:1,sz:1});
           k++;
         }
       }
-      if(parts&&parts.length){b.col.bparts=parts;b.col.homeX=b.x;b.col.homeZ=b.z}
+      if(b.col&&parts.length){b.col.bparts=parts;BARRIER_PARTS.set(b.col,parts);b.col.homeX=b.x;b.col.homeZ=b.z}
     });
     m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
     m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.userData.noChunk=true;world.add(m);
@@ -17362,16 +17391,12 @@ function addRallyBarrierProps(list){
 /* Ein Treffer schiebt Ballen oder Reifenstapel ein kurzes Stück vom Auto weg.
    Der Kollider wandert mit; die Rasterzelle ist grob genug, damit die Suche
    ihn ohne Neuaufbau des Rasters wiederfindet. */
-function pushBarrierProps(ob,nx,ny,spd){
-  const parts=ob&&ob.bparts;if(!parts||!parts.length)return;
+/* Schreibt die Instanz-Matrizen einer Absperrung neu. Der Versatz kommt aus
+   der jetzigen Kolliderposition gegen die Startposition. */
+function placeBarrierProps(ob){
+  const parts=barrierPartsOf(ob);
+  if(!parts||!parts.length)return false;
   const hx=Number.isFinite(ob.homeX)?ob.homeX:ob.x,hz=Number.isFinite(ob.homeZ)?ob.homeZ:ob.y;
-  const away=Math.hypot(ob.x-hx,ob.y-hz),cap=34;
-  const nl=Math.hypot(nx,ny)||1;
-  const d=Math.min(cap-away,Math.max(2.4,Math.min(13,Math.abs(spd)*.075)));
-  if(!(d>.05))return;
-  /* nx zeigt vom Hindernis zum Auto – der Ballen muss in die Gegenrichtung. */
-  nx/=nl;ny/=nl;
-  ob.x-=nx*d;ob.y-=ny*d;
   const dx=ob.x-hx,dz=ob.y-hz;
   const o=_barrierMatrixObj||(_barrierMatrixObj=new T.Object3D());
   const meshes=new Set();
@@ -17383,9 +17408,59 @@ function pushBarrierProps(ob,nx,ny,spd){
     meshes.add(p.mesh);
   }
   for(const m of meshes)m.instanceMatrix.needsUpdate=true;
+  return true;
+}
+const RALLY_BARRIER_CAP=44;
+function pushBarrierProps(ob,nx,ny,spd){
+  const parts=barrierPartsOf(ob);
+  if(!parts||!parts.length){
+    if(!_barrierMissWarn){_barrierMissWarn=true;console.warn('Absperrung ohne Instanzdaten',ob&&ob.kind)}
+    return false;
+  }
+  const hx=Number.isFinite(ob.homeX)?ob.homeX:ob.x,hz=Number.isFinite(ob.homeZ)?ob.homeZ:ob.y;
+  const away=Math.hypot(ob.x-hx,ob.y-hz);
+  const nl=Math.hypot(nx,ny)||1;
+  const d=Math.min(RALLY_BARRIER_CAP-away,Math.max(2.4,Math.min(13,Math.abs(spd)*.075)));
+  if(!(d>.05))return false;
+  /* nx zeigt vom Hindernis zum Auto – der Ballen muss in die Gegenrichtung. */
+  nx/=nl;ny/=nl;
+  ob.x-=nx*d;ob.y-=ny*d;
+  return placeBarrierProps(ob);
+}
+/* Ballen und Reifen sind leicht: sie werden schon beim Streifen mitgeschoben,
+   nicht erst beim harten Aufprall. So sieht man sofort, dass man sie getroffen
+   hat, und es gibt Ton und Staub. */
+const rallyBarrierCols=[];
+let _barrierSndCd=0;
+/* Brücke zur Rennlogik: `update` liegt in einem anderen Modulteil und sieht
+   diese Funktionen nicht. */
+window.rallyPushBarrier=(ob,nx,ny,spd)=>pushBarrierProps(ob,nx,ny,spd);
+window.rallyBarrierTick=dt=>pushNearbyBarriers(dt);
+function pushNearbyBarriers(dt){
+  if(!rallyBarrierCols.length)return;
+  if(_barrierSndCd>0)_barrierSndCd-=dt||0;
+  const spd=Math.hypot(car.vx,car.vy);
+  if(spd<3)return;
+  const reach=VEHICLE_COLLISION_RADIUS*.66;
+  for(const b of rallyBarrierCols){
+    const dx=car.x-b.x,dy=car.y-b.y,d=Math.hypot(dx,dy),R=b.r+reach;
+    if(d>=R||d<1e-3)continue;
+    const hx=Number.isFinite(b.homeX)?b.homeX:b.x,hz=Number.isFinite(b.homeZ)?b.homeZ:b.y;
+    if(Math.hypot(b.x-hx,b.y-hz)>=RALLY_BARRIER_CAP)continue;
+    const step=Math.min(2.2,(R-d)*.58+spd*.012);
+    if(step<.02)continue;
+    b.x+=dx/d*step;b.y+=dy/d*step;
+    placeBarrierProps(b);
+    if(_barrierSndCd<=0){
+      _barrierSndCd=.5;
+      try{sndEvent('crash',Math.max(3,Math.round(spd/18)))}catch(e){}
+      try{crashDebris(b.x,b.y,dx/d,dy/d,Math.min(spd,180),false)}catch(e){}
+    }
+  }
 }
 function addBarriers(){
   const list=[];
+  rallyBarrierCols.length=0;
   for(const n of (typeof notes!=='undefined'?notes:[])){
     if(!n.isTight)continue;
     /* Außenseite der Kurve. Die Bande folgt der echten, unruhigen
@@ -17403,18 +17478,22 @@ function addBarriers(){
       const lat=-(edge+(tyre?RALLY_TYRE_R:RALLY_HAY_R)*1.12)*dir;
       let dh=b.h-a.h;dh=Math.atan2(Math.sin(dh),Math.cos(dh));
       let d=phase;
-      for(;d<seg;d+=gap){
+      while(d<seg){
         const t=d/seg,h=a.h+dh*t;
-        const fx=a.x+(b.x-a.x)*t-Math.sin(h)*lat,fz=a.y+(b.y-a.y)*t+Math.cos(h)*lat;
-        if(inRallyClearZone(fx,fz,14))continue;
-        list.push({x:fx,z:fz,h,y:tH(fx,fz),tyre});
+        /* Kein fester Takt: Ballen stehen mal dichter, mal weiter auseinander
+           und leicht versetzt auf dem Schotter. Sonst wirkt die Reihe wie eine
+           Perlenkette mit gleichem Abstand. */
+        const jl=lat+(propRnd(a.x,a.y+d,7)-.5)*4.6;
+        const fx=a.x+(b.x-a.x)*t-Math.sin(h)*jl,fz=a.y+(b.y-a.y)*t+Math.cos(h)*jl;
+        if(!inRallyClearZone(fx,fz,14))list.push({x:fx,z:fz,h,y:tH(fx,fz),tyre});
+        d+=gap*(.84+.34*propRnd(a.x+a.y,d,8));
       }
       phase=d-seg;
     }
   }
   for(const b of list){
     b.col=addSolidCollider(b.x,b.z,b.tyre?RALLY_TYRE_R:RALLY_HAY_R,'Absperrung');
-    if(b.col){b.col.homeX=b.x;b.col.homeZ=b.z}
+    if(b.col){b.col.homeX=b.x;b.col.homeZ=b.z;rallyBarrierCols.push(b.col)}
   }
   addRallyBarrierProps(list);
 }
