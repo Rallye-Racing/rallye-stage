@@ -6589,10 +6589,17 @@ let falls=[];
 /* Einzelrennen, Training und Endlos fahren mit einer festen Basis: Startteile
    auf Stufe 5. Garage- und Teile-Upgrades veraendern diese Laeufe nicht. */
 const ARCADE_FIXED_EQ={tires:0,engine:1,chassis:1,aero:1},ARCADE_FIXED_LV=5;
-/* Feste Basis (Einzelrennen, Training, Endlos): Das Starter-Fahrwerk lenkt
-   direkter ein, hält mehr Seitenführung und schiebt das Heck milder heraus
-   als das aufgewertete Karriere-Auto. Karriere und Wochenende bleiben unberührt. */
-const BASE_HANDLING={steerRate:9.5,steerLoss:0.20,lateral:0.90,driftYaw:2.55};
+/* Fahrwerk (v2): ein gemeinsames Kurvenmodell für alle Modi, mit zwei
+   Parametersätzen. So fährt die feste Basis (Einzelrennen, Training, Endlos)
+   etwas gutmütiger als Karriere und Wochenende.
+     steerIn/steerOut – wie schnell die Lenkung aufbaut bzw. zurückgeht
+     lat              – Seitenführung (größer = mehr Haftung)
+     align            – Rückstellmoment aus dem Schlupf (hält den Winkel)
+     drift            – wie stark Gas und Handbremse Haftung nehmen
+     speed            – wie stark das Giermoment mit dem Tempo abnimmt
+     yawMax           – harte Grenze des Giermoments (kein Kreisel) */
+const BASE_HANDLING  ={steerIn:13.0,steerOut:18.0,lat:0.66,align:2.40,drift:0.52,speed:1.00,yawMax:1.95};
+const CAREER_HANDLING={steerIn:11.5,steerOut:16.0,lat:0.58,align:2.55,drift:0.48,speed:1.00,yawMax:1.85};
 function arcadeFixedStatsOn(){return !wmActive&&!resDay&&(state==='play'||state==='count'||state==='loading');}
 function getCarStats(fVal=fuelLoad, envMode=false){
   if(!arcadeFixedStatsOn())return getCarStatsBase(fVal,envMode);
@@ -12034,31 +12041,49 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
   if(vf < -160) vf = -160;
 
   const wGrip = Math.min(1.05, (WEATHERS[weather] ? WEATHERS[weather].gr : 1.0) * st.tireMatch.weatherComp);
-  /* v149: Handling auf die ursprüngliche Arcade-Drift zurückgesetzt – Stand
-     vor Handbremse und Zweiachsmodell (v135/deb0546). Die späteren Drift- und
-     FH6-Anpassungen (v139–v147) und der Zweiachsumbau sind bewusst nicht drin. */
   const surfaceBase = on ? 8.5 : (4.8 * st.tireMatch.offMult);
-  // Fahrverhalten: etwas weniger Seitenführung, trägeres Einlenken und
-  // stärkeres Giermoment bei vorhandenem Seitenschlupf (spürbares Übersteuern).
-  const grip = airborne ? 1.2 : Math.max(0.6, (surfaceBase * st.grip * downforce * Math.max(0.5, 1 - missTotal*0.15)) - (6.4 * sFactor));
-  // Die feste Basis fährt mit eigenen, gutmütigeren Werten (BASE_HANDLING).
+  const grip = airborne ? 1.2 : Math.max(0.6, surfaceBase * st.grip * downforce * Math.max(0.5, 1 - missTotal*0.15));
+  /* ---------- Fahrwerk v2: ein Kurvenmodell für alle Modi --------------
+     Ziel: präzise auf der Linie, aber mit einem Drift, den man halten kann.
+     · Lenkung baut schnell auf und noch schneller zurück zur Mitte.
+     · Das Giermoment nimmt mit dem Tempo ab: unten wendig, oben ruhig.
+     · Die Reifen halten die Linie. Gas und Handbremse nehmen der
+       Hinterachse Haftung – dann schiebt das Heck kontrolliert.
+     · Der Schlupf stützt sich selbst ab: je schräger das Auto steht, desto
+       stärker das Rückstellmoment. So gibt es keinen plötzlichen Kreisel. */
   const baseSetup = arcadeFixedStatsOn();
+  const HND = baseSetup ? BASE_HANDLING : CAREER_HANDLING;
   // Das Verbund-Monocoque tauscht bei der Abstimmung Crash-Schutz gegen Kurvenstabilität (Seitenführung).
-  const stabilityAtSpeed=st.compositeStability||1;
-  const lateralGrip = grip * (baseSetup ? BASE_HANDLING.lateral : 0.82) * stabilityAtSpeed;
-  vr *= Math.exp(-lateralGrip * wGrip * BI.gr * dt);
+  const stabilityAtSpeed = st.compositeStability || 1;
+  const spdAbs = Math.abs(vf);
+  const speedYaw = Math.min(1, spdAbs / 70) / (1 + HND.speed * Math.pow(Math.max(0, spdAbs - 110) / 320, 1.35));
+  const slipA = spdAbs > 25 ? Math.atan2(vr, spdAbs + 120) : 0;   // Winkel zwischen Fahrtrichtung und Fahrzeug
+  const slipAbs = Math.abs(slipA);
+  const slipN = Math.min(1, slipAbs / 0.60);
 
-  // Lenkung baut langsamer auf und hat etwas weniger Wirkung.
-  const steerRate = baseSetup ? BASE_HANDLING.steerRate : 7.5;
+  // 1) Lenkung: schnell rein, noch schneller zurück.
+  const steerRate = Math.abs(tgt) > Math.abs(car.st) ? HND.steerIn : HND.steerOut;
   car.st += (tgt - car.st) * Math.min(1, steerRate * dt);
-  /* Untersteuern: je schneller, desto weniger Lenkwirkung. Die Handbremse hebt das auf und dreht das Heck stark ein -> in engen Kurven noetig. */
-  const underSt = airborne ? 1 : (1 - (baseSetup ? BASE_HANDLING.steerLoss : 0.28) * Math.min(1, Math.abs(vf) / 330) * (1 - sFactor));
+
+  // 2) Haftung: Gas und Handbremse nehmen der Hinterachse Grip.
+  const powerSlide = Math.min(1, Math.abs(car.st) * 1.7 + slipAbs * 1.6) * gas * Math.min(1, spdAbs / 130);
+  const driftLoad = Math.min(1, HND.drift * (powerSlide * 0.85 + sFactor * 1.8));
+  // Im Drift hält die Reibung das Auto nicht mehr so fest – der Winkel bleibt stehen.
+  const gripNow = grip * HND.lat * stabilityAtSpeed * wGrip * BI.gr * (1 - 0.62 * driftLoad) * (1 - 0.30 * slipN * slipN);
+  vr *= Math.exp(-gripNow * dt);
+
+  // 3) Giermoment: unten wendig, oben ruhig. Die Handbremse dreht stärker ein.
   /* Handbremsen-Drehung ans Setup angepasst: Starter-Auto (turn~0.52) = Referenz; staerkere Chassis/schnellere Autos bekommen nur abgeschwaechten Zuwachs */
   const hbT = 0.52 * Math.pow(Math.max(0.3, st.turn) / 0.52, 0.25) / Math.pow(Math.max(1, st.topSpd), 0.7);
-  let turnSpeed = (airborne ? 0.55 : 2.05) * 0.88 * underSt * (st.turn + 1.5 * sFactor * hbT);
-  let turn = car.st * turnSpeed * Math.min(1, Math.abs(vf) / 90) * (vf < 0 ? -1 : 1);
-  // Seitenschlupf dreht das Fahrzeug stärker in die Drift-Richtung -> mehr Übersteuern.
-  if(vf > 10 && !airborne) turn += Math.atan2(vr, vf + 160) * ((baseSetup ? BASE_HANDLING.driftYaw : 3.0) - 2.3 * sFactor);
+  const yawBase = (airborne ? 0.60 : 1.80) * (st.turn + 1.35 * sFactor * hbT);
+  let turn = car.st * yawBase * speedYaw * (vf < 0 ? -1 : 1);
+  if(!airborne && vf > 10){
+    // Gas im Drift dreht leicht weiter ein ...
+    turn += car.st * 0.35 * driftLoad;
+    // ... und der Schlupf baut ein Rückstellmoment auf, das den Winkel hält.
+    turn += slipA * (HND.align * (0.30 + 0.70 * slipN) + 6.5 * Math.max(0, slipAbs - 0.52));
+  }
+  turn = Math.max(-HND.yawMax, Math.min(HND.yawMax, turn));
 
   if(missTotal > 0 && Math.abs(vf) > 15 && !airborne){
     const spdFactor = Math.min(1.2, Math.abs(vf) / 140) * (vf < 0 ? -1 : 1);
