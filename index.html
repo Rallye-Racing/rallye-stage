@@ -6600,8 +6600,11 @@ const ARCADE_FIXED_EQ={tires:0,engine:1,chassis:1,aero:1},ARCADE_FIXED_LV=5;
      drift            – wie stark Gas und Handbremse Haftung nehmen
      speed            – wie stark das Giermoment mit dem Tempo abnimmt
      yawMax           – harte Grenze des Giermoments (kein Kreisel) */
-const BASE_HANDLING  ={steerIn:13.0,steerOut:18.0,lat:0.66,align:2.40,drift:0.52,speed:1.00,yawMax:1.95};
-const CAREER_HANDLING={steerIn:11.5,steerOut:16.0,lat:0.58,align:2.55,drift:0.48,speed:1.00,yawMax:1.85};
+/* Arcade-Fahrwerk: Die Reifen halten die Linie fester (lat), das Heck dreht
+   schneller ein (yaw) und das Giermoment fällt oben weniger ab (speed).
+   So rutscht der Wagen im Drift kürzer, dreht aber williger. */
+const BASE_HANDLING  ={steerIn:16.0,steerOut:21.0,lat:0.95,align:2.45,drift:0.55,speed:0.72,yawMax:2.30};
+const CAREER_HANDLING={steerIn:14.0,steerOut:18.5,lat:0.82,align:2.50,drift:0.52,speed:0.80,yawMax:2.20};
 function arcadeFixedStatsOn(){return !wmActive&&!resDay&&(state==='play'||state==='count'||state==='loading');}
 function getCarStats(fVal=fuelLoad, envMode=false){
   if(!arcadeFixedStatsOn())return getCarStatsBase(fVal,envMode);
@@ -12073,17 +12076,17 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
   const powerSlide = Math.min(1, Math.abs(car.st) * 1.7 + slipAbs * 1.6) * gas * Math.min(1, spdAbs / 130);
   const driftLoad = Math.min(1, HND.drift * (powerSlide * 0.85 + sFactor * 1.8));
   // Im Drift hält die Reibung das Auto nicht mehr so fest – der Winkel bleibt stehen.
-  const gripNow = grip * HND.lat * stabilityAtSpeed * wGrip * BI.gr * (1 - 0.62 * driftLoad) * (1 - 0.30 * slipN * slipN);
+  const gripNow = grip * HND.lat * stabilityAtSpeed * wGrip * BI.gr * (1 - 0.44 * driftLoad) * (1 - 0.20 * slipN * slipN);
   vr *= Math.exp(-gripNow * dt);
 
   // 3) Giermoment: unten wendig, oben ruhig. Die Handbremse dreht stärker ein.
   /* Handbremsen-Drehung ans Setup angepasst: Starter-Auto (turn~0.52) = Referenz; staerkere Chassis/schnellere Autos bekommen nur abgeschwaechten Zuwachs */
   const hbT = 0.52 * Math.pow(Math.max(0.3, st.turn) / 0.52, 0.25) / Math.pow(Math.max(1, st.topSpd), 0.7);
-  const yawBase = (airborne ? 0.60 : 1.80) * (st.turn + 1.35 * sFactor * hbT);
+  const yawBase = (airborne ? 0.60 : 2.10) * (st.turn + 1.35 * sFactor * hbT);
   let turn = car.st * yawBase * speedYaw * (vf < 0 ? -1 : 1);
   if(!airborne && vf > 10){
     // Gas im Drift dreht leicht weiter ein ...
-    turn += car.st * 0.35 * driftLoad;
+    turn += car.st * 0.55 * driftLoad;
     // ... und der Schlupf baut ein Rückstellmoment auf, das den Winkel hält.
     turn += slipA * (HND.align * (0.30 + 0.70 * slipN) + 6.5 * Math.max(0, slipAbs - 0.52));
   }
@@ -15953,6 +15956,8 @@ function ramp(r){
   grp.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
   grp.position.set(r.x,rh[r.idx]||0,r.y);grp.rotation.order='YZX';grp.rotation.y=-r.h;grp.rotation.z=Math.atan2((rh[r.idx+3]||0)-(rh[r.idx]||0),3*STEP);return grp;
 }
+/* Fels-Texturen für Tunnel einmal anlegen, nicht pro Tunnel. */
+const tunnelRockTex=tex('#e6e2da','rock'),tunnelBlockTex=tex('#d9d4cb','rock');
 function cave(c,wd){
   const PP=[],UU=[],II=[],N=10,R=HW+34,Hh=105,rt=tex('#9b7488','sand'),lamps=[];let rows=0;
   for(let i=c.s;i<=c.e&&pts[i];i++){
@@ -15963,55 +15968,64 @@ function cave(c,wd){
   for(let r=0;r<rows-1;r++)for(let k=0;k<N;k++){const a=r*(N+1)+k,b=a+N+1;II.push(a,b,a+1,a+1,b,b+1)}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(PP,3));g.setAttribute('uv',new T.Float32BufferAttribute(UU,2));g.setIndex(II);g.computeVertexNormals();
   const caveInteriorMesh=new T.Mesh(g,new T.MeshLambertMaterial({map:rt,color:'#aaa4a0',emissive:'#1d1712',side:T.BackSide,flatShading:true}));caveInteriorMesh.name='CameraBlocker-Tunnel-Innenwand';wd.add(caveInteriorMesh);cameraBlockers.push(caveInteriorMesh);
-  /* Fix: Aussenhülle (Fels), damit die Höhle auch von aussen als Berg/Tunnel sichtbar ist */
-  {const PO=[],UO=[],IO=[],RO=R+28,HO=Hh+34,M=N+3,sd=c.s*.37;let r2=0;
+  /* Aussenhülle: ein Berg, der in die Landschaft ausläuft. Die Sohle liegt unter
+     dem Gelände, die Flanken lehnen sich an den Hang. Unruhige Höhe, Breite und
+     Kanten brechen die gerade Rohrform auf. */
+  const shellBase=col(BI.g||'#5a7','#555').clone().offsetHSL(0,-.03,-.05);
+  const shellRock=col(BI.rockColor||BI.edge2||'#6d7172','#6b6b66').clone();
+  {const PO=[],UO=[],CO=[],IO=[],RO=R+26,HO=Hh+26,sd=c.s*.37;let r2=0;
+   const prof=[[-1.62,-.34],[-1.10,.16]];for(let k=N;k>=0;k--){const a=Math.PI*k/N;prof.push([Math.cos(a),Math.sin(a)])}prof.push([1.10,.16],[1.62,-.34]);
+   const M=prof.length,tmp=new T.Color();
    for(let i=c.s;i<=c.e&&pts[i];i++){
      const p=pts[i],nx=-Math.sin(p.h),nz=Math.cos(p.h),by=rh[i]||0,v=i*STEP/120;
-     PO.push(p.x+nx*RO,by-26,p.y+nz*RO);UO.push(0,v);
-     for(let k=0;k<=N;k++){const a=Math.PI*k/N,q=1+.045*Math.sin(i*.55+k*1.9+sd)+.022*Math.sin(i*1.3+k*.7),cx=Math.cos(a)*RO*q;PO.push(p.x+nx*cx,Math.sin(a)*HO*q+by,p.y+nz*cx);UO.push(.1+k/N*3,v)}
-     PO.push(p.x-nx*RO,by-26,p.y-nz*RO);UO.push(3.2,v);r2++;
+     const hk=1+.13*Math.sin(i*.19+sd)+.07*Math.sin(i*.51+2.2);
+     for(let k=0;k<M;k++){
+       const pr=prof[k],q=1+.055*Math.sin(i*.37+k*1.9+sd)+.035*Math.sin(i*.83-k*1.1+1.3)+.018*Math.sin(i*1.9+k*.6);
+       const cx=pr[0]*RO*q,cy=pr[1]*HO*hk+by;
+       PO.push(p.x+nx*cx,cy,p.y+nz*cx);UO.push(k/M*3,v);
+       const t=Math.max(0,Math.min(1,(pr[1]+.34)/1.2)),ts=t*t*(3-2*t);
+       tmp.copy(shellBase).lerp(shellRock,.14+.86*ts);CO.push(tmp.r,tmp.g,tmp.b);
+     }
+     r2++;
    }
    for(let r=0;r<r2-1;r++)for(let k=0;k<M-1;k++){const a=r*M+k,b=a+M;IO.push(a,b,a+1,a+1,b,b+1)}
    if(r2>1){
-     const go=new T.BufferGeometry();go.setAttribute('position',new T.Float32BufferAttribute(PO,3));go.setAttribute('uv',new T.Float32BufferAttribute(UO,2));go.setIndex(IO);go.computeVertexNormals();
-     const sh=new T.Mesh(go,new T.MeshLambertMaterial({map:tex(col(BI.g,'#5a7').lerp(col('#7a756c'),.6).getStyle(),'rock'),side:T.DoubleSide,flatShading:true}));
+     const go=new T.BufferGeometry();go.setAttribute('position',new T.Float32BufferAttribute(PO,3));go.setAttribute('uv',new T.Float32BufferAttribute(UO,2));go.setAttribute('color',new T.Float32BufferAttribute(CO,3));go.setIndex(IO);go.computeVertexNormals();
+     const sh=new T.Mesh(go,new T.MeshLambertMaterial({map:tunnelRockTex,vertexColors:true,side:T.DoubleSide,flatShading:true}));
      sh.castShadow=true;sh.receiveShadow=true;sh.name='CameraBlocker-Tunnel-Aussenfels';wd.add(sh);cameraBlockers.push(sh);
    }}
   const lm=new T.InstancedMesh(new T.BoxGeometry(11,3,11),new T.MeshBasicMaterial({color:'#ffd89a'}),Math.max(1,lamps.length)),o=new T.Object3D();
   lamps.forEach((p,i)=>{o.position.set(p.x,Hh-6+p.hh,p.y);o.updateMatrix();lm.setMatrixAt(i,o.matrix)});lm.frustumCulled=false;wd.add(lm);
-  const outerPortalMat=new T.MeshStandardMaterial({color:BI.n==='Schnee'?'#879399':BI.n==='Vulkan'?'#51413d':'#625d58',roughness:.98,flatShading:true,side:T.DoubleSide});
-  const portalRockGeo=new T.DodecahedronGeometry(1,1);
-  // Portal-Kragen: Innenkontur = exakt das Polygon der Tunnelröhre (gleiche N Stützstellen, R/Hh),
-  // Außenkontur deckt die Felshülle vollständig ab. Dadurch sitzt das Tor bündig an Röhre und Fels.
-  const archGeo=(ri,hi,ro,ho,foot,zIn,zOut)=>{
-    const L=1.6,sh=new T.Shape();
-    sh.moveTo(ro,-foot);
-    for(let k=0;k<=N;k++){const a=Math.PI*k/N;sh.lineTo(Math.cos(a)*ro,Math.sin(a)*ho)}
-    sh.lineTo(-ro,-foot);sh.lineTo(-(ri-L),-foot);
-    for(let k=N;k>=0;k--){const a=Math.PI*k/N;sh.lineTo(Math.cos(a)*(ri-L),Math.sin(a)*(hi-L))}
-    sh.lineTo(ri-L,-foot);
-    const g=new T.ExtrudeGeometry(sh,{depth:zIn+zOut,bevelEnabled:false,curveSegments:1});
-    g.translate(0,0,-zIn);return g;
-  };
-  const rimMat=new T.MeshLambertMaterial({color:'#b28a69',flatShading:true,side:T.DoubleSide});
+  /* Portal: eine schräge Felsböschung um das Mundloch. Drei Ringe laufen nach
+     hinten und außen, dazu Blöcke am Rand. So sitzt der Eingang im Hang statt
+     als flache Wand davor. Lokales +Z zeigt nach außen, wie bei der Röhre. */
+  const portalMat=new T.MeshLambertMaterial({map:tunnelRockTex,vertexColors:true,flatShading:true,side:T.DoubleSide});
+  const portalRockMat=new T.MeshLambertMaterial({map:tunnelBlockTex,color:shellRock.getStyle(),flatShading:true});
+  const portalRockGeo=new T.DodecahedronGeometry(1,0);
   for(const i of[c.s,c.e]){
     const p=pts[i];if(!p)continue;
-    // Tangente wie die Röhre (p.h). Lokales +Z zeigt nach -Tangente: am Eingang nach außen, am Ausgang nach innen.
     const sgn=i===c.s?1:-1;
-    const outer=new T.Mesh(archGeo(R,Hh,R+46,Hh+50,28,16,4),outerPortalMat);
-    const rim=new T.Mesh(archGeo(R,Hh,R+10,Hh+10,4,4,7),rimMat);
-    for(const m of[outer,rim]){
-      m.scale.z=sgn;m.position.set(p.x,(rh[i]||0),p.y);m.rotation.y=-p.h-Math.PI/2;
-      m.castShadow=true;m.receiveShadow=true;wd.add(m);
+    const grp=new T.Group();grp.position.set(p.x,(rh[i]||0),p.y);grp.rotation.y=-p.h-Math.PI/2;grp.scale.z=sgn;wd.add(grp);
+    const rings=[{r:R,h:Hh,z:-.4,j:0,seed:.7},{r:R+7,h:Hh+8,z:-4,j:.035,seed:2.1},{r:R+26,h:Hh+30,z:-12,j:.10,seed:4.3}];
+    const V=[],C=[],IDX=[],tmp=new T.Color();
+    for(const e of rings)for(let k=0;k<=N;k++){
+      const a=Math.PI*k/N,q=1+e.j*(.6*Math.sin(k*2.1+e.seed)+.4*Math.sin(k*4.7+e.seed*1.6));
+      V.push(Math.cos(a)*e.r*q,Math.sin(a)*e.h*q,e.z);
+      const t=Math.sin(a),ts=t*t*(3-2*t);tmp.copy(shellBase).lerp(shellRock,.2+.8*ts);C.push(tmp.r,tmp.g,tmp.b);
     }
-    // Niedrige, facettierte Felswangen binden die Portalkanten in den Hang ein.
-    for(const side of[-1,1]){
-      const off=HW+48, x=p.x-Math.sin(p.h)*side*off, z=p.y+Math.cos(p.h)*side*off;
-      const rock=new T.Mesh(portalRockGeo,outerPortalMat);
-      rock.position.set(x,(typeof tH==='function'?tH(x,z):(rh[i]||0))+20,z);
-      rock.scale.set(38,58,42);rock.rotation.set(.08*side,-p.h+(side*.16),.10*side);
-      rock.castShadow=true;rock.receiveShadow=true;wd.add(rock);
+    for(let ri=0;ri<rings.length-1;ri++)for(let k=0;k<N;k++){const a=ri*(N+1)+k,b=a+(N+1);IDX.push(a,b,a+1,a+1,b,b+1)}
+    const pg=new T.BufferGeometry();pg.setAttribute('position',new T.Float32BufferAttribute(V,3));pg.setAttribute('color',new T.Float32BufferAttribute(C,3));pg.setIndex(IDX);pg.computeVertexNormals();
+    const face=new T.Mesh(pg,portalMat);face.castShadow=true;face.receiveShadow=true;grp.add(face);
+    /* Felsblöcke am Böschungsrand und an den Flanken binden die Kanten in den Hang ein. */
+    const blocks=[],o=new T.Object3D();
+    for(let n=0;n<10;n++){
+      const ang=Math.PI*(n+.5)/10,rr=(R+26)*(1.02+Math.random()*.3);
+      blocks.push([Math.cos(ang)*rr,Math.sin(ang)*(Hh+30)*(.95+Math.random()*.25)-5,-16-Math.random()*14,9+Math.random()*13]);
     }
+    for(const sd of[-1,1])for(let n=0;n<3;n++)blocks.push([sd*(R+30+Math.random()*40),n*11-8,-16-Math.random()*16,14+Math.random()*16]);
+    const im=new T.InstancedMesh(portalRockGeo,portalRockMat,blocks.length);
+    blocks.forEach((b,n)=>{o.position.set(b[0],b[1],b[2]);o.scale.set(b[3],b[3]*(.75+Math.random()*.5),b[3]);o.rotation.set(Math.random()*3,Math.random()*3,Math.random()*3);o.updateMatrix();im.setMatrixAt(n,o.matrix)});
+    im.castShadow=true;im.receiveShadow=true;im.frustumCulled=false;grp.add(im);
   }
 }
 /* ===== Höhenprofil: Strecke steigt/fällt, Gelände ist hügelig und fällt am Straßenrand ab ===== */
@@ -16150,7 +16164,7 @@ function seaMix(x,z,h){
    Einträge: Mittelpunkt, Höhe der Fahrbahn, Tangente und halbe Abmessungen. */
 const bridgeCuts=[];
 let _tHSegMarks=new Uint32Array(0),_tHSegStamp=0;
-function tH(x,z){
+function tHCore(x,z){
   tCut=0;tSea=0;const cx=Math.floor(x/CS),cz=Math.floor(z/CS);
   if(_tHSegMarks.length!==pts.length)_tHSegMarks=new Uint32Array(pts.length);
   _tHSegStamp=(_tHSegStamp+1)>>>0;if(_tHSegStamp===0){_tHSegMarks.fill(0);_tHSegStamp=1}const stamp=_tHSegStamp;
@@ -16187,7 +16201,10 @@ function tH(x,z){
   const cf=sm(.35,.65,.5+.5*Math.sin(bi*.018+CPH))*sm(14,40,Math.abs(bi-FI))*sm(10,35,bi)*(1-ck);
   const wall=cf*(22+20*(.5+.5*Math.sin(bi*.05+CPH*2)))*sm(HW+60,HW+100,d)*(1-sm(HW+160,HW+300,d));
   tCut=cf*sm(HW+60,HW+100,d);
-  const mound=ck*78*sm(HW+22,HW+142,d)*(1-sm(HW+360,HW+760,d));
+  /* Der Berg um den Tunnel ist so hoch wie die Felsenhülle, damit der Tunnel
+     im Hang liegt. Dadurch wird das Gelände neben Tunneln steiler; der
+     Fahrkorridor bis HW+24 bleibt unverändert flach. */
+  const mound=ck*110*sm(HW+24,HW+150,d)*(1-sm(HW+430,HW+900,d));
   const slp=Math.min(trackSlopes?2.2:8,Math.abs(h1-h0)/STEP*28);
   const tilt=(CSL[bi]||0)*latS*(1-w);
   const drop=(ROAD_EDGE_DROP+(ROADBED-ROAD_EDGE_DROP)*sm(HW+8,HW+70,d)+slp)*(1-w);
@@ -16215,6 +16232,16 @@ function tH(x,z){
     if(k>0){const floor=b.y+al*b.gr-3;if(res>floor)res+=(floor-res)*k;}
   }
   return riverCarve(x,z,seaMix(x,z,res));
+}
+/* Schutznetz: Eine einzige ungültige Höhe würde sonst das ganze Gelände (NaN im
+   Mesh) und die Fahrphysik unbrauchbar machen – die Welt wird weiß. Der Ersatzwert
+   hält die Strecke befahrbar und meldet den Fehler einmal in der Konsole. */
+let tHBadOnce=false;
+function tH(x,z){
+  const h=tHCore(x,z);
+  if(Number.isFinite(h))return h;
+  if(!tHBadOnce){tHBadOnce=true;console.warn('Geländehöhe ungültig – Ersatzwert 0')}
+  return 0;
 }
 tHRef=tH;
 function terrainVertexTint(wx,wz,h,cut,sea){
@@ -18556,9 +18583,35 @@ window.showRaceBuildLoader=showRaceBuildLoader;
 window.hideRaceBuildLoader=hideRaceBuildLoader;
 window.ensureTrackWorldBuilt=(forceRetry)=>ensureTrackWorldBuilt(!!forceRetry);
 
+/* Hüllfunktion mit Sicherung: Der Aufbau verändert pts und mehrere parallele
+   Arrays. Bricht er unterwegs ab, bleiben sonst halbe Daten zurück: Punkte ohne
+   Höhe, keine Fahrbahn und ein unsichtbares Streckenstück. Bei einem Fehler wird
+   deshalb alles auf den alten Stand zurückgesetzt. */
 function endlessExtendTrack(meters){
   if(!pts.length)return null;
   const from=pts.length;
+  const snap={zones:endlessZones.length,cvk,CSL,rh,trackSlopes,road,notes:notes.length,straights};
+  try{
+    const res=endlessExtendTrackCore(meters,from);
+    for(let i=from;i<pts.length;i++){
+      if(!Number.isFinite(rh[i]))throw new Error('Höhe ungültig an Index '+i);
+    }
+    return res;
+  }catch(e){
+    pts.length=from;endlessZones.length=snap.zones;
+    cvk=snap.cvk;CSL=snap.CSL;rh=snap.rh;road=snap.road;trackSlopes.length=from;
+    notes.length=snap.notes;straights=snap.straights;endlessZoneGrid=null;
+    trackLen=pts.length*STEP;pts._cd=null;
+    GR.clear();
+    for(let i=0;i<pts.length;i++){
+      const p=pts[i],k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;
+      let l=GR.get(k);if(!l)GR.set(k,l=[]);l.push(i);
+    }
+    console.warn('Endlos-Strecke verworfen',e);
+    return null;
+  }
+}
+function endlessExtendTrackCore(meters,from){
   const zones=endlessAppendZones(meters);
   if(!zones||!zones.length)return null;
   const n=pts.length,ocv=cvk;
@@ -18568,16 +18621,21 @@ function endlessExtendTrack(meters){
   for(const z of zones)endlessZoneSlopes(z);
   /* Jede Zone endet auf ihrer Anfangshöhe. Der neue Abschnitt startet deshalb
      genau auf der Höhe des letzten vorhandenen Punktes – ohne Sprung. */
-  const base=from>0&&rh.length>=from?(rh[from-1]||0):0;
+  const baseRaw=from>0&&rh.length>=from?(rh[from-1]||0):0;
+  const base=Number.isFinite(baseRaw)?baseRaw:0; /* nie mit NaN weiterrechnen: sonst wird das ganze neue Gelände unbrauchbar */
   rh.length=from;
   let ah=base;
-  for(let i=from;i<n;i++){ah+=ctK(trackSlopes[i]);rh[i]=ah}
+  for(let i=from;i<n;i++){const k=ctK(trackSlopes[i]);ah+=Number.isFinite(k)?k:0;rh[i]=ah}
+  /* Glättung über die Nahtstelle. Wichtig: das Fenster greift bis 8 Punkte vor
+     s0 zurück. Früher wurde nur rh.slice(s0) gelesen, dadurch war src[j-s0] für
+     j<s0 undefined – die Höhen an der Naht wurden NaN und das Gelände dort
+     verschwand (weiße Fläche). Deshalb die vollständige Kopie als Quelle. */
   const s0=Math.max(0,from-10);
   for(let pass=0;pass<3;pass++){
-    const src=rh.slice(s0);
+    const src=rh.slice();
     for(let i=s0+1;i<n;i++){
       let sum=0,cnt=0;
-      for(let j=Math.max(0,i-8);j<=Math.min(n-1,i+8);j++){sum+=src[j-s0];cnt++}
+      for(let j=Math.max(0,i-8);j<=Math.min(n-1,i+8);j++){sum+=src[j];cnt++}
       rh[i]=sum/cnt;
     }
   }
