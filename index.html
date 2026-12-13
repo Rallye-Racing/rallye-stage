@@ -22531,7 +22531,9 @@ function crashFx3d(px,pz,power,wall,side){
     }
   }
   if(p>110)partSpawn(px,py,pz,p);
-  crashFxS.shake=Math.max(crashFxS.shake,Math.min(1.25,p/380));
+  /* Kamera-Ruck erst ab spürbarem Tempo: leichte Rempler bleiben ruhig,
+     harte Einschläge schütteln deutlich. */
+  crashFxS.shake=Math.max(crashFxS.shake,Math.min(1.2,Math.max(0,p-70)/600));
   crashFxS.jolt=Math.max(crashFxS.jolt,.55);
   crashFxS.pitch=Math.min(.085,p/2600)*(wall?1:.65);
   crashFxS.roll=Math.max(-1,Math.min(1,side||0))*Math.min(.075,p/3200);
@@ -22548,8 +22550,8 @@ function scrapeFx3d(px,pz,side){
     dAlphaMax[i]=.9;dDrag[i]=.9;dGravity[i]=10;
     FXT.set('#ffcf6a');dB[kk]=FXT.r;dB[kk+1]=FXT.g;dB[kk+2]=FXT.b;
   }
-  crashFxS.shake=Math.max(crashFxS.shake,.16);
-  crashFxS.jolt=Math.max(crashFxS.jolt,.16);
+  crashFxS.shake=Math.max(crashFxS.shake,.04);
+  crashFxS.jolt=Math.max(crashFxS.jolt,.08);
   crashFxS.roll=Math.max(-1,Math.min(1,side||0))*.02;
 }
 window.rallyCrashFx=crashFx3d;
