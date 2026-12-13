@@ -6589,6 +6589,10 @@ let falls=[];
 /* Einzelrennen, Training und Endlos fahren mit einer festen Basis: Startteile
    auf Stufe 5. Garage- und Teile-Upgrades veraendern diese Laeufe nicht. */
 const ARCADE_FIXED_EQ={tires:0,engine:1,chassis:1,aero:1},ARCADE_FIXED_LV=5;
+/* Feste Basis (Einzelrennen, Training, Endlos): Das Starter-Fahrwerk lenkt
+   direkter ein, hält mehr Seitenführung und schiebt das Heck milder heraus
+   als das aufgewertete Karriere-Auto. Karriere und Wochenende bleiben unberührt. */
+const BASE_HANDLING={steerRate:9.5,steerLoss:0.20,lateral:0.90,driftYaw:2.55};
 function arcadeFixedStatsOn(){return !wmActive&&!resDay&&(state==='play'||state==='count'||state==='loading');}
 function getCarStats(fVal=fuelLoad, envMode=false){
   if(!arcadeFixedStatsOn())return getCarStatsBase(fVal,envMode);
@@ -12037,21 +12041,24 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
   // Fahrverhalten: etwas weniger Seitenführung, trägeres Einlenken und
   // stärkeres Giermoment bei vorhandenem Seitenschlupf (spürbares Übersteuern).
   const grip = airborne ? 1.2 : Math.max(0.6, (surfaceBase * st.grip * downforce * Math.max(0.5, 1 - missTotal*0.15)) - (6.4 * sFactor));
+  // Die feste Basis fährt mit eigenen, gutmütigeren Werten (BASE_HANDLING).
+  const baseSetup = arcadeFixedStatsOn();
   // Das Verbund-Monocoque tauscht bei der Abstimmung Crash-Schutz gegen Kurvenstabilität (Seitenführung).
   const stabilityAtSpeed=st.compositeStability||1;
-  const lateralGrip = grip * 0.82 * stabilityAtSpeed;
+  const lateralGrip = grip * (baseSetup ? BASE_HANDLING.lateral : 0.82) * stabilityAtSpeed;
   vr *= Math.exp(-lateralGrip * wGrip * BI.gr * dt);
 
   // Lenkung baut langsamer auf und hat etwas weniger Wirkung.
-  car.st += (tgt - car.st) * Math.min(1, 7.5 * dt);
+  const steerRate = baseSetup ? BASE_HANDLING.steerRate : 7.5;
+  car.st += (tgt - car.st) * Math.min(1, steerRate * dt);
   /* Untersteuern: je schneller, desto weniger Lenkwirkung. Die Handbremse hebt das auf und dreht das Heck stark ein -> in engen Kurven noetig. */
-  const underSt = airborne ? 1 : (1 - 0.28 * Math.min(1, Math.abs(vf) / 330) * (1 - sFactor));
+  const underSt = airborne ? 1 : (1 - (baseSetup ? BASE_HANDLING.steerLoss : 0.28) * Math.min(1, Math.abs(vf) / 330) * (1 - sFactor));
   /* Handbremsen-Drehung ans Setup angepasst: Starter-Auto (turn~0.52) = Referenz; staerkere Chassis/schnellere Autos bekommen nur abgeschwaechten Zuwachs */
   const hbT = 0.52 * Math.pow(Math.max(0.3, st.turn) / 0.52, 0.25) / Math.pow(Math.max(1, st.topSpd), 0.7);
   let turnSpeed = (airborne ? 0.55 : 2.05) * 0.88 * underSt * (st.turn + 1.5 * sFactor * hbT);
   let turn = car.st * turnSpeed * Math.min(1, Math.abs(vf) / 90) * (vf < 0 ? -1 : 1);
   // Seitenschlupf dreht das Fahrzeug stärker in die Drift-Richtung -> mehr Übersteuern.
-  if(vf > 10 && !airborne) turn += Math.atan2(vr, vf + 160) * (3.0 - 2.3 * sFactor);
+  if(vf > 10 && !airborne) turn += Math.atan2(vr, vf + 160) * ((baseSetup ? BASE_HANDLING.driftYaw : 3.0) - 2.3 * sFactor);
 
   if(missTotal > 0 && Math.abs(vf) > 15 && !airborne){
     const spdFactor = Math.min(1.2, Math.abs(vf) / 140) * (vf < 0 ? -1 : 1);
