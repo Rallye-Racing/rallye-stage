@@ -4686,13 +4686,13 @@ function teamRating(i){
   return teamRatingCache[cacheKey]=res;
 }
 function fieldRatings(){let mn=999,mx=1;for(let i=0;i<TEAMS.length;i++){const v=teamRating(i).total;mn=Math.min(mn,v);mx=Math.max(mx,v)}return{min:mn,max:mx}}
-/* ---- Zeitkette: eine Uhr fuer Wertung, HUD, Geister und Ergebnisliste ----------------
+/* ---- Zeitkette: eine Uhr fuer Wertung, HUD und Ergebnisliste ------------------------
    Alles, was eine Rennzeit anzeigt oder vergleicht, liest raceClock() = Fahrzeit t +
    Strafsekunden pen. Vorher stand t+pen an einem Dutzend Stellen einzeln im Code; Pause,
    Tankstopp und Ziel konnten dadurch verschiedene Zahlen zeigen.
-   Die Feldzeiten werden pro Etappe einmal eingefroren (raceFieldTimes): Wertung, Geister
+   Die Feldzeiten werden pro Etappe einmal eingefroren (raceFieldTimes): Wertung
    und Ergebnisliste lesen danach dieselbe Tabelle, auch wenn sich playerRating() oder der
-   Arcade-Modus waehrend der Fahrt aendern. Ein Geist, der auf der Strecke hinter dir liegt,
+   Arcade-Modus waehrend der Fahrt aendern. Ein Fahrer, der auf der Strecke hinter dir liegt,
    kann so nicht ploetzlich im Leaderboard vor dir stehen. */
 function raceClock(){return (Number(t)||0)+(Number(pen)||0)}
 /* Etappenzeit im Langstrecken-Event: Wertungsuhr minus Etappenstart (inkl. Service-Stopp). */
@@ -4720,7 +4720,7 @@ function fieldResults(playerTime){
   return list;
 }
 /* Selbsttest der Zeitkette (Konsole: raceTimingSelfCheck()). Prueft genau die Invarianten,
-   die zu den Geist-/Leaderboard-Widerspruechen gefuehrt haben. */
+   die zu den Leaderboard-Widerspruechen gefuehrt haben. */
 function raceTimingSelfCheck(){
   const out=[],ok=(n,c,d)=>out.push({test:n,pass:!!c,detail:d===undefined?'':String(d)});
   const clock=raceClock();
@@ -14287,7 +14287,6 @@ Object.assign(I18N.en,{
 "📷 Stoßstange": "📷 Bumper",
 "⛰ Terrainrelief der Strecke": "⛰ Track terrain relief",
 "„Adaptiv“ passt die Gegner still an; die anderen Stufen sind fest.": "“Adaptive” adjusts opponents quietly; the other levels are fixed.",
-"👻 Geister-Deckkraft:": "👻 Ghost opacity:",
 "Nur im Dev Mode verfügbar": "Only available in Dev Mode",
 "Wähle ein beliebiges Team. Im Dev Mode entfallen Ruf-, Vertrags- und Saisonbeschränkungen.": "Choose any team. In Dev Mode there are no reputation, contract or season restrictions.",
 "Länge": "Length",
@@ -15683,7 +15682,7 @@ let shadersWarm=false;const shadersWarmBiomes=new Set();
 async function prewarmShaders(){
   /* Perf-Fix: Alle Lichter existieren jetzt dauerhaft (Intensität statt Sichtbarkeit), daher
      reicht EIN Durchgang. Zusätzlich werden auch versteckte Objekte (Cockpit, Schadensrauch,
-     Geister, Effekte …) und Objekte außerhalb des Sichtkegels mitkompiliert, inklusive der
+     Effekte …) und Objekte außerhalb des Sichtkegels mitkompiliert, inklusive der
      Schatten-Tiefenshader. Bereits kompilierte Programme kommen aus dem Cache – ein erneuter
      Durchlauf kostet daher kaum Zeit, deshalb läuft er vor jeder Etappe. */
   const warmKey=(endlessRun?'endless':(BI&&BI.n?BI.n:'default'))+'|'+((typeof caves!=='undefined'&&caves&&caves.length)?'tunnel':'open');
@@ -21155,7 +21154,7 @@ function ghostStageInfo(){
   return {cd,d0,len:Math.max(1,dEnd-d0)};
 }
 /* Auswahl des Rivalen: expectedPosition() schaetzt nur die Autostaerke. Faehrt der
-   Spieler besser als erwartet, lagen dadurch bisher alle Geister hinter ihm und vor ihm
+   Spieler besser als erwartet, lagen dadurch bisher alle Rivalen hinter ihm und vor ihm
    war niemand zu sehen. Der Anker unten richtet die Auswahl am tatsaechlichen Tempo aus
    (laufender Etappenschnitt, sonst eigene Bestzeit), damit auch Gegner VOR dir auftauchen. */
 let ghostLiveAnchor=0;
