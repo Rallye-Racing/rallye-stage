@@ -20968,7 +20968,10 @@ for(const [x,z,front] of [[14,-8.0,1],[14,8.0,1],[-14,-8.0,0],[-14,8.0,0]]){
 }
 // Gesamtsilhouette: 14 % kürzer, 10 % breiter und leicht höher für mehr Rallye-Volumen.
 car3.scale.set(.86,1.06,1.10);
-const hl=new T.SpotLight(0xfff0c8,0,760,.52,.42,1);hl.position.set(22,10,0);hl.target.position.set(280,0,0);car3.add(hl,hl.target);
+/* Scheinwerfer: ein weites Fernlicht und ein breiteres Nahlicht. Zusammen
+   leuchten sie einen deutlich längeren Abschnitt der Strecke aus. */
+const hl=new T.SpotLight(0xfff0c8,0,1250,.62,.46,1);hl.position.set(22,14,0);hl.target.position.set(520,0,0);car3.add(hl,hl.target);
+const hlWide=new T.SpotLight(0xffe7b8,0,620,.95,.60,1);hlWide.position.set(20,11,0);hlWide.target.position.set(235,0,0);car3.add(hlWide,hlWide.target);
 // Soft contact shadow: radial alpha falloff avoids the hard edge of the old disc.
 const shCanvas=document.createElement('canvas');shCanvas.width=shCanvas.height=128;
 const shCtx=shCanvas.getContext('2d');
@@ -21040,7 +21043,8 @@ function carFx(){
     if(attached)w.sp.rotation.z-=sp*frameDt/5.4;
     if(w.f)w.g.rotation.y=st;
   }
-  hl.intensity=((pts[idx]&&pts[idx].cv)?1:envNightK())*150;
+  const hlK=(pts[idx]&&pts[idx].cv)?1:envNightK();
+  hl.intensity=hlK*340;hlWide.intensity=hlK*190;
   updateCarDamage();
 }
 /* ===== Realistischer Fahrzeugschaden je nach Zustand ===== */
