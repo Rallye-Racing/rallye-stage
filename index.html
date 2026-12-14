@@ -104,7 +104,7 @@
 <title>Rallye Stage – Stradale Turbo 4WD · v179 · Three.js r187</title>
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
-:root{--ui:1;--pw:100vw;--ph:100vh;--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
+:root{--ui:1;--pw:100vw;--ph:100vh;--wheel-h:min(36vw,calc(155px*var(--ui)),38vh);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--card:rgba(18,28,21,.88);--card-solid:#142018;--ink:#f4f1e6;--accent:#ffb82e;--accent-glow:rgba(255,184,46,.38);--glass-border:rgba(255,255,255,.14)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--card:rgba(14,22,17,.9);--card-solid:#101913}}
 :root[data-theme="dark"]{--card:rgba(14,22,17,.9);--card-solid:#101913}
 html,body{height:100%;margin:0;overflow:hidden;background:#2b4222;font-family:"Chakra Petch",system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;-webkit-touch-callout:none}
@@ -163,7 +163,7 @@ body.cd-hud-off #pitDots{opacity:0!important;visibility:hidden!important}
 #ret{display:none;pointer-events:auto;line-height:1.2;background:linear-gradient(160deg,rgba(45,20,20,.9),rgba(24,12,12,.94));color:#ffb3ab;border:1.5px solid rgba(255,77,61,.6);border-radius:12px;padding:8px 13px;font:700 13px "Chakra Petch",system-ui,sans-serif;cursor:pointer;max-width:136px;box-shadow:0 8px 18px rgba(0,0,0,.4);transition:transform .12s,border-color .15s}
 #ret:hover{border-color:#ff4d3d;transform:translateY(-1px)}
 body.play #ret{display:block}
-#revBtn{display:none;position:fixed;z-index:7;left:calc(14px + env(safe-area-inset-left));bottom:calc(min(30vw,calc(130px*var(--ui)),32vh) + 24px + env(safe-area-inset-bottom));width:min(27vw,calc(116px*var(--ui)));padding:calc(7px*var(--ui)) calc(8px*var(--ui)) calc(6px*var(--ui));border-radius:14px;border:2px solid rgba(255,184,46,.8);background:linear-gradient(180deg,rgba(42,33,16,.92),rgba(16,12,7,.96));color:#ffd28a;font-weight:700;font-family:"Chakra Petch",system-ui,sans-serif;font-size:calc(11px*var(--ui));line-height:1.2;letter-spacing:.5px;text-align:center;box-shadow:0 8px 18px rgba(0,0,0,.5);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#revBtn{display:none;position:fixed;z-index:7;left:calc(14px + env(safe-area-inset-left));bottom:calc(var(--wheel-h) + 24px + env(safe-area-inset-bottom));width:min(27vw,calc(116px*var(--ui)));padding:calc(7px*var(--ui)) calc(8px*var(--ui)) calc(6px*var(--ui));border-radius:14px;border:2px solid rgba(255,184,46,.8);background:linear-gradient(180deg,rgba(42,33,16,.92),rgba(16,12,7,.96));color:#ffd28a;font-weight:700;font-family:"Chakra Petch",system-ui,sans-serif;font-size:calc(11px*var(--ui));line-height:1.2;letter-spacing:.5px;text-align:center;box-shadow:0 8px 18px rgba(0,0,0,.5);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #revBtn b{display:block;font-family:Bungee,Impact,sans-serif;font-weight:400;font-size:calc(20px*var(--ui));line-height:1;color:#ffb82e;letter-spacing:0}
 #revBtn.on{background:linear-gradient(180deg,#ffd05b,#ffb21f);color:#141d16;border-color:#fff;box-shadow:0 0 18px rgba(255,184,46,.6)}
 #revBtn.on b{color:#141d16}
@@ -305,7 +305,7 @@ th{color:var(--accent);background:rgba(0,0,0,.32);font-weight:700;text-transform
 #tc{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;padding:12px 14px calc(12px + env(safe-area-inset-bottom));pointer-events:none}
 #tc div{display:flex;gap:10px;align-items:flex-end}
 #tc button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;width:min(21vw,calc(110px*var(--ui)));height:min(30vw,calc(130px*var(--ui)),32vh);border-radius:28px;border:2.5px solid rgba(255,255,255,.65);background:linear-gradient(180deg,rgba(28,42,32,.75),rgba(12,20,15,.85));color:#fff;font:400 20px Bungee,Impact,sans-serif;touch-action:none;box-shadow:0 10px 24px rgba(0,0,0,.5)}
-#tc .wheel{position:relative;pointer-events:auto;touch-action:none;width:min(46vw,calc(250px*var(--ui)));height:min(36vw,calc(155px*var(--ui)),38vh);gap:0;align-items:stretch;justify-content:center;margin-left:min(5vw,calc(30px*var(--ui)))}
+#tc .wheel{position:relative;pointer-events:auto;touch-action:none;width:min(46vw,calc(250px*var(--ui)));height:var(--wheel-h);gap:0;align-items:stretch;justify-content:center;margin-left:min(5vw,calc(30px*var(--ui)))}
 #tc .wheel.on .wsvg{filter:drop-shadow(0 0 9px rgba(255,184,46,.6))}
 #tc .wheel .wsvg{position:absolute;left:50%;top:50%;height:min(100%,min(46vw,calc(250px*var(--ui))));aspect-ratio:1;transform:translate(-50%,-50%) rotate(var(--rot,0deg));transition:transform .11s cubic-bezier(.22,.75,.35,1);filter:drop-shadow(0 8px 12px rgba(0,0,0,.62));pointer-events:none}
 #tc .wheel button{position:relative;flex:1;width:auto;height:100%;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:0;color:transparent;-webkit-tap-highlight-color:transparent}
