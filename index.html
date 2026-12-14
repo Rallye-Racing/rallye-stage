@@ -847,7 +847,7 @@ try{
     localStorage.setItem('rallyMusicVolume',String(musicVolume));
   }
 }catch(e){}
-let gfxShadowRes=2048,gfxShadowDist=300,gfxGrassDist=960,gfxGrassDensity=100,camDistScale=1;
+let gfxShadowRes=1024,gfxShadowDist=150,gfxGrassDist=960,gfxGrassDensity=100,camDistScale=1;
 let egoShake=1; // Kamerawackeln in der Ego-Ansicht (0 = aus, 1 = Standard, 1.5 = stark)
 let ghostAlpha=.55; // Deckkraft der Geisterautos (0.1–1)
 let ghostRivals=3; // Anzahl der eingeblendeten Geisterrivalen (0 = aus)
@@ -1314,7 +1314,7 @@ try{
   if(aa==='1')gfxAntialias=true;else if(aa==='0')gfxAntialias=false;
   gfxAdvancedLighting=localStorage.getItem('rallyGfxAdvancedLighting')==='1';
   gfxShadowRes=[0,512,1024,2048,4096].includes(sr)?sr:2048;
-  gfxShadowDist=Math.max(100,Math.min(2000,Number(localStorage.getItem('rallyGfxShadowDist')??300)||300));
+  gfxShadowDist=Math.max(100,Math.min(2000,Number(localStorage.getItem('rallyGfxShadowDist')??150)||150));
   gfxGrassDist=Number(localStorage.getItem('rallyGfxGrassDist')??960);
   gfxGrassDist=isFinite(gfxGrassDist)?Math.max(0,Math.min(2000,gfxGrassDist)):960;
   gfxGrassDensity=Number(localStorage.getItem('rallyGfxGrassDensity')??100);
@@ -1503,7 +1503,7 @@ window.setGfxFromUI=function(kind,value){
   if(kind!=='cam'&&typeof window.applyGfxSettings==='function')window.applyGfxSettings(kind);
 };
 window.resetGfxSettings=function(){
-  gfxShadowRes=2048;gfxShadowDist=300;gfxGrassDist=960;gfxGrassDensity=100;gfxAntialias=null;gfxAdvancedLighting=false;gfxRenderScale=1;gfxFpsCap=0;gfxViewDist=1;gfxPropDensity=1;gfxAutoQ=true;gfxShowFps=false;if(gxFpsEl)gxFpsEl.style.display='none';FXRESET();persistOptionsSettings();
+  gfxShadowRes=1024;gfxShadowDist=150;gfxGrassDist=960;gfxGrassDensity=100;gfxAntialias=null;gfxAdvancedLighting=false;gfxRenderScale=1;gfxFpsCap=0;gfxViewDist=1;gfxPropDensity=1;gfxAutoQ=true;gfxShowFps=false;if(gxFpsEl)gxFpsEl.style.display='none';FXRESET();persistOptionsSettings();
   if(typeof window.applyGfxSettings==='function')window.applyGfxSettings();
   window.openGfxSettings();
 };
@@ -15627,6 +15627,30 @@ function applyAdvancedLightingCfg(){
 applyAdvancedLightingCfg();
 const sun=new T.DirectionalLight(0xffffff,1.2);sun.position.set(300,600,200);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);{const c=sun.shadow.camera;c.left=c.bottom=-220;c.right=c.top=220;c.near=10;c.far=1550}sun.shadow.bias=-.0008;sun.shadow.normalBias=.9;sun.shadow.radius=2.6;S.add(sun,sun.target);
 let shTs=1000/2048,shadowTick=0;
+/* ===== v180: Schatten-Budget =====
+   Die Sonnenkarte zeigt nur noch die Landschaft. Sie wird erst neu gebaut, wenn
+   das Auto shStep weiter ist. Zwischen den Updates bleibt die Lichtmatrix
+   stehen, sonst würden alle Schatten mit der alten Karte wegwandern.
+   Das Auto ist aus der Sonnenkarte ausgenommen und bekommt einen weichen Fleck,
+   der jedem Frame folgt. */
+const shStep=24;
+let shAnchorX=1e9,shAnchorZ=1e9,shadowDirty=true,shForce=true;
+const _shDirV=new T.Vector3(0,1,0);
+function shadowSync(y,dir){
+  if(!sun.castShadow)return;
+  const dx=car.x-shAnchorX,dz=car.y-shAnchorZ;
+  if(!shForce&&dir.dot(_shDirV)>=.99995&&dx*dx+dz*dz<=shStep*shStep)return;
+  /* Das Auto bleibt aus der Landschaftskarte. Sonst bliebe sein Schatten an der
+     Stelle des letzten Updates stehen. Der Kontaktschatten unter dem Wagen
+     (Mesh sh) bleibt davon unberührt. */
+  car3.traverse(o=>{if(o.isMesh)o.castShadow=false});
+  const ts=shTs,r=_lR.crossVectors(vUp,dir).normalize(),u=_lU.crossVectors(dir,r),tp=_lTp.set(car.x,y,car.y),a=tp.dot(r),b=tp.dot(u);
+  tp.addScaledVector(r,Math.round(a/ts)*ts-a).addScaledVector(u,Math.round(b/ts)*ts-b);
+  _targetSunPos.copy(tp).addScaledVector(dir,900);
+  sun.position.copy(_targetSunPos);sun.target.position.copy(tp);sun.target.updateMatrixWorld();
+  shAnchorX=car.x;shAnchorZ=car.y;_shDirV.copy(dir);shadowDirty=true;shForce=false;
+}
+
 function applyShadowCfg(){
   /* v116: Der Schattenkasten deckte 1000×1000 Einheiten ab (0,49 Einheiten pro
      Texel bei 2048²) – deshalb wirkte erst 4096 scharf. Ein enger, am Auto
@@ -15637,7 +15661,7 @@ function applyShadowCfg(){
   const c=sun.shadow.camera;
   sun.castShadow=true;
   if(sun.shadow.mapSize.x!==res){sun.shadow.mapSize.set(res,res);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
-  c.left=c.bottom=-D;c.right=c.top=D;c.near=10;c.far=Math.max(1550,900+D*1.3);c.updateProjectionMatrix();
+  c.left=c.bottom=-D;c.right=c.top=D;c.near=10;c.far=Math.max(1550,900+D*1.3);c.updateProjectionMatrix();shForce=true;
   /* Weite und Schärfe hängen zusammen: ein Texel ist shTs Welteinheiten breit.
      Früher wuchsen Bias und PCF-Radius direkt mit dieser Texelbreite – bei
      großer Schattendistanz verschwanden Bäume und Büsche dadurch fast völlig
@@ -21490,7 +21514,7 @@ function updateGhosts(){
   }
 }
 S.add(car3);
-car3.traverse(o=>{if(o.isMesh&&o!==sh){o.castShadow=true;o.receiveShadow=true;}});
+car3.traverse(o=>{if(o.isMesh&&o!==sh){o.castShadow=false;o.receiveShadow=true;}});
 
 /* Main vehicle: embedded Stradale Turbo 4WD GLB. The original procedural
    car remains as a fallback until the model has loaded successfully. */
@@ -23872,11 +23896,8 @@ function lighting(ic,wx,y){
   const advTarget=gfxAdvancedLighting?1:0;advancedLightingMix+=(advTarget-advancedLightingMix)*(1-Math.exp(-dt*1.8));
   bounceLight.color.lerp(_lLC(L.hs),smooth);bounceLight.intensity=advancedLightingMix*(tod===2?.17:.105)*(1-.35*ic)*(1-.68*egoDark);
   rimLight.color.lerp(cc(tod===2?'#a9c5ff':tod===1?'#ffd1b5':'#e7f0ff'),smooth);rimLight.intensity=advancedLightingMix*(tod===2?.19:.085)*(1-.55*ic)*(1-.6*egoDark);
-  const dir=_lD.copy(_smSunDir),ts=shTs,r=_lR.crossVectors(vUp,dir).normalize(),u=_lU.crossVectors(dir,r),tp=_lTp.set(car.x,y,car.y),a=tp.dot(r),b=tp.dot(u);tp.addScaledVector(r,Math.round(a/ts)*ts-a).addScaledVector(u,Math.round(b/ts)*ts-b);_targetSunPos.copy(tp).addScaledVector(dir,900);
-  /* v124: Der Schattenkasten hängt jetzt ohne Tiefpass am Auto. Vorher liefen
-     Lichtposition und Ziel der geglätteten Karosserie nach – der Autoschatten
-     blieb dadurch sichtbar hinter dem Wagen zurück und flackerte an der Kante. */
-  sun.position.copy(_targetSunPos);sun.target.position.copy(tp);sun.target.updateMatrixWorld();
+  const dir=_lD.copy(_smSunDir).normalize();
+  shadowSync(y,dir);
   bounceLight.position.set(car.x-dir.x*500,y+360,car.y-dir.z*500);bounceLight.target.position.set(car.x,y,car.y);bounceLight.target.updateMatrixWorld();
   rimLight.position.set(car.x+dir.z*420,y+250,car.y-dir.x*420);rimLight.target.position.set(car.x,y,car.y);rimLight.target.updateMatrixWorld();
   lightingReady=true;fxUpdate(ic);
@@ -24206,11 +24227,11 @@ function render3d(){
      abgeschaltet, wenn die Bildrate trotz Minimal-Auflösung und gedrosselter
      Schattenkarte niedrig bleibt. Bei Erholung schaltet die Einstellung zurück. */
   if(gfxShKill&&sun.castShadow)sun.castShadow=false;
-  else if(!gfxShKill&&!sun.castShadow&&gfxShadowRes>0)sun.castShadow=true;
+  else if(!gfxShKill&&!sun.castShadow&&gfxShadowRes>0){sun.castShadow=true;shForce=true}
   /* v124: Die Schattenmap wird wieder jeden Frame gebaut. autoUpdate ist aus, und
      der Schattenkasten folgt dem Auto – mit 2–3 Frames Verzögerung zog der
      Autoschatten sichtbar hinterher. Auf schwachen Geräten nur jedes 2. Bild. */
-  if(sun.castShadow&&(!gfxShThrottle||(++gfxShFrame&1)===0))R.shadowMap.needsUpdate=true;
+  if(sun.castShadow&&shadowDirty){R.shadowMap.needsUpdate=true;shadowDirty=false}
   /* Forschung und Etappenrennen sind fast deckende Menüs: Dahinter muss die Welt
      nicht jeden Frame neu gezeichnet werden. Auf schwachen Geräten kostet genau das
      die Bildrate, obwohl man die Szene kaum sieht. */
