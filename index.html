@@ -20968,6 +20968,17 @@ function ghostShadowSlot(i){
   while(ghostShadowPool.length<=i){const m=new T.Mesh(sh.geometry,ghostShadowMat.clone());m.rotation.order='YXZ';m.rotation.x=-Math.PI/2;m.renderOrder=2;m.visible=false;S.add(m);ghostShadowPool.push(m)}
   return ghostShadowPool[i];
 }
+/* Der Fleck liegt unter dem Geist und hat denselben Gierwinkel wie die Gruppe.
+   Der Geist kippt nur in x (Nick), darum bleibt der Fleck flach auf dem Boden. */
+function ghostShadowPlace(i,g,p){
+  const m=ghostShadowSlot(i);
+  m.visible=g.group.visible;
+  if(!m.visible)return;
+  m.position.set(p.x,p.y-.22,p.z);
+  m.rotation.set(-Math.PI/2,g.group.rotation.y,0);
+  m.scale.set(72,42,1);
+  m.material.opacity=.5*(g.fade===undefined?1:g.fade);
+}
 const _wAxle=new T.Vector3(0,0,1),_wSpinQ=new T.Quaternion();
 let lanciaSteerVisual=0,lanciaSteerInput=0;
 function carFx(){
@@ -21515,22 +21526,17 @@ function updateGhosts(){
     if(g.fade!==undefined&&g.fade<1)g.fade=Math.min(1,g.fade+dtw/GHOST_FADE_S);
     ghostStep(g,elapsed,dtw,surfFx,info);
   }
-  /* Einfacher Schatten: weicher Fleck unter jedem Geist, ohne Verzoegerung. */
-  for(let i=0;i<ghostRacers.length;i++){
-    const g=ghostRacers[i],m=ghostShadowSlot(i),p=g.group.position;
-    m.visible=g.group.visible;
-    if(!m.visible)continue;
-    m.position.set(p.x,p.y-.22,p.z);
-    m.rotation.set(-Math.PI/2,-g.group.rotation.y,0);
-    m.scale.set(72,42,1);
-    m.material.opacity=.5*(g.fade===undefined?1:g.fade);
-  }
-  for(let i=ghostRacers.length;i<ghostShadowPool.length;i++)ghostShadowPool[i].visible=false;
   for(let k=ghostDying.length-1;k>=0;k--){
     const g=ghostDying[k];g.fade-=dtw/GHOST_FADE_S;
     if(g.fade<=.01){if(g.group.parent)g.group.parent.remove(g.group);ghostDying.splice(k,1);continue}
     ghostStep(g,elapsed,dtw,surfFx,info);
   }
+  /* Einfacher Schatten: weicher Fleck unter jedem Geist, ohne Verzoegerung.
+     Ausblendende Geister behalten ihn bis zum Ende. */
+  let gsN=0;
+  for(const g of ghostRacers)ghostShadowPlace(gsN++,g,g.group.position);
+  for(const g of ghostDying)ghostShadowPlace(gsN++,g,g.group.position);
+  for(let i=gsN;i<ghostShadowPool.length;i++)ghostShadowPool[i].visible=false;
 }
 S.add(car3);
 car3.traverse(o=>{if(o.isMesh&&o!==sh){o.castShadow=false;o.receiveShadow=true;}});
