@@ -4422,16 +4422,15 @@ let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=
    update() und der Tasten-Handler ihn lesen; gesetzt wird er von den
    Vorschau-Funktionen in der privaten Three.js-Ebene (window.pitDemoToggle). */
 let pitDemo=false,pitDemoSave=null,pitDemoRigOwn=false;
-const PIT_ZONE_L=52;
-/* Boxengasse: Die Box liegt neben der Strecke, nicht auf der Fahrbahn.
-   PIT_LANE_OFF ist der Abstand der Boxenmitte vom Fahrbahnrand,
-   PIT_LANE_DEPTH die Tiefe der Fläche bis zur Garage. */
-const PIT_LANE_OFF=30,PIT_LANE_DEPTH=44;
+const PIT_ZONE_L=52,PIT_ZONE_W=44;
+/* Die Box liegt mitten auf der Fahrbahn, etwas rechts der Mittellinie.
+   PIT_LANE_DEPTH ist der Abstand von der Fahrbahn bis zur Garage. */
+const PIT_LANE_DEPTH=44;
 /* Toleranz hinter der Biomgrenze: In der Box und beim Rangieren an der Box
    bleibt der neue Abschnitt stehen, erst weiter zurück kippt er um. */
 const ZONE_BACK_BAND=150;
 function pitBoxWanted(){return !!(wmActive&&wmIsFreeWeekend&&altEventActive&&(!endlessRun||altContinuousRun)&&altStageIdx<altEventActive.stages.length-1)}
-function pitBoxSpot(){const z=altContinuousRun?endlessZones[altStageIdx]:null;const bi=z?Math.max(z.s+8,z.e-7):Math.max(6,pts.length-5),p=pts[bi],lat=HW+PIT_LANE_OFF;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
+function pitBoxSpot(){const z=altContinuousRun?endlessZones[altStageIdx]:null;const bi=z?Math.max(z.s+8,z.e-7):Math.max(6,pts.length-5),p=pts[bi],lat=HW*.5;return{i:bi,h:p.h,px:p.x,py:p.y,lat,cx:p.x-Math.sin(p.h)*lat,cy:p.y+Math.cos(p.h)*lat}}
 /* Die Boxenanlage liegt in der privaten Three.js-Scope. Die Rennlogik spricht
    sie daher über eine kleine Schnittstelle an, statt auf nicht sichtbare lokale
    Variablen wie `world` oder `pitRig` zuzugreifen. */
@@ -4543,9 +4542,9 @@ function pitApproachTick(dt){
   const sp=pitBoxSpot(),dx=car.x-sp.cx,dy=car.y-sp.cy;
   const al=dx*Math.cos(sp.h)+dy*Math.sin(sp.h),la=-dx*Math.sin(sp.h)+dy*Math.cos(sp.h);
   const spd=_hyp(car.vx,car.vy);
-  /* Die Box steht neben der Strecke: Die Zone reicht von der Fahrbahn bis zur
-     Boxenfläche, damit ein Stopp an der Ziellinie nicht als verpasst gilt. */
-  const inZone=Math.abs(al)<PIT_ZONE_L&&la>-HW*1.6&&la<sp.lat+PIT_LANE_DEPTH;
+  /* Die Box liegt auf der Fahrbahn: Die Zone deckt fast die ganze Breite ab,
+     damit ein Stopp neben der Markierung nicht als verpasst gilt. */
+  const inZone=Math.abs(al)<PIT_ZONE_L&&Math.abs(la)<PIT_ZONE_W;
   if(inZone){
     if(spd<380){const k=Math.exp(-2.8*dt);car.vx*=k;car.vy*=k}
     let d=sp.h-car.a;d=Math.atan2(Math.sin(d),Math.cos(d));car.a+=d*Math.min(1,dt*2);
@@ -17972,54 +17971,9 @@ function buildPitBox(){
   const sp=pitBoxSpot(),g=new T.Group(),lam=c=>new T.MeshLambertMaterial({color:c});
   g.position.set(sp.px,rh[sp.i]||0,sp.py);g.rotation.y=-sp.h;
   const add=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m};
-  /* Boxengasse: Asphaltband neben der Strecke. Die Boxenfläche, in der das Auto
-     hält, liegt vor der Garage und nicht auf der Fahrbahn. Asphalt, Linie und
-     Markierung folgen der Straßenhöhe, damit keine Kante entsteht. */
-  const L=sp.lat,zG=L+PIT_LANE_DEPTH,base=rh[sp.i]||0,apronHalf=168,segs=26;
-  const colY=a=>{const bi=Math.max(0,Math.min(rh.length-1,Math.round(sp.i+a/STEP)));return (Number.isFinite(rh[bi])?rh[bi]:base)-base};
-  const wpos=(a,lat)=>[sp.px+Math.cos(sp.h)*a-Math.sin(sp.h)*lat,sp.py+Math.sin(sp.h)*a+Math.cos(sp.h)*lat];
-  const band=(zA,zB,mat,yOff,zDrop)=>{
-    const pos=[],ind=[];
-    for(let k=0;k<=segs;k++){
-      const a=-apronHalf+2*apronHalf*k/segs,y=colY(a);
-      let yB=y;
-      if(zDrop){const w=wpos(a,zB),gt=(typeof tH==='function')?tH(w[0],w[1]):NaN;yB=Number.isFinite(gt)?Math.min(y,gt-base):y-6}
-      pos.push(a,y+yOff,zA,a,yB+yOff,zB);
-    }
-    for(let k=0;k<segs;k++){const i0=k*2;ind.push(i0,i0+1,i0+2,i0+1,i0+3,i0+2)}
-    const geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    geo.setIndex(ind);geo.computeVertexNormals();
-    const m=new T.Mesh(geo,mat);m.material.side=T.DoubleSide;m.receiveShadow=true;g.add(m);return m;
-  };
-  band(HW-7,L+PIT_LANE_DEPTH+8,new T.MeshLambertMaterial({color:'#3b3f44',polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),.16,false);
-  band(HW-7,HW-4.2,new T.MeshBasicMaterial({color:'#e9ecef'}),.3,false);
-  band(L+PIT_LANE_DEPTH+8,L+PIT_LANE_DEPTH+44,new T.MeshLambertMaterial({color:'#6b6152'}),0,true);
-  /* Einfahrt der Boxengasse: Streifen auf Straße und Asphalt zeigen, wo die
-     Gasse anfängt. Vorher war die Mündung nur eine Kante im Belag und beim
-     Anfahren kaum zu sehen. Die Streifen liegen flach auf dem Boden und
-     folgen der Straßenhöhe. */
-  {
-    const paint=new T.MeshBasicMaterial({color:'#ffd23f',side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-    const white=new T.MeshBasicMaterial({color:'#f2f4f6',side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-    const quad=(aA,aB,zA,zB,mat,yOff)=>{
-      const pos=[aA,colY(aA)+yOff,zA,aB,colY(aB)+yOff,zA,aB,colY(aB)+yOff,zB,aA,colY(aA)+yOff,zB];
-      const geo=new T.BufferGeometry();
-      geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-      geo.setIndex([0,1,2,0,2,3]);geo.computeVertexNormals();
-      const m=new T.Mesh(geo,mat);m.receiveShadow=true;g.add(m);return m;
-    };
-    const mouth=-apronHalf;
-    /* Schraffurfeld auf der Fahrbahn: zeigt schon aus der Entfernung, wo die
-       Gasse abzweigt. Es liegt am rechten Fahrbahnrand neben der Ideallinie. */
-    for(let k=0;k<6;k++){const a0=mouth-32+k*6.4;quad(a0,a0+3.4,HW-34,HW-6,paint,.31);}
-    /* Leitstriche weiter zurück, damit die Einfahrt früh zu sehen ist. */
-    for(let k=0;k<4;k++){const a0=mouth-52-k*16;quad(a0,a0+9,HW-15,HW-8,paint,.31);}
-    /* Schrägstreifen im Trichter, quer über den Asphalt der Gasse. */
-    for(let k=0;k<5;k++){const a0=mouth+k*11;quad(a0,a0+5.5,HW-6,L-8,paint,.33);}
-    /* Durchgezogene Querlinie als Beginn der Gasse. */
-    quad(mouth-2,mouth+2,HW-6,L-8,white,.35);
-  }
+  /* Die Box liegt mitten auf der Fahrbahn: nur eine Markierung auf dem Boden,
+     keine Boxengasse und kein Podest. Garage und Crew stehen am Fahrbahnrand. */
+  const L=sp.lat,zG=HW+10;
   /* Markierte Boxenfläche, flach auf dem Asphalt – kein Podest. */
   {
     const c=document.createElement('canvas');c.width=256;c.height=160;
