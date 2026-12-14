@@ -305,9 +305,9 @@ th{color:var(--accent);background:rgba(0,0,0,.32);font-weight:700;text-transform
 #tc{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;padding:12px 14px calc(12px + env(safe-area-inset-bottom));pointer-events:none}
 #tc div{display:flex;gap:10px;align-items:flex-end}
 #tc button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;width:min(21vw,calc(110px*var(--ui)));height:min(30vw,calc(130px*var(--ui)),32vh);border-radius:28px;border:2.5px solid rgba(255,255,255,.65);background:linear-gradient(180deg,rgba(28,42,32,.75),rgba(12,20,15,.85));color:#fff;font:400 20px Bungee,Impact,sans-serif;touch-action:none;box-shadow:0 10px 24px rgba(0,0,0,.5)}
-#tc .wheel{position:relative;pointer-events:auto;touch-action:none;width:min(42vw,calc(220px*var(--ui)));height:min(30vw,calc(130px*var(--ui)),32vh);gap:0;align-items:stretch;justify-content:center}
+#tc .wheel{position:relative;pointer-events:auto;touch-action:none;width:min(46vw,calc(250px*var(--ui)));height:min(36vw,calc(155px*var(--ui)),38vh);gap:0;align-items:stretch;justify-content:center;margin-left:min(5vw,calc(30px*var(--ui)))}
 #tc .wheel.on .wsvg{filter:drop-shadow(0 0 9px rgba(255,184,46,.6))}
-#tc .wheel .wsvg{position:absolute;left:50%;top:50%;height:min(100%,min(42vw,calc(220px*var(--ui))));aspect-ratio:1;transform:translate(-50%,-50%) rotate(var(--rot,0deg));transition:transform .11s cubic-bezier(.22,.75,.35,1);filter:drop-shadow(0 8px 12px rgba(0,0,0,.62));pointer-events:none}
+#tc .wheel .wsvg{position:absolute;left:50%;top:50%;height:min(100%,min(46vw,calc(250px*var(--ui))));aspect-ratio:1;transform:translate(-50%,-50%) rotate(var(--rot,0deg));transition:transform .11s cubic-bezier(.22,.75,.35,1);filter:drop-shadow(0 8px 12px rgba(0,0,0,.62));pointer-events:none}
 #tc .wheel button{position:relative;flex:1;width:auto;height:100%;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:0;color:transparent;-webkit-tap-highlight-color:transparent}
 #tc .wheel button[data-t="l"]{border-radius:40px 0 0 40px}#tc .wheel button[data-t="r"]{border-radius:0 40px 40px 0}
 #tc .wheel button[data-t]:after{content:"◀";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:700 calc(26px*var(--ui))/1 "Chakra Petch",system-ui,sans-serif;color:rgba(255,255,255,.9);text-shadow:0 2px 7px rgba(0,0,0,.9);opacity:.85;pointer-events:none}
@@ -4420,9 +4420,7 @@ let pitApproach=null,pitSnap=null,pitGoT=0,pitHudOn=false,pitHudT=0,pitExitSpot=
    Vorschau-Funktionen in der privaten Three.js-Ebene (window.pitDemoToggle). */
 let pitDemo=false,pitDemoSave=null,pitDemoRigOwn=false;
 const PIT_ZONE_L=52,PIT_ZONE_W=44;
-/* Die Box liegt mitten auf der Fahrbahn, etwas rechts der Mittellinie.
-   PIT_LANE_DEPTH ist der Abstand von der Fahrbahn bis zur Garage. */
-const PIT_LANE_DEPTH=44;
+/* Die Box liegt mitten auf der Fahrbahn, etwas rechts der Mittellinie. */
 /* Toleranz hinter der Biomgrenze: In der Box und beim Rangieren an der Box
    bleibt der neue Abschnitt stehen, erst weiter zurück kippt er um. */
 const ZONE_BACK_BAND=150;
@@ -16722,15 +16720,15 @@ function endlessGrassPresenceAt(x,z){
   const d=_hyp(x-q.x,z-q.y),mix=1-vegStep(ENDURANCE_BIOME_END_LEAD,ENDURANCE_BIOME_END_LEAD+ENDURANCE_BIOME_BLEND,d);
   return current+(density(next.biome)-current)*mix;
 }
-/* ===== Kein Gras in der Boxengasse =====
-   Die Box liegt seitlich der Strecke; der Rasenfilter M1 deckt nur den
-   Fahrbahnrand ab. Dieses Rechteck in Streckenkoordinaten (längs/seitwärts,
-   Ursprung = Fahrbahnmitte der Box) hält Asphalt, Boxenfläche und Garage frei.
+/* ===== Kein Gras in der Box =====
+   Der Rasenfilter M1 deckt nur den Fahrbahnrand ab. Dieses Rechteck in
+   Streckenkoordinaten (längs/seitwärts, Ursprung = Fahrbahnmitte der Box)
+   hält Box, Garage und Crew frei.
    Es wird beim Aufbau und beim Versetzen der Box neu gesetzt. */
 let pitGrassRect=null;
 function pitGrassRectAt(cx,cy,h,lat){
-  const half=172;
-  return{cx,cy,ca:Math.cos(h),sa:Math.sin(h),x0:-half,x1:half,z0:HW-10,z1:(lat||HW)+PIT_LANE_DEPTH+92};
+  const half=172,zBack=136;
+  return{cx,cy,ca:Math.cos(h),sa:Math.sin(h),x0:-half,x1:half,z0:HW-10,z1:(lat||HW)+zBack};
 }
 function inPitGrassZone(x,z,pad){
   const r=pitGrassRect;if(!r)return false;
@@ -18519,18 +18517,6 @@ function rampLift(){
   aPitch+=(tg-aPitch)*Math.min(1,frameDt*9);
   return rLift;
 }
-/* Boxengasse: Auf dem Asphaltband der Box gilt die Straßenhöhe. Sonst würde
-   der Wagen beim Halten neben der Strecke dem Höhenfeld daneben folgen und
-   neben dem Asphalt stehen. */
-const PIT_APRON_HALF=168;
-function inPitApron(px,pz){
-  if(!pitRig||!pitRig.g||!pitRig.g.visible)return false;
-  const dx=px-pitRig.cx,dz=pz-pitRig.cy;
-  const along=dx*Math.cos(pitRig.h)+dz*Math.sin(pitRig.h);
-  if(Math.abs(along)>PIT_APRON_HALF)return false;
-  const lat=-dx*Math.sin(pitRig.h)+dz*Math.cos(pitRig.h)+pitRig.lat;
-  return lat>HW-8&&lat<pitRig.lat+PIT_LANE_DEPTH+12;
-}
 function carY(){
   if(rh.length<6)return 0;
   const N=rh.length;
@@ -18541,7 +18527,6 @@ function carY(){
   // Die Straße bleibt auf ihrer eigenen Oberfläche; neben der Strecke folgt das Auto
   // dagegen dem lokalen Höhenfeld, statt seitlich in Böschungen und Hügel einzutauchen.
   const roadY=rh[i]+(rh[j]-rh[i])*t;
-  if(inPitApron(car.x,car.y))return roadY;
   const lateral=Number.isFinite(dist)?dist:0;
   const ground=(typeof tH==='function')?tH(car.x,car.y):NaN;
   if(!Number.isFinite(ground))return roadY;
@@ -23715,7 +23700,6 @@ function carYAt(px,pz){
     const dx=px-(p.x+sx*t),dz=pz-(p.y+sz*t),d2=dx*dx+dz*dz;if(d2<best){best=d2;bt=t;bj=j}
   }
   const roadY=rh[bj]+(rh[bj+1]-rh[bj])*bt,lateral=Math.sqrt(best);
-  if(inPitApron(px,pz))return roadY;
   const ground=(typeof tH==='function')?tH(px,pz):NaN;if(!Number.isFinite(ground))return roadY;
   const terrainY=ground+roadBedDrop(lateral),blend=sm(HW-8,HW+82,lateral);
   return roadY+(terrainY-roadY)*blend;
