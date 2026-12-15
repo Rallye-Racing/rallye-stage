@@ -685,43 +685,6 @@ body #hud #mm{border:0!important;box-shadow:none!important;border-radius:12px;op
   body:not(.cg-touch) #hud #pauseBtn::before{content:"⏸";font-size:16px}
 }
 </style>
-<style id="mmRework">
-/* ===== Hauptmenü-Rework: Marke links, schmale Liste, Szene dahinter sichtbar ===== */
-#ov:has(>.card.mm){place-items:center start;padding-left:max(6vw,calc(18px + env(safe-area-inset-left)));
-  background:linear-gradient(90deg,rgba(5,9,6,.9) 0%,rgba(5,9,6,.6) 34%,rgba(5,9,6,.08) 72%)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.card.mm{background:none;border:0;box-shadow:none;border-radius:0;padding:0;gap:7px;width:min(86vw,360px);text-align:left;align-content:center}
-.card.mm>*{animation:mmxIn .5s cubic-bezier(.2,.8,.2,1) both}
-.card.mm>*:nth-child(2){animation-delay:.05s}.card.mm>*:nth-child(3){animation-delay:.1s}.card.mm>*:nth-child(4){animation-delay:.15s}
-.card.mm>*:nth-child(5){animation-delay:.2s}.card.mm>*:nth-child(6){animation-delay:.25s}.card.mm>*:nth-child(7){animation-delay:.3s}
-@keyframes mmxIn{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.card.mm>*{animation:none}}
-.mmx-brand{margin-bottom:2px}
-.mmx-eyebrow{display:block;font:700 11px "Chakra Petch",system-ui,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:rgba(244,241,230,.6);margin-bottom:4px}
-.card.mm .mmx-brand h1{border:0;padding:0;margin:0;font-size:clamp(40px,7.5vw,62px);line-height:1}
-.mmx-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
-.mmx-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.1);font:600 12px "Chakra Petch",system-ui,sans-serif;color:#f4f1e6;white-space:nowrap}
-.mmx-chip i{width:8px;height:8px;border-radius:50%;background:var(--c,#ffb82e)}
-.card.mm .mmx-hint{margin:6px 0 12px!important;font-size:13px;color:rgba(244,241,230,.65)}
-.card.mm>.btn{margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:10px;text-align:left;box-shadow:none;filter:none}
-.card.mm>.btn small,.card.mm .mmx-main small{font:600 12px "Chakra Petch",system-ui,sans-serif;letter-spacing:.06em;opacity:.7}
-.card.mm>.btn.mmx-main{flex:1 1 100%;font-size:24px;padding:14px 18px;min-height:58px;border:0;border-radius:12px;background:#ffb82e;color:#141b15;box-shadow:0 8px 24px rgba(255,184,46,.22)}
-.card.mm>.btn.mmx-main:hover:not(:disabled){background:#ffc84f;transform:translateX(4px);box-shadow:0 8px 28px rgba(255,184,46,.32)}
-.card.mm>.btn.mmx-item,.card.mm>.btn.sec:not(.mmx-main){flex:1 1 100%;font-size:19px;min-height:48px;padding:10px 16px;border:0;border-left:3px solid transparent;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:none;color:#f4f1e6}
-.card.mm>.btn.mmx-item:hover:not(:disabled){background:rgba(255,255,255,.13);border-left-color:#ffb82e;transform:translateX(6px);box-shadow:none}
-.card.mm>.btn.mmx-item:active:not(:disabled){transform:translateX(3px);box-shadow:none}
-.mmx-foot{display:flex!important;flex-wrap:wrap;gap:6px;margin-top:8px!important}
-.mmx-foot>.btn,.mmx-more>.btn{margin:0!important;width:auto;flex:0 0 auto!important;font:600 13px "Chakra Petch",system-ui,sans-serif!important;letter-spacing:.04em;min-height:36px!important;padding:6px 14px!important;border:0;border-radius:99px;background:rgba(255,255,255,.1);box-shadow:none;color:#f4f1e6}
-.mmx-foot>.btn:hover,.mmx-more>.btn:hover{background:rgba(255,255,255,.2);transform:none;box-shadow:none}
-.mmx-more{display:flex;flex-wrap:wrap;gap:6px}
-.mmx-warn{font-size:12.5px;color:#e8d7a4;background:rgba(232,215,164,.1);border-radius:10px;padding:8px 12px}
-.mmx-warn .btn{margin:0 0 0 6px;width:auto}
-.card.mm .save-bar{background:none;padding:0;margin-top:8px!important;justify-content:flex-start;font-size:11.5px;color:rgba(244,241,230,.4)}
-@media (max-height:520px){
-  .card.mm{gap:5px}.card.mm .mmx-brand h1{font-size:34px}.mmx-chips{margin:2px 0 6px}
-  .card.mm>.btn.mmx-main{font-size:19px;min-height:44px;padding:8px 14px}
-  .card.mm>.btn.mmx-item{font-size:16px;min-height:38px;padding:6px 14px}
-}
-</style>
 </head>
 <body>
 <!-- Ladebildschirm: erscheint schon während des Ladens/Generierens und blendet sich
@@ -7645,41 +7608,32 @@ function renderMenuCardUI(){
   const hasCareer=!!activeSaveSlot;
   const team=teamInfo();
   const transferBtn = pendingSeasonTransition
-    ? '<button class="btn sec" onclick="openMail()">'+uiT('Teamangebote für Saison ','Team offers for season ')+(careerSeason+1)+'</button>'
+    ? '<button class="btn" onclick="openMail()">📬 Teamangebote für Saison '+(careerSeason+1)+' im Postfach ansehen</button>'
     : '';
-  /* Ruhiges Hauptmenü: Marke links, schmale Liste, Kleinkram in der Fußzeile. */
+  const sec=t=>'<div class="mm-sec"><span>'+t+'</span></div>';
   const moreHTML=menuMore
-    ? '<div class="mmx-more">'+
-      '<button class="btn sec" onclick="startDriveTutorial()">'+uiT('Tutorial','Tutorial')+'</button>'+
-      '<button class="btn sec" onclick="window.restoreBackup()">'+uiT('Sicherung laden','Load backup')+'</button>'+
-      '<button class="btn sec" onclick="window.toggleDevMode()">Dev Mode: '+(devMode?'AN':'AUS')+'</button>'+
+    ? sec('Verwaltung')+
+      '<div class="mm-grid">'+
+      '<button class="btn sec" onclick="openBestTimes()">🏅 '+(LANG==='de'?'Bestzeiten':'Best times')+'</button>'+
+      '<button class="btn sec" onclick="startDriveTutorial()">🎓 '+(LANG==='de'?'Tutorial':'Tutorial')+'</button>'+
+      '<button class="btn sec" onclick="openSettings()">⚙️ Einstellungen</button>'+
+      '<button class="btn sec" onclick="window.restoreBackup()">🛡️ Sicherung laden</button>'+
+      '<button class="btn sec" onclick="window.toggleDevMode()">🛠️ Dev Mode: '+(devMode?'AN':'AUS')+'</button>'+
       '</div>'+
-      ((!window.CG&&lastExportAt>0&&Date.now()-lastExportAt>14*86400000)?'<div class="mmx-warn"><b>'+uiT('Backup fällig','Backup due')+'</b> · '+uiT('Letzte Sicherung ist über 14 Tage her.','Last backup is over 14 days old.')+' <button class="btn sm" onclick="openSaveSlots()">'+uiT('Exportieren','Export')+'</button></div>':'')
-    : '';
-  const saveBar='<div class="save-bar"><span>'+(hasCareer?uiT('Automatisch gespeichert','Saved automatically'):uiT('Noch kein Spielstand angelegt','No save created yet'))+'</span></div>';
-  const nf=n=>Math.round(Number(n)||0).toLocaleString(LANG==='de'?'de-DE':'en-US');
-  const chips=hasCareer
-    ? '<div class="mmx-chips"><span class="mmx-chip" style="--c:'+team.col+'"><i></i>'+team.n+'</span>'+
-      '<span class="mmx-chip">'+uiT('Saison ','Season ')+careerSeason+'</span>'+
-      '<span class="mmx-chip">★ '+rep+'</span>'+
-      '<span class="mmx-chip">€ '+nf(coins)+'</span></div>'
-    : '<p class="mmx-hint">'+uiT('Starte deine erste Meisterschaft unter Karriere. Zum Üben gibt es Einzelrennen und Training.','Start your first championship under Career. Single race and Training are there to practise.')+'</p>';
-  const careerSub=hasCareer
-    ? ((wmData.length&&wmStage<wmLen)?uiT('Lauf ','Round ')+(wmStage+1)+' / '+wmLen:uiT('Saison ','Season ')+careerSeason)
-    : uiT('Neue Meisterschaft','New championship');
-  showCard('<div class="mmx-brand"><span class="mmx-eyebrow">Stradale Turbo 4WD</span><h1>Rallye Stage</h1></div>'+
-    chips+
+      ((!window.CG&&lastExportAt>0&&Date.now()-lastExportAt>14*86400000)?'<div class="up" style="display:block;border-left:4px solid #e8d7a4"><b style="color:#e8d7a4">📤 Backup fällig</b><br><small>Deine letzte Sicherung ist über 14 Tage her. Ein Export schützt die ganze Karriere.</small><br><button class="btn sm" style="margin-top:6px" onclick="openSaveSlots()">Jetzt exportieren</button></div>':'')+
+      '<div class="save-bar"><span>💾 <b>Automatisch gespeichert</b></span></div>'
+    : '<div class="save-bar"><span>💾 '+(hasCareer?uiT('Automatisch gespeichert','Saved automatically'):uiT('Noch kein Spielstand angelegt','No save created yet'))+'</span></div>';
+  const teamHtml=hasCareer
+    ? '<div class="up" style="padding:7px 12px;margin:4px 0;border-left:4px solid '+team.col+';display:block"><b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · Saison <b>'+careerSeason+'</b> · ⭐ <b>'+rep+'</b><br><small>🤝 '+activeSponsors.map(i=>SPONSORS[i].n).join(' + ')+'</small></div>'
+    : '<div class="up" style="display:block;border-left:4px solid #7ee9a2"><b style="color:#8debb0">👋 '+uiT('Willkommen bei Rallye Stage','Welcome to Rallye Stage')+'</b><br><small>'+uiT('Deine erste Meisterschaft startest du unter <b>Karriere</b>. Zum Üben gibt es ein Einzelrennen und das Training.','Start your first championship under <b>Career</b>. Use a single race or Training to practise first.')+'</small></div>';
+  showCard('<h1>Rallye Stage</h1><p>'+uiT('Wähle dein nächstes Rennen.','Choose your next race.')+'</p>'+
+    teamHtml+
     transferBtn+
-    '<button class="btn mmx-main" onclick="openCareerHub()"><span>'+uiT('Karriere','Career')+'</span><small>'+careerSub+'</small></button>'+
-    '<button class="btn sec mmx-item" onclick="openSingleSetup()"><span>'+uiT('Einzelrennen','Single race')+'</span></button>'+
-    '<button class="btn sec mmx-item" onclick="openSchool()"><span>'+uiT('Training','Training')+'</span><small>'+schoolDoneCount()+' / '+SCHOOL_LESSONS.length+'</small></button>'+
-    '<div class="mmx-foot">'+
-      '<button class="btn sec" onclick="openSettings()">'+uiT('Einstellungen','Settings')+'</button>'+
-      '<button class="btn sec" onclick="openBestTimes()">'+uiT('Bestzeiten','Best times')+'</button>'+
-      '<button class="btn sec" onclick="window.mmToggleMore()">'+(menuMore?uiT('Weniger','Less')+' ▴':uiT('Mehr','More')+' ▾')+'</button>'+
-    '</div>'+
-    moreHTML+
-    saveBar);
+    '<button class="btn" onclick="openCareerHub()">🏆 '+(LANG==='de'?'Karriere':'Career')+'</button>'+
+    '<button class="btn sec" onclick="openSingleSetup()">🏁 '+(LANG==='de'?'Einzelrennen':'Single race')+'</button>'+
+    '<button class="btn sec" onclick="openSchool()">🎓 '+(LANG==='de'?'Training':'Training')+' ('+schoolDoneCount()+'/'+SCHOOL_LESSONS.length+')</button>'+
+    '<button class="btn sec" onclick="window.mmToggleMore()">'+(menuMore?'▴ '+(LANG==='de'?'Weniger':'Less'):'▾ '+(LANG==='de'?'Mehr':'More'))+'</button>'+
+    moreHTML);
   $('card').classList.add('mm');
 }
 function uiT(de,en){return LANG==='de'?de:en}
@@ -10349,7 +10303,7 @@ function showCard(h, wide=false){
   const isMnu=!!(first&&first.classList.contains('mnu'));
   const isGarage=!!(first&&first.classList.contains('gws'));
   const isCareer=!!(first&&first.classList.contains('career-ui'));
-  const isMain=!!(first&&first.classList.contains('mmx-brand'));
+  const isMain=!!(first&&first.tagName==='H1'&&first.textContent.trim()==='Rallye Stage');
   if(isMnu)c.classList.add('mnu-card');
   if(isCareer)c.classList.add('career-screen');
   if(!isMnu&&!isGarage&&!isCareer&&!isMain){
@@ -26102,7 +26056,7 @@ th{background:rgba(0,0,0,.25)!important;color:#e8d7a4!important;font-weight:500!
   --menu-accent:#e8b44d;
   --menu-accent-soft:rgba(232,180,77,.12);
 }
-#ov:not(.off){background:rgba(4,8,6,.78)!important;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#ov:not(.off):not(:has(>.card.mm)){background:rgba(4,8,6,.78)!important;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .card.ui-screen{
   display:flex!important;flex-direction:column;flex-wrap:nowrap;align-content:stretch;gap:12px;
   width:min(calc(var(--pw)*.94),680px);padding:22px 24px 20px;box-sizing:border-box;
