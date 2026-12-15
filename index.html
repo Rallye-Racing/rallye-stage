@@ -17223,6 +17223,41 @@ function bushGeo(fc,variant){
   }
   const g=mgeo(parts);g.userData.isFoliage=1;return g;
 }
+/* Retroreflektierende Bänder der Leitpfosten: Sie leuchten auf, sobald das
+   Scheinwerferlicht des Autos sie nachts (oder im Tunnel) trifft. Helligkeit
+   und Farbe werden im Shader aus Abstand und Winkel zum Lichtkegel berechnet. */
+const RP_U={carPos:{value:new T.Vector2()},dir:{value:new T.Vector2(1,0)},night:{value:0}};
+let roadPostMat=null;
+function addRoadPostReflectors(list){
+  list=list.filter(t=>t.keep||!inPool(t.x,t.y));
+  if(!list.length)return;
+  if(!roadPostMat){
+    const m=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true,fog:true});
+    m.onBeforeCompile=sh=>{
+      sh.uniforms.uRPCar=RP_U.carPos;sh.uniforms.uRPDir=RP_U.dir;sh.uniforms.uRPNight=RP_U.night;
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vRPWorld;').replace('#include <project_vertex>',`vec4 rpw=vec4(transformed,1.0);
+#ifdef USE_INSTANCING
+  rpw=instanceMatrix*rpw;
+#endif
+  rpw=modelMatrix*rpw;vRPWorld=rpw.xyz;vec4 mvPosition=viewMatrix*rpw;gl_Position=projectionMatrix*mvPosition;`);
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vRPWorld;\nuniform vec2 uRPCar;\nuniform vec2 uRPDir;\nuniform float uRPNight;').replace('#include <color_fragment>',`#include <color_fragment>
+  vec2 rpRel=vRPWorld.xz-uRPCar;
+  float rpAlong=dot(rpRel,uRPDir);
+  float rpLat=abs(rpRel.x*uRPDir.y-rpRel.y*uRPDir.x);
+  float rpFall=rpAlong>0.0?clamp(1.0-rpAlong/460.0,0.0,1.0):0.0;
+  float rpWide=30.0+max(rpAlong,0.0)*0.88;
+  float rpCone=1.0-smoothstep(rpWide*0.62,rpWide,rpLat);
+  float rpGlow=uRPNight*pow(rpFall,0.55)*rpCone;
+  vec3 rpHot=mix(vec3(1.0,0.56,0.28),vec3(1.0,0.94,0.74),0.66);
+  diffuseColor.rgb*=1.0-0.62*uRPNight;
+  diffuseColor.rgb+=rpHot*rpGlow*3.4;`);
+    };
+    roadPostMat=m;
+  }
+  const geo=mgeo([[new T.BoxGeometry(1.86,2.3,1.86),8.75,new T.Color('#e8a03a'),0,0]]);
+  const mesh=inst(geo,roadPostMat,list,1,1);
+  mesh.castShadow=false;mesh.receiveShadow=false;mesh.frustumCulled=false;world.add(mesh);
+}
 /* Dekoration des Standardwaldes (Büsche, Felsbrocken, Blumen, Leitpfosten). */
 function stdDeco(fc,kd){
   const C=s=>new T.Color(s),TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
@@ -17241,6 +17276,7 @@ function stdDeco(fc,kd){
     if(roadClearance(px,py,i)<=HW+4)continue;
     po.push({x:px,y:py,r:1})}
   putI(mgeo([[new T.BoxGeometry(1.6,10,1.6),5,C('#f4f4f0'),10,0],[new T.BoxGeometry(1.7,2.4,1.7),8.6,C('#d83a2a'),2.4,0]]),po,1,1,0,.1);
+  addRoadPostReflectors(po);
 }
 function addProps(fo,fc,kd){stdTrees(fo,BI,fc);stdDeco(fc,kd);}
 
@@ -21256,6 +21292,7 @@ function carFx(){
   }
   const hlK=(pts[idx]&&pts[idx].cv)?1:envNightK();
   hl.intensity=hlK*340;hlWide.intensity=hlK*190;
+  RP_U.carPos.value.set(car.x,car.y);RP_U.dir.value.set(Math.cos(car.a),Math.sin(car.a));RP_U.night.value=hlK;
   updateCarDamage();
 }
 /* ===== Realistischer Fahrzeugschaden je nach Zustand ===== */
