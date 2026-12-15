@@ -16167,8 +16167,24 @@ const JUMP_RISE=110,JUMP_FALL=230,JUMP_CREST=45;
    Kante neben der Fahrbahn faellt der Boden am Rand nur leicht ab und geht
    dann in die Landschaft ueber. ROADBED = Abfall bis zum Uebergang, ROAD_EDGE_DROP
    = Abfall direkt an der Fahrbahnkante. */
-const ROADBED=2.2,ROAD_EDGE_DROP=.55,ROAD_TILT_MAX=.06;
+const ROADBED=2.2,ROAD_EDGE_DROP=.55,ROAD_TILT_MAX=.06,OFFROAD_BANK_MAX=.16,OFFROAD_BANK_GAIN=24;
 function roadBedDrop(lateral){return (ROAD_EDGE_DROP+(ROADBED-ROAD_EDGE_DROP)*sm(HW+8,HW+70,lateral))*(1-sm(HW+60,HW+260,lateral))}
+/* Bank in Offroad-Kurven: Die Innenseite der Kurve liegt tiefer, die Aussenseite
+   hoeher. Nur ein Teil der Kurven bekommt eine Bank, dazwischen bleibt die
+   Fahrbahn flach. Auf Asphaltstrecken und in Tunneln ist die Zusatzneigung 0. */
+function offroadBankAdd(i,n){
+  let allow=false;
+  if(endlessRun&&endlessZones&&endlessZones.length){
+    for(const z of endlessZones){if(i>=z.s-2&&i<=z.e+2){allow=!!(z.biome&&!z.biome.asphalt);break}}
+  }else allow=!!(BI&&!BI.asphalt);
+  if(!allow)return 0;
+  if(typeof caves!=='undefined'&&caves.length){for(const c of caves){if(i>=c.s-8&&i<=c.e+8)return 0}}
+  const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)];if(!a||!b)return 0;
+  let dh=b.h-a.h;while(dh>Math.PI)dh-=6.283185307;while(dh<-Math.PI)dh+=6.283185307;
+  const ds=_hyp(b.x-a.x,b.y-a.y);if(ds<1e-3)return 0;
+  const gate=sm(.12,.78,.5+.5*Math.sin(i*.031-2.0));if(gate<=0)return 0;
+  return gate*Math.max(-OFFROAD_BANK_MAX,Math.min(OFFROAD_BANK_MAX,dh/ds*OFFROAD_BANK_GAIN));
+}
 /* Querneigung der Strecke: Neigung des Gelaendes links/rechts der Trasse.
    Damit legt sich die Fahrbahn in die Landschaft, statt eben zu bleiben. */
 function buildCrossSlope(){
@@ -16176,7 +16192,7 @@ function buildCrossSlope(){
   for(let i=0;i<n;i++){
     const p=pts[i],nx=-Math.sin(p.h),nz=Math.cos(p.h);
     const hL=hill(p.x+nx*off,p.y+nz*off,TGK),hR=hill(p.x-nx*off,p.y-nz*off,TGK);
-    raw[i]=Math.max(-ROAD_TILT_MAX,Math.min(ROAD_TILT_MAX,(hR-hL)/(2*off)));
+    raw[i]=Math.max(-ROAD_TILT_MAX,Math.min(ROAD_TILT_MAX,(hR-hL)/(2*off)))+offroadBankAdd(i,n);
   }
   CSL=new Float32Array(n);
   for(let i=0;i<n;i++){let a=0,c=0;for(let q=Math.max(0,i-14);q<=Math.min(n-1,i+14);q++){a+=raw[q];c++}CSL[i]=a/c}
@@ -16843,12 +16859,27 @@ function treeGeo(fc,style='pine'){
   const g=mgeo(parts);g.userData.isFoliage=1;return g;
 }
 function grassTex(){
+  /* Stylisierte Grasbüschel: kräftige, klar getrennte Blattformen statt feiner
+     fotorealistischer Halme. Die Textur wird nur einmal erzeugt; Geometrie,
+     Instancing und Anzahl der Gras-Instanzen bleiben unverändert. */
   const Z=128,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d');
   g.lineCap='round';
-  for(let k=0;k<17;k++){
-    const bx=Z/2+(Math.random()-.5)*Z*.62,h=Z*(.42+Math.random()*.55),lean=(Math.random()-.5)*Z*.42,w=3+Math.random()*3.2;
-    const tx=bx+lean,ty=Z-h,gr=g.createLinearGradient(0,Z,0,ty);gr.addColorStop(0,'rgb(120,120,120)');gr.addColorStop(.55,'rgb(205,205,205)');gr.addColorStop(1,'rgb(255,255,255)');
-    g.fillStyle=gr;g.beginPath();g.moveTo(bx-w,Z);g.quadraticCurveTo(bx+lean*.2-w*.5,Z-h*.6,tx,ty);g.quadraticCurveTo(bx+lean*.2+w*.5,Z-h*.6,bx+w,Z);g.closePath();g.fill();
+  for(let k=0;k<20;k++){
+    const bx=Z/2+(Math.random()-.5)*Z*.66;
+    const h=Z*(.38+Math.random()*.57),lean=(Math.random()-.5)*Z*.44;
+    const w=3.2+Math.random()*3.6,tx=bx+lean,ty=Z-h;
+    const bend=bx+lean*.22,gr=g.createLinearGradient(0,Z,0,ty);
+    gr.addColorStop(0,'rgb(112,112,112)');
+    gr.addColorStop(.42,'rgb(184,184,184)');
+    gr.addColorStop(1,'rgb(255,255,255)');
+    g.fillStyle=gr;g.beginPath();
+    g.moveTo(bx-w,Z);
+    g.quadraticCurveTo(bend-w*.72,Z-h*.48,tx,ty);
+    g.quadraticCurveTo(bend+w*.72,Z-h*.48,bx+w,Z);
+    g.closePath();g.fill();
+    /* Dezente Mittelrippe gibt dem Low-Poly-/Illustrationsstil Tiefe. */
+    g.strokeStyle='rgba(255,255,255,.28)';g.lineWidth=.8;
+    g.beginPath();g.moveTo(bx,Z-2);g.quadraticCurveTo(bend,Z-h*.48,tx,ty+3);g.stroke();
   }
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
 }
@@ -18761,7 +18792,7 @@ function pitCrewTick(){
 }
 
 
-let rLift=0,aPitch=0;
+let rLift=0,aPitch=0,roadRoll=0;
 function rampLift(){
   let rl=0;
   if(false&&typeof ramps!=='undefined'&&ramps.length&&!(car.z>.5)){
@@ -18785,11 +18816,15 @@ function carY(){
   // dagegen dem lokalen Höhenfeld, statt seitlich in Böschungen und Hügel einzutauchen.
   const roadY=rh[i]+(rh[j]-rh[i])*t;
   const lateral=Number.isFinite(dist)?dist:0;
+  /* Querneigung: Das Auto folgt der Bank, nicht nur der Mittellinie. */
+  const latSigned=-(car.x-(p.x+(q.x-p.x)*t))*Math.sin(p.h)+(car.y-(p.y+(q.y-p.y)*t))*Math.cos(p.h);
+  const bank=(CSL[i]||0)+((CSL[j]||0)-(CSL[i]||0))*t;
+  const roadSurf=roadY-bank*latSigned;
   const ground=(typeof tH==='function')?tH(car.x,car.y):NaN;
-  if(!Number.isFinite(ground))return roadY;
+  if(!Number.isFinite(ground))return roadSurf;
   const terrainY=ground+roadBedDrop(lateral);
   const blend=sm(HW-8,HW+82,lateral);
-  return roadY+(terrainY-roadY)*blend;
+  return roadSurf+(terrainY-roadSurf)*blend;
 }
 let world=null,wPts=null,wBI=null;
 let worldBuildPromise=null,worldBuildFailedPts=null,worldBuildFailedBiome=null;
@@ -18898,7 +18933,7 @@ function endlessExtendTrackCore(meters,from){
   for(let i=from;i<n;i++){
     const p=pts[i],nx=-Math.sin(p.h),nz=Math.cos(p.h);
     const hL=hill(p.x+nx*csOff,p.y+nz*csOff,TGK),hR=hill(p.x-nx*csOff,p.y-nz*csOff,TGK);
-    raw[i-from]=Math.max(-ROAD_TILT_MAX,Math.min(ROAD_TILT_MAX,(hR-hL)/(2*csOff)));
+    raw[i-from]=Math.max(-ROAD_TILT_MAX,Math.min(ROAD_TILT_MAX,(hR-hL)/(2*csOff)))+offroadBankAdd(i,n);
   }
   const ocs=CSL;
   CSL=new Float32Array(n);
@@ -23964,9 +23999,13 @@ function carYAt(px,pz){
     const dx=px-(p.x+sx*t),dz=pz-(p.y+sz*t),d2=dx*dx+dz*dz;if(d2<best){best=d2;bt=t;bj=j}
   }
   const roadY=rh[bj]+(rh[bj+1]-rh[bj])*bt,lateral=Math.sqrt(best);
-  const ground=(typeof tH==='function')?tH(px,pz):NaN;if(!Number.isFinite(ground))return roadY;
+  const bp=pts[bj],bq=pts[bj+1];
+  const latSigned=-((px-(bp.x+(bq.x-bp.x)*bt))*Math.sin(bp.h))+(pz-(bp.y+(bq.y-bp.y)*bt))*Math.cos(bp.h);
+  const bank=(CSL[bj]||0)+((CSL[bj+1]||0)-(CSL[bj]||0))*bt;
+  const roadSurf=roadY-bank*latSigned;
+  const ground=(typeof tH==='function')?tH(px,pz):NaN;if(!Number.isFinite(ground))return roadSurf;
   const terrainY=ground+roadBedDrop(lateral),blend=sm(HW-8,HW+82,lateral);
-  return roadY+(terrainY-roadY)*blend;
+  return roadSurf+(terrainY-roadSurf)*blend;
 }
 /* ===== v49 Motion FX: Fahrgefuehl im 3D-Modus =====
    FOV-Kick, Kamera-Neigung, Karosserie-Wanken/Nicken, Seiten-Motionblur & Vignette. */
@@ -24062,13 +24101,16 @@ function render3d(){
   // um 0,15 Einheiten darüber. Abseits der Fahrbahn entfällt dieser kleine Offset.
   const roadBlend=sm(HW-8,HW+82,Number.isFinite(dist)?dist:0),roadSurfaceOffset=.15*(1-roadBlend);
   const rl_=rampLift();let y=carY()+roadSurfaceOffset+(car.z||0)*.5+rl_;const grounded3=!(car.z>.5)&&rl_<=0;
+  const bankIdx=CSL.length?Math.max(0,Math.min(CSL.length-1,idx|0)):0;
+  const bankT=grounded3?Math.atan(CSL[bankIdx]||0)*(1-roadBlend):0;
+  roadRoll+=(bankT-roadRoll)*Math.min(1,Math.min(.05,frameDt)*10);
   if(grounded3){const ax=Math.cos(car.a),az=Math.sin(car.a),yF=carYAt(car.x+ax*20,car.y+az*20),yR=carYAt(car.x-ax*20,car.y-az*20);
     /* Nickwinkel auf ±24 Grad begrenzen: an Steilhängen kippte die Karosserie
        sonst fast senkrecht nach oben. */
     const pitT=Math.max(-.42,Math.min(.42,Math.atan2(yF-yR,40)));
     MFX.axP+=(pitT-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*14);y=(yF+yR)*.5+roadSurfaceOffset}
   else MFX.axP+=(pc-MFX.axP)*Math.min(1,Math.min(.05,frameDt)*8);
-  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=0;carFx();mfxCar();
+  car3.position.set(car.x,y+PITV.lift,car.y);car3.rotation.order='YZX';car3.rotation.y=-car.a;mfxUpdate();car3.rotation.z=MFX.axP+aPitch;car3.rotation.x=roadRoll;carFx();mfxCar();
   /* Aufprall-Stoß: kurzes Nicken, Wanken und Absacken der Karosserie. */
   if(crashFxS.jolt>0){
     crashFxS.jolt=Math.max(0,crashFxS.jolt-frameDt);
