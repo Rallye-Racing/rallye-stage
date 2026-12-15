@@ -8722,15 +8722,49 @@ window.openWMSetup=function(){
   /* Neue Karriere ohne Heimatland: erst auf dem Globus das Startland wählen. */
   if(careerHome<0&&careerTier===0&&typeof window.pickCareerHome==='function'){window.pickCareerHome(()=>window.openWMSetup());return;}
   const team=teamInfo();
-  showCard('<h1>'+window.champName()+'</h1>'+window.champLadderHTML()+'<p style="color:'+team.col+';font-weight:700">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p><p>Jedes Meisterschafts-Wochenende besteht aus <b>Freitag (1. Testlauf)</b>, <b>Samstag (2. Testlauf)</b> und dem <b>Sonntags-Rennen</b>.<br>Auf jedes Meisterschafts-Wochenende folgt ein freies Wochenende mit alternativen Langstrecken-Etappenrennen!</p>'+
-    '<button class="btn sm sec" onclick="window.openBriefing(\'weekend\',\'openWMSetup()\')">ℹ️ '+uiT('Ablauf des Meisterschafts-Wochenendes','Weekend schedule explained')+'</button>'+
-    '<div style="display:flex;gap:12px;justify-content:center;align-items:center;margin:14px 0">'+
-    '<button class="btn sm" onclick="changeWMLen(-1)">−</button><span class="big" id="wmlTxt">'+wmLen+' Meisterschaftsläufe</span><button class="btn sm" onclick="changeWMLen(1)">+</button></div>'+
-    '<div class="maps"><button class="chip" onclick="setWMCount(3)">3 Läufe</button><button class="chip" onclick="setWMCount(5)">5 Läufe</button><button class="chip" onclick="setWMCount(8)">8 Läufe</button></div>'+
-    '<button class="btn" onclick="startWM()">🏆 '+window.champName()+uiT(' starten',' – start')+'</button><button class="btn sec" onclick="menuCard()">Zurück</button>');
+  const quick=[3,5,8].map(n=>'<button class="wm-count-chip'+(wmLen===n?' on':'')+'" data-wm="'+n+'" onclick="setWMCount('+n+')">'+n+' '+uiT('Läufe','rounds')+'</button>').join('');
+  let h='<div class="mnu mnu-wm">'+
+    '<div class="mnu-hero"><div class="mnu-hero-txt">'+
+      '<span class="mnu-eyebrow"><i></i>'+uiT('Meisterschaft','Championship')+' · '+uiT('Saison ','Season ')+careerSeason+'</span>'+
+      '<h1 class="mnu-title">'+window.champName()+'</h1>'+
+      '<p class="mnu-sub">'+team.ic+' <b style="color:'+team.col+'">'+team.n+'</b> · '+uiT('Drei Tage pro Wochenende: zwei Testläufe, dann das Wertungsrennen.','Three days per weekend: two test runs, then the scoring race.')+'</p>'+
+      window.champLadderHTML()+
+    '</div><span class="mnu-badge">🏆 '+uiT('Saison ','Season ')+careerSeason+'</span></div>'+
+    '<div class="mnu-stats">'+
+      '<div class="mnu-stat"><span>'+uiT('Meisterschaftsläufe','Rounds')+'</span><b id="wmlBig">'+wmLen+'</b></div>'+
+      '<div class="mnu-stat"><span>'+uiT('Wochenenden','Weekends')+'</span><b id="wmWeeksStat">'+(wmLen*2-1)+'</b></div>'+
+      '<div class="mnu-stat"><span>'+uiT('Langstrecken','Endurance')+'</span><b id="wmEndStat">'+(wmLen-1)+'</b></div>'+
+    '</div>'+
+    '<div class="mnu-sec">'+uiT('Ablauf eines Wochenendes','Weekend schedule')+'</div>'+
+    '<div class="wm-flow">'+
+      '<div class="wm-flow-step"><i>🔧</i><b>'+uiT('Freitag','Friday')+'</b><small>'+uiT('1. Testlauf','Test 1')+'</small></div>'+
+      '<div class="wm-flow-step"><i>⏱️</i><b>'+uiT('Samstag','Saturday')+'</b><small>'+uiT('2. Testlauf','Test 2')+'</small></div>'+
+      '<div class="wm-flow-step hi"><i>🏁</i><b>'+uiT('Sonntag','Sunday')+'</b><small>'+uiT('Hauptrennen','Main race')+'</small></div>'+
+    '</div>'+
+    '<div class="mnu-sec">'+uiT('Anzahl Meisterschaftsläufe','Number of championship rounds')+' <em id="wmlTxt">'+wmLen+'</em></div>'+
+    '<div class="wm-count">'+
+      '<button class="btn sm sec" onclick="changeWMLen(-1)" aria-label="'+uiT('Weniger Läufe','Fewer rounds')+'">−</button>'+
+      '<span class="wm-count-val" id="wmlBig2">'+wmLen+'</span>'+
+      '<button class="btn sm sec" onclick="changeWMLen(1)" aria-label="'+uiT('Mehr Läufe','More rounds')+'">+</button>'+
+      '<div class="wm-count-chips">'+quick+'</div>'+
+    '</div>'+
+    '<p class="mnu-note">'+uiT('Auf jedes Meisterschafts-Wochenende folgt ein freies Wochenende mit freiwilligen Etappenrennen über die ganze Welt.','Every championship weekend is followed by a free weekend with optional stage races around the world.')+'</p>'+
+    '<button class="btn mnu-cta" onclick="startWM()">🏆 '+uiT('Meisterschaft starten','Start championship')+'</button>'+
+    '<div class="mnu-foot"><div class="mnu-btnrow">'+
+      '<button class="btn sec" onclick="window.openBriefing(\'weekend\',\'openWMSetup()\')">ℹ️ '+uiT('Ablauf im Detail','How it works')+'</button>'+
+      '<button class="btn sec" onclick="menuCard()">← '+uiT('Zurück','Back')+'</button>'+
+    '</div></div></div>';
+  showCard(h);
 };
-window.changeWMLen=function(d){wmLen=Math.max(2,Math.min(12,wmLen+d));$('wmlTxt').textContent=wmLen+' Meisterschaftsläufe'};
-window.setWMCount=function(n){wmLen=n;window.startWM()};
+function refreshWMCountUI(){
+  const n=wmLen;
+  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v};
+  set('wmlBig',n);set('wmlBig2',n);set('wmlTxt',n);
+  set('wmWeeksStat',n*2-1);set('wmEndStat',Math.max(0,n-1));
+  document.querySelectorAll('.wm-count-chip').forEach(b=>b.classList.toggle('on',Number(b.dataset.wm)===n));
+}
+window.changeWMLen=function(d){wmLen=Math.max(2,Math.min(12,wmLen+d));refreshWMCountUI()};
+window.setWMCount=function(n){wmLen=Math.max(2,Math.min(12,n|0));refreshWMCountUI()};
 
 /* Endurance-Preisgeld wächst mit Team-Stufe (+30 % je Team) und Saison (+8 % je Saison, bis Saison 11), damit sich Langstrecken auch im Lategame lohnen. */
 function altPrizeScale(){return 1+0.30*Math.max(0,teamId|0)+0.08*Math.min(10,Math.max(0,(careerSeason|0)-1));}
@@ -8954,11 +8988,12 @@ window.loadAltStage=function(){
   const cap=getTankCapacity(), fuelPct=Math.max(0,Math.min(100,Math.round(fuelLoad/cap*100))), fuelFull=fuelLoad>=Math.min(95,cap);
   const stHtml=ev.stages.map((stItem,idxS)=>{
     const wItem=WEATHERS[stItem.weather]||WEATHERS[0], tItem=TIMES[stItem.tod]||TIMES[0];
+    const tyItem=TRACK_TYPES.find(x=>x.id===stItem.tType)||TRACK_TYPES[1];
     return '<div class="end-stage'+(idxS===0?' on':'')+'">'+
       '<span class="end-stage-n">'+(idxS+1)+'/'+stageCount+'</span>'+
       '<b>'+stItem.biome.ic+' '+stItem.biome.n+'</b>'+
       '<div class="end-stage-meta"><span class="mnu-chip">'+wItem.ic+' '+wItem.n+'</span><span class="mnu-chip">'+tItem.ic+' '+tItem.n+'</span></div>'+
-      '<small>⛽ ~90 L</small></div>';
+      '<small>'+tyItem.name+' · ⛽ ~90 L</small></div>';
   }).join('');
 
   const p1=getAltPrizeForRank(ev.firstPrize,1), p2=getAltPrizeForRank(ev.firstPrize,2), p3=getAltPrizeForRank(ev.firstPrize,3), p5=getAltPrizeForRank(ev.firstPrize,5), p8=getAltPrizeForRank(ev.firstPrize,8);
@@ -8968,17 +9003,23 @@ window.loadAltStage=function(){
     '<div class="mnu-hero" data-guide-target="endurance-intro"><div class="mnu-hero-txt">'+
       '<span class="mnu-eyebrow"><i></i>'+uiT('Woche ','Week ')+wkNum+' · '+uiT('Freies Wochenende','Free weekend')+'</span>'+
       '<h1 class="mnu-title">'+ev.ic+' '+ev.title+'</h1>'+
+      '<p class="mnu-sub">'+uiT('Langstrecken-Etappenrennen in der Einheitsklasse. Fahrweise und Spritstrategie entscheiden.','Endurance stage rally in balance of performance. Driving and fuel strategy decide.')+'</p>'+
       '<div class="end-meta"><span class="mnu-chip">🏁 '+stageCount+' '+uiT('Etappen','stages')+'</span>'+
         '<span class="mnu-chip">'+surfList+'</span>'+
         '<span class="mnu-chip">⚖️ '+uiT('Einheitsklasse','Balance of performance')+'</span></div>'+
-    '</div></div>'+
+    '</div><span class="mnu-badge">🏁 1 / '+stageCount+'</span></div>'+
+    '<div class="mnu-stats">'+
+      '<div class="mnu-stat"><span>'+uiT('Etappen','Stages')+'</span><b>'+stageCount+'</b></div>'+
+      '<div class="mnu-stat"><span>'+uiT('Etappenlänge','Stage length')+'</span><b>Marathon</b></div>'+
+      '<div class="mnu-stat"><span>'+uiT('1. Platz','1st place')+'</span><b>'+prize(p1)+' €</b></div>'+
+    '</div>'+
     '<div class="mnu-sec">'+uiT('Preispool','Prize pool')+'</div>'+
     '<div class="end-prize">'+
       '<div class="end-pod p1"><i>🥇</i><b>'+prize(p1)+' €</b><small>'+uiT('1. Platz','1st place')+'</small></div>'+
       '<div class="end-pod"><i>🥈</i><b>'+prize(p2)+' €</b><small>'+uiT('2. Platz','2nd place')+'</small></div>'+
       '<div class="end-pod"><i>🥉</i><b>'+prize(p3)+' €</b><small>'+uiT('3. Platz','3rd place')+'</small></div>'+
     '</div>'+
-    '<p class="end-prize-extra">'+uiT('5. Platz','5th place')+' '+prize(p5)+' € · '+uiT('8. Platz','8th place')+' '+prize(p8)+' €</p>'+
+    '<p class="end-prize-extra"><span class="mnu-chip">'+uiT('5. Platz','5th place')+' '+prize(p5)+' €</span><span class="mnu-chip">'+uiT('8. Platz','8th place')+' '+prize(p8)+' €</span></p>'+
     '<div class="mnu-sec">'+uiT('Etappenplan','Stage plan')+' <em>'+stageCount+'</em></div>'+
     '<div class="end-stages" data-guide-target="endurance-stages">'+stHtml+'</div>'+
     '<div class="mnu-sec">'+uiT('Setup & Tank','Setup & fuel')+'</div>'+
@@ -9118,25 +9159,39 @@ window.loadWMStage=function(){
     const wkNum = wmStage*2 + 2;
     if(!st.resDone&&!st.resSkip){resWeekMenu(wkNum);return;}
     window.ensureGlobeEvents();
-    let h='<h1>📅 Woche '+wkNum+' · Freies Wochenende</h1>'+
-      '<p>Zwischen den Meisterschaftsläufen hast du Zeit für freiwillige, extrem lange Langstrecken-Rallyes mit mehreren Etappen und fetten Preisgeldern (1. Platz 30.000 € – 50.000 €).<br>'+
-      '<b>Wähle ein Event oder ruhe dich aus:</b></p>'+
-      window.globeBannerHTML('🏁 '+st.altOptions.length+uiT(' Endurance-Rennen weltweit – wähle auf der Karte',' endurance races worldwide – pick on the map'))+
-      '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
-      '<button class="btn sec" onclick="window.openBriefing(\'endurance\',\'loadWMStage()\')">ℹ️ '+uiT('So läuft ein Etappenrennen','How a stage rally works')+'</button>';
-
-    /* Die Events werden nur noch auf dem Globus gewählt – keine Kartenliste mehr. */
-
-    h+='<button class="btn sec" onclick="skipFreeWeekend()">⏭️ Freies Wochenende auslassen & direkt zu Meisterschaftslauf '+(wmStage+2)+'</button>'+
-       '<div class="btngrid">'+
-         '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
-         (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach (⭐ '+rep+')</button>':'')+
-       '</div>'+
-       '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü (pausieren & speichern)</button>';
+    const nextSt=wmData[wmStage+1];
+    const evCount=st.altOptions.length;
+    const maxPrize=Math.max(0,...st.altOptions.map(e=>e.firstPrize||0));
+    let h='<div class="mnu mnu-wm">'+
+      '<div class="mnu-hero"><div class="mnu-hero-txt">'+
+        '<span class="mnu-eyebrow"><i></i>'+uiT('Woche ','Week ')+wkNum+' · '+uiT('Freies Wochenende','Free weekend')+'</span>'+
+        '<h1 class="mnu-title">🌍 '+uiT('Endurance-Wochenende','Endurance weekend')+'</h1>'+
+        '<p class="mnu-sub">'+uiT('Zwischen den Meisterschaftsläufen warten freiwillige Langstrecken-Rallyes mit 2–4 Etappen und hohen Preisgeldern. Wähle ein Event auf der Weltkarte oder überspringe das Wochenende.','Between championship rounds there are optional endurance rallies with 2–4 stages and big prize money. Pick an event on the world map or skip the weekend.')+'</p>'+
+      '</div><span class="mnu-badge">🌍 '+uiT('Freies Wochenende','Free weekend')+'</span></div>'+
+      '<div class="mnu-stats">'+
+        '<div class="mnu-stat"><span>'+uiT('Endurance-Rennen','Endurance races')+'</span><b>'+evCount+'</b></div>'+
+        '<div class="mnu-stat"><span>'+uiT('Etappen','Stages')+'</span><b>2–4</b></div>'+
+        '<div class="mnu-stat"><span>'+uiT('Top-Preisgeld','Top prize')+'</span><b>'+(maxPrize?maxPrize.toLocaleString(LANGSP())+' €':'—')+'</b></div>'+
+      '</div>'+
+      window.globeBannerHTML('🏁 '+evCount+uiT(' Endurance-Rennen weltweit – wähle auf der Karte',' endurance races worldwide – pick on the map'))+
+      (nextSt?'<p class="mnu-note">📍 '+uiT('Nächster Meisterschaftslauf ','Next championship round ')+(wmStage+2)+': '+nextSt.biome.ic+' '+nextSt.biome.n+'</p>':'')+
+      '<div class="mnu-actions">'+
+        '<div class="mnu-btnrow">'+
+          '<button class="btn sec" onclick="window.openBriefing(\'endurance\',\'loadWMStage()\')">ℹ️ '+uiT('So läuft ein Etappenrennen','How a stage rally works')+'</button>'+
+          '<button class="btn sec" onclick="openWMCalendar()">📅 '+uiT('Saison-Kalender','Season calendar')+'</button>'+
+        '</div>'+
+        '<button class="btn sec wm-skip" onclick="skipFreeWeekend()">⏭️ '+uiT('Wochenende auslassen & direkt zu Lauf ','Skip weekend & go to round ')+(wmStage+2)+'</button>'+
+        '<div class="mnu-btnrow">'+
+          '<button class="btn sec" onclick="openGarage()">🔧 '+uiT('Garage','Garage')+' ('+coins+' €)</button>'+
+          (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 '+uiT('Postfach','Mailbox')+' (⭐ '+rep+')</button>':'<button class="btn sec" onclick="menuCard()">🏠 '+uiT('Hauptmenü','Main menu')+'</button>')+
+        '</div>'+
+        (mailboxUnlocked()?'<button class="btn sec" onclick="menuCard()">🏠 '+uiT('Hauptmenü','Main menu')+'</button>':'')+
+      '</div></div>';
     showCard(h);
     if(newWeekend)openWeekendGlobe(false);
     return;
   }
+
 
   BI=st.biome;trackType=st.tType;trackLenMod=st.tLen||'medium';
   weather=(Array.isArray(st.dayWeather)&&Number.isFinite(st.dayWeather[wmDay]))?st.dayWeather[wmDay]:st.weather;
@@ -9151,55 +9206,72 @@ window.loadWMStage=function(){
   const curTire=PARTS.tires[equipped.tires];
   const tm=getTireMatch(equipped.tires, BI, weather);
 
-  const schedHtml='<div data-guide-target="weekend-schedule" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:8px 0;font-size:12px">'+
-    '<div style="background:rgba(255,255,255,'+(wmDay===0?'.18':'.06')+');border:2px solid '+(wmDay===0?'var(--accent)':'transparent')+';border-radius:10px;padding:6px"><b>🔧 Freitag</b><br>1. Testlauf<br><small style="color:var(--accent)">'+(st.frTime||(wmDay===0?'Jetzt dran':'Offen'))+'</small></div>'+
-    '<div style="background:rgba(255,255,255,'+(wmDay===1?'.18':'.06')+');border:2px solid '+(wmDay===1?'var(--accent)':'transparent')+';border-radius:10px;padding:6px"><b>⏱️ Samstag</b><br>2. Testlauf<br><small style="color:var(--accent)">'+(st.saTime||(wmDay===1?'Jetzt dran':'Offen'))+'</small></div>'+
-    '<div style="background:rgba(255,255,255,'+(wmDay===2?'.18':'.06')+');border:2px solid '+(wmDay===2?'var(--accent)':'transparent')+';border-radius:10px;padding:6px"><b>🏁 Sonntag</b><br>Rennen<br><small style="color:var(--accent)">'+(wmDay===2?'Jetzt dran!':'Meisterschaftslauf')+'</small></div>'+
-    '</div>';
+  const wkNum=wmStage*2+1;
+  const place=window.wmStagePlace?window.wmStagePlace(wmStage):'';
+  const dayName=d=>uiT(WM_DAYS[d].day,['Friday','Saturday','Sunday'][d]);
+  const dayShort=d=>uiT(['Fr','Sa','So'][d],['Fri','Sat','Sun'][d]);
+  const dayRaceName=d=>uiT(WM_DAYS[d].name,['Test 1','Test 2','Main race'][d]);
+  const dayDesc=d=>uiT(WM_DAYS[d].desc,['Stage recce & shakedown (no risk)','Qualifying practice & final setup for the race','The scoring race for championship points & sponsor bonuses!'][d]);
+  const schedHtml='<div class="wm-days" data-guide-target="weekend-schedule">'+
+    [0,1,2].map(d=>{
+      const ddObj=WM_DAYS[d];
+      const cls=d===wmDay?'now':(d<wmDay?'done':'');
+      const time=d===0?st.frTime:(d===1?st.saTime:null);
+      const status=d<wmDay?(time||uiT('Erledigt','Done')):(d===wmDay?(d===2?uiT('Jetzt starten!','Start now!'):uiT('Jetzt dran','Up now')):uiT('Geplant','Scheduled'));
+      return '<div class="wm-day '+cls+'"><div class="wm-day-top"><i>'+ddObj.ic+'</i><b>'+dayName(d)+'</b>'+(cls==='now'?'<span class="wm-day-tag">'+uiT('Heute','Today')+'</span>':'')+'</div><small>'+dayRaceName(d)+'</small><em>'+status+'</em></div>';
+    }).join('')+'</div>';
 
   const forecastHtml=(()=>{
     if(wmIsFreeWeekend)return '';
     const dayW=d=>(Array.isArray(st.dayWeather)&&Number.isFinite(st.dayWeather[d]))?st.dayWeather[d]:st.weather;
-    const lab=LANG==='de'?['Fr','Sa','So']:['Fri','Sat','Sun'];
     const todayRec=recommendTireForConditions(st.biome,dayW(wmDay),st.tType);
     const todayFitted=!!todayRec&&equipped.tires===todayRec.index;
-    const fitLabel=todayRec?todayRec.name+' '+uiT('montieren','fit'):uiT('Reifen für heute montieren','Fit tyres for today');
     const fitControl=todayFitted
-      ? '<div style="padding:7px 10px;border-radius:9px;background:rgba(95,214,138,.12);border:1px solid rgba(95,214,138,.35);color:#9fe6a8;text-align:left">✅ '+uiT('Richtige Reifen montiert:','Correct tyres fitted:')+' <b>'+todayRec.name+'</b></div>'
-      : '<button class="btn sm sec" onclick="window.applyDaySetup()">🛞 '+fitLabel+'</button>';
+      ? '<div class="wm-fc-ok">✅ '+uiT('Richtige Reifen montiert:','Correct tyres fitted:')+' <b>'+todayRec.name+'</b></div>'
+      : '<button class="btn sm sec" onclick="window.applyDaySetup()">🛞 '+(todayRec?todayRec.name+' '+uiT('montieren','fit'):uiT('Reifen für heute montieren','Fit tyres for today'))+'</button>';
     const cells=[0,1,2].map(d=>{
       const w=dayW(d),wo=WEATHERS[w]||WEATHERS[0],rec=d===wmDay?todayRec:recommendTireForConditions(st.biome,w,st.tType);
-      return '<div style="background:rgba(255,255,255,'+(wmDay===d?'.18':'.06')+');border:1px solid '+(wmDay===d?'var(--accent)':'transparent')+';border-radius:8px;padding:5px 6px;text-align:left">'+
-        '<b>'+lab[d]+'</b> '+wo.ic+' <small>'+wo.n+'</small><br><small style="color:#8debb0">🛞 '+(rec?rec.name:'—')+'</small></div>';
+      return '<div class="wm-fc-day'+(wmDay===d?' now':'')+'"><b>'+dayShort(d)+'</b><span>'+wo.ic+' '+wo.n+'</span><small>🛞 '+(rec?rec.name:'—')+'</small></div>';
     }).join('');
-    return '<div data-guide-target="weekend-forecast" class="up" style="display:block;border-left:4px solid #e8d7a4;margin:6px 0">'+
-      '<b style="color:#e8d7a4">🌦️ Wochenend-Prognose & Reifenplan</b>'+
-      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:6px 0;font-size:12px">'+cells+'</div>'+
-      fitControl+
-      '</div>';
+    return '<div class="wm-fc" data-guide-target="weekend-forecast">'+
+      '<div class="wm-fc-head"><b>🌦️ '+uiT('Wochenend-Prognose & Reifenplan','Weekend forecast & tyre plan')+'</b></div>'+
+      '<div class="wm-fc-grid">'+cells+'</div>'+fitControl+'</div>';
   })();
-  const tutorialHintHtml=(tutorialWM&&wmStage===0)?'<div class="up" style="display:block;border-left:4px solid #5fd68a;background:linear-gradient(110deg,rgba(95,214,138,.13),rgba(255,255,255,.025))"><b style="color:#8debb0">🎓 Deine erste Meisterschaft</b><br><small>Freitag & Samstag sind <b>Testläufe</b> – du darfst sie mit „überspringen“ auslassen. Zählen tut der <b>Sonntag</b>: dort gibt es Meisterschaftspunkte und Preisgeld. Tipp: Vorher in der Garage die 🧠 Setup-Empfehlung ansehen und sie mit einem Klick übernehmen.</small></div>':'';
-  showCard('<h1>🏆 '+uiT('Lauf ','Round ')+(wmStage+1)+' / '+wmLen+'</h1>'+
+  const tutorialHintHtml=(tutorialWM&&wmStage===0)?'<div class="wm-note-box"><b>🎓 Deine erste Meisterschaft</b><br><small>Freitag & Samstag sind <b>Testläufe</b> – du darfst sie mit „überspringen“ auslassen. Zählen tut der <b>Sonntag</b>: dort gibt es Meisterschaftspunkte und Preisgeld. Tipp: Vorher in der Garage die 🧠 Setup-Empfehlung ansehen und sie mit einem Klick übernehmen.</small></div>':'';
+  let h='<div class="mnu mnu-wm">'+
+    '<div class="mnu-hero"><div class="mnu-hero-txt">'+
+      '<span class="mnu-eyebrow"><i></i>'+uiT('Woche ','Week ')+wkNum+' · '+uiT('Meisterschaftslauf ','Round ')+(wmStage+1)+' / '+wmLen+'</span>'+
+      '<h1 class="mnu-title">'+dObj.ic+' '+dayName(wmDay)+' · '+dayRaceName(wmDay)+'</h1>'+
+      '<p class="mnu-sub">'+(place?place+' · ':'')+'<b style="color:'+team.col+'">'+team.ic+' '+team.n+'</b> · '+uiT('Karriere-Saison ','Career season ')+careerSeason+'</p>'+
+    '</div><span class="mnu-badge">'+dObj.ic+' '+dayName(wmDay)+'</span></div>'+
+    '<div class="mnu-stats">'+
+      '<div class="mnu-stat"><span>'+uiT('Strecke','Stage')+'</span><b>'+lObj.name+'</b></div>'+
+      '<div class="mnu-stat"><span>'+uiT('Wetter','Weather')+'</span><b>'+wObj.ic+' '+wObj.n+'</b></div>'+
+      '<div class="mnu-stat"><span>'+uiT('Reifen','Tyres')+'</span><b>'+curTire.n+'</b></div>'+
+    '</div>'+
+    '<p class="mnu-note">'+dObj.ic+' '+dayDesc(wmDay)+'</p>'+
     window.globeBannerHTML()+
-    '<p style="color:'+team.col+';font-weight:700;margin:2px 0">'+team.ic+' '+team.n+' · Karriere-Saison '+careerSeason+'</p>'+
-    '<p style="color:var(--accent);font-weight:700;margin:2px 0">'+dObj.ic+' '+dObj.day+': '+dObj.name+'</p>'+
-    '<p style="font-size:12px;margin:2px 0 8px">'+dObj.desc+'</p>'+
+    '<div class="mnu-sec">'+uiT('Wochenendplan','Weekend schedule')+' <em>3</em></div>'+
     schedHtml+
     forecastHtml+
     tutorialHintHtml+
     wmRivalPreviewHtml()+
-    '<button data-guide-target="weekend-start" class="btn" onclick="requestStart()">'+dObj.ic+' '+dObj.day+': '+dObj.name+' starten</button>'+
-    (wmDay<2?'<button class="btn sec" onclick="skipWMTest()">⏭️ '+dObj.name+' überspringen</button>':'')+
-    '<button class="btn sec" onclick="openWMCalendar()">📅 Vollständiger Saison-Kalender (Mo–So)</button>'+
-    '<div class="btngrid">'+
-    '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
-    '<button class="btn sec" onclick="openResearch()">🔬 Forschung ('+researchPoints+' FP)</button>'+
-    '</div>'+
-    (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach (⭐ '+rep+')</button>':'')+
-    '<div class="btngrid">'+
-    '<button class="btn sec" onclick="showWMStandingsTab()">📊 Meisterschaftswertung</button>'+
-    '<button class="btn sec" onclick="menuCard()">🏠 Hauptmenü</button>'+
-    '</div>');
+    '<button data-guide-target="weekend-start" class="btn mnu-cta" onclick="requestStart()">'+dObj.ic+' '+dayName(wmDay)+': '+dayRaceName(wmDay)+' '+uiT('starten','– start')+'</button>'+
+    (wmDay<2?'<button class="btn sec wm-skip" onclick="skipWMTest()">⏭️ '+dayRaceName(wmDay)+' '+uiT('überspringen','skip')+'</button>':'')+
+    '<div class="mnu-actions">'+
+      '<div class="mnu-btnrow">'+
+        '<button data-guide-target="weekend-garage" class="btn sec" onclick="openGarage()">🔧 '+uiT('Garage','Garage')+' ('+coins+' €)</button>'+
+        '<button class="btn sec" onclick="openResearch()">🔬 '+uiT('Forschung','Research')+' ('+researchPoints+' FP)</button>'+
+      '</div>'+
+      '<div class="mnu-btnrow">'+
+        '<button class="btn sec" onclick="openWMCalendar()">📅 '+uiT('Saison-Kalender','Season calendar')+'</button>'+
+        '<button class="btn sec" onclick="showWMStandingsTab()">📊 '+uiT('Meisterschaftswertung','Standings')+'</button>'+
+      '</div>'+
+      '<div class="mnu-btnrow">'+
+        (mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 '+uiT('Postfach','Mailbox')+' (⭐ '+rep+')</button><button class="btn sec" onclick="menuCard()">🏠 '+uiT('Hauptmenü','Main menu')+'</button>':'<button class="btn sec" style="grid-column:1/-1" onclick="menuCard()">🏠 '+uiT('Hauptmenü','Main menu')+'</button>')+
+      '</div>'+
+    '</div></div>';
+  showCard(h);
   /* Kurz warten: beim Saisonstart oeffnet sich 60 ms spaeter die Globus-Karte. */
   setTimeout(startWeekendTour,200);
   if(newWeekend)openWeekendGlobe(true);
@@ -25804,6 +25876,49 @@ th{background:rgba(0,0,0,.25)!important;color:#e8d7a4!important;font-weight:500!
 .end-rule i{font-style:normal;font-size:14px;line-height:1.1}
 .end-rule b{font-size:11.5px;font-weight:600;color:#f4efe1}
 .end-rule small{font-size:10px;line-height:1.4;color:rgba(244,239,225,.55)}
+/* --- Meisterschafts-Wochenende --- */
+.mnu .wm-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wm-flow-step{display:flex;flex-direction:column;align-items:center;gap:1px;padding:9px 6px;border-radius:9px;border:1px solid var(--mn-line);background:rgba(255,255,255,.035);text-align:center;min-width:0}
+.wm-flow-step i{font-style:normal;font-size:15px;line-height:1.1}
+.wm-flow-step b{font-size:11px;font-weight:600;color:#f4efe1}
+.wm-flow-step small{font-size:10px;color:rgba(244,239,225,.55)}
+.wm-flow-step.hi{border-color:rgba(232,215,164,.42);background:linear-gradient(180deg,rgba(232,215,164,.15),rgba(232,215,164,.04))}
+.wm-flow-step.hi b{color:#ffe3a0}
+.wm-count{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wm-count>.btn{width:40px!important;min-height:40px!important;padding:0!important;margin:0!important;font-size:18px!important}
+.wm-count-val{min-width:38px;text-align:center;font:600 22px/1 "Chakra Petch",sans-serif;color:#fbf7ec;font-variant-numeric:tabular-nums}
+.wm-count-chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.wm-count-chip{font:600 10.5px/1 "Chakra Petch",sans-serif;letter-spacing:.06em;padding:8px 11px;border-radius:8px;border:1px solid var(--mn-line);background:rgba(255,255,255,.04);color:rgba(244,239,225,.78);cursor:pointer;transition:background .15s,border-color .15s}
+.wm-count-chip:hover{background:rgba(255,255,255,.09)}
+.wm-count-chip.on{border-color:rgba(232,215,164,.55);background:rgba(232,215,164,.14);color:#ffe8ae}
+.wm-days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wm-day{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border-radius:9px;border:1px solid var(--mn-line);background:rgba(255,255,255,.035);min-width:0}
+.wm-day-top{display:flex;align-items:center;gap:5px}
+.wm-day-top i{font-style:normal;font-size:13px;line-height:1}
+.wm-day-top b{font-size:12px;font-weight:600;color:#f4efe1}
+.wm-day small{font-size:10.5px;color:rgba(244,239,225,.6)}
+.wm-day em{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.03em;color:rgba(244,239,225,.5);margin-top:2px;overflow-wrap:anywhere}
+.wm-day.now{border-color:rgba(232,215,164,.5);background:linear-gradient(160deg,rgba(232,215,164,.15),rgba(232,215,164,.03))}
+.wm-day.now em{color:#ffe3a0}
+.wm-day.done{opacity:.72}
+.wm-day.done em{color:#8debb0}
+.wm-day-tag{margin-left:auto;font:600 8px/1 "Chakra Petch",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#141816;background:#e8d7a4;border-radius:999px;padding:3px 6px;white-space:nowrap}
+.wm-fc{display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:10px;border:1px solid var(--mn-line);background:rgba(255,255,255,.035)}
+.wm-fc-head b{font-size:12px;font-weight:600;color:#f0e4bd}
+.wm-fc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.wm-fc-day{display:flex;flex-direction:column;gap:2px;padding:7px 8px;border-radius:8px;border:1px solid var(--mn-line);background:rgba(255,255,255,.035);min-width:0}
+.wm-fc-day b{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(244,239,225,.6)}
+.wm-fc-day span{font-size:11.5px;color:#f4efe1;overflow-wrap:anywhere}
+.wm-fc-day small{font-size:10px;color:#8debb0;overflow-wrap:anywhere}
+.wm-fc-day.now{border-color:rgba(232,215,164,.45);background:rgba(232,215,164,.1)}
+.wm-fc-day.now b{color:#ffe3a0}
+.wm-fc-ok{padding:7px 10px;border-radius:9px;background:rgba(95,214,138,.12);border:1px solid rgba(95,214,138,.35);color:#9fe6a8;font-size:11.5px}
+.wm-fc .btn{margin:0!important;width:auto!important;min-height:36px!important;font-size:10.5px!important;letter-spacing:.08em;padding:7px 12px!important;align-self:flex-start}
+.mnu .wm-note-box{display:block;margin:0;padding:10px 12px;border-radius:10px;border:1px solid rgba(95,214,138,.3);border-left:3px solid #5fd68a;background:linear-gradient(110deg,rgba(95,214,138,.11),rgba(255,255,255,.02));font-size:11px;line-height:1.45;color:rgba(244,239,225,.78)}
+.mnu .wm-note-box b{color:#8debb0}
+.mnu .wm-note-box small{font-size:11px;line-height:1.45}
+.wm-skip{margin:0!important;min-height:42px!important;font-size:11px!important;letter-spacing:.1em}
+.mnu .end-prize-extra{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
 @media (max-width:620px){
   .mnu{padding:14px 14px 0}
   /* Auf dem Handy nimmt das angeheftete Detailblatt sonst ein Fünftel des Schirms ein. */
@@ -25814,6 +25929,8 @@ th{background:rgba(0,0,0,.25)!important;color:#e8d7a4!important;font-weight:500!
   .mnu-prog{grid-template-columns:auto minmax(0,1fr);row-gap:9px}
   .mnu-prog .mnu-go{grid-column:1/-1;width:100%!important}
   .end-rules{grid-template-columns:1fr}
+  .wm-count-chips{margin-left:0}
+  .wm-days,.wm-fc-grid{grid-template-columns:1fr}
 }
 </style>
 <script>
