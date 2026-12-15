@@ -686,40 +686,44 @@ body #hud #mm{border:0!important;box-shadow:none!important;border-radius:12px;op
 }
 </style>
 <style id="mmRework">
-/* ===== Hauptmenü-Rework: Marke links, schmale Liste, Szene dahinter sichtbar ===== */
-#ov:has(>.card.mm){place-items:center start;padding-left:max(6vw,calc(18px + env(safe-area-inset-left)));
-  background:linear-gradient(90deg,rgba(5,9,6,.9) 0%,rgba(5,9,6,.6) 34%,rgba(5,9,6,.08) 72%)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.card.mm{background:none;border:0;box-shadow:none;border-radius:0;padding:0;gap:7px;width:min(86vw,360px);text-align:left;align-content:center}
-.card.mm>*{animation:mmxIn .5s cubic-bezier(.2,.8,.2,1) both}
+/* ===== Hauptmenü: zentrierte, ruhige Karte (überschreibt die erzwungenen .card-Stile gezielt) ===== */
+#ov:has(>.card.mm){place-items:start center;padding:max(16px,env(safe-area-inset-top)) 16px 16px;
+  background:radial-gradient(ellipse at 50% 42%,rgba(5,9,6,.2) 0%,rgba(5,9,6,.74) 100%)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.card.mm{margin:auto;width:min(92vw,400px);padding:30px 24px 20px;gap:8px;text-align:center;align-content:center;
+  background:rgba(11,16,13,.84)!important;border:1px solid rgba(255,255,255,.1)!important;border-radius:24px!important;box-shadow:0 30px 80px rgba(0,0,0,.5)!important}
+.card.mm>*{animation:mmxIn .45s ease-out both}
 .card.mm>*:nth-child(2){animation-delay:.05s}.card.mm>*:nth-child(3){animation-delay:.1s}.card.mm>*:nth-child(4){animation-delay:.15s}
 .card.mm>*:nth-child(5){animation-delay:.2s}.card.mm>*:nth-child(6){animation-delay:.25s}.card.mm>*:nth-child(7){animation-delay:.3s}
-@keyframes mmxIn{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+@keyframes mmxIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.card.mm>*{animation:none}}
-.mmx-brand{margin-bottom:2px}
-.mmx-eyebrow{display:block;font:700 11px "Chakra Petch",system-ui,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:rgba(244,241,230,.6);margin-bottom:4px}
-.card.mm .mmx-brand h1{border:0;padding:0;margin:0;font-size:clamp(40px,7.5vw,62px);line-height:1}
-.mmx-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
-.mmx-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.1);font:600 12px "Chakra Petch",system-ui,sans-serif;color:#f4f1e6;white-space:nowrap}
+.mmx-brand{margin:0 0 2px}
+.mmx-eyebrow{display:block;font:700 11px "Chakra Petch",system-ui,sans-serif;letter-spacing:.32em;text-transform:uppercase;color:rgba(244,241,230,.55);margin-bottom:8px}
+.card.mm .mmx-brand h1{border:0;padding:.04em .08em .14em;margin:0;font-size:clamp(34px,9vw,40px);line-height:1.1;transform:none;text-align:center;overflow:visible}
+.card.mm .mmx-brand h1 span{display:inline}
+@media (min-height:700px){.card.mm .mmx-brand h1{font-size:clamp(46px,13vw,60px)}.card.mm .mmx-brand h1 span{display:block}}
+.mmx-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:8px 0 14px}
+.mmx-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.09);font:600 12px "Chakra Petch",system-ui,sans-serif;color:#f4f1e6;white-space:nowrap}
 .mmx-chip i{width:8px;height:8px;border-radius:50%;background:var(--c,#ffb82e)}
-.card.mm .mmx-hint{margin:6px 0 12px!important;font-size:13px;color:rgba(244,241,230,.65)}
-.card.mm>.btn{margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:10px;text-align:left;box-shadow:none;filter:none}
-.card.mm>.btn small,.card.mm .mmx-main small{font:600 12px "Chakra Petch",system-ui,sans-serif;letter-spacing:.06em;opacity:.7}
-.card.mm>.btn.mmx-main{flex:1 1 100%;font-size:24px;padding:14px 18px;min-height:58px;border:0;border-radius:12px;background:#ffb82e;color:#141b15;box-shadow:0 8px 24px rgba(255,184,46,.22)}
-.card.mm>.btn.mmx-main:hover:not(:disabled){background:#ffc84f;transform:translateX(4px);box-shadow:0 8px 28px rgba(255,184,46,.32)}
-.card.mm>.btn.mmx-item,.card.mm>.btn.sec:not(.mmx-main){flex:1 1 100%;font-size:19px;min-height:48px;padding:10px 16px;border:0;border-left:3px solid transparent;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:none;color:#f4f1e6}
-.card.mm>.btn.mmx-item:hover:not(:disabled){background:rgba(255,255,255,.13);border-left-color:#ffb82e;transform:translateX(6px);box-shadow:none}
-.card.mm>.btn.mmx-item:active:not(:disabled){transform:translateX(3px);box-shadow:none}
-.mmx-foot{display:flex!important;flex-wrap:wrap;gap:6px;margin-top:8px!important}
-.mmx-foot>.btn,.mmx-more>.btn{margin:0!important;width:auto;flex:0 0 auto!important;font:600 13px "Chakra Petch",system-ui,sans-serif!important;letter-spacing:.04em;min-height:36px!important;padding:6px 14px!important;border:0;border-radius:99px;background:rgba(255,255,255,.1);box-shadow:none;color:#f4f1e6}
-.mmx-foot>.btn:hover,.mmx-more>.btn:hover{background:rgba(255,255,255,.2);transform:none;box-shadow:none}
-.mmx-more{display:flex;flex-wrap:wrap;gap:6px}
-.mmx-warn{font-size:12.5px;color:#e8d7a4;background:rgba(232,215,164,.1);border-radius:10px;padding:8px 12px}
+.card.mm .mmx-hint{margin:8px 0 14px!important;font-size:13px;line-height:1.45;color:rgba(244,241,230,.65)}
+.card.mm>.btn{margin:0;display:flex;align-items:center;gap:10px;text-align:left;box-shadow:none;filter:none;font-family:Bungee,Impact,sans-serif;font-weight:400}
+.card.mm>.btn small{font:600 12px "Chakra Petch",system-ui,sans-serif;letter-spacing:.06em;opacity:.7}
+.card.mm>.btn.mmx-main{flex:1 1 100%;font-size:21px;padding:14px 18px;min-height:60px;border:0;border-radius:14px;background:linear-gradient(180deg,#ffc447,#ffab1a);color:#141b15;box-shadow:0 10px 28px rgba(255,171,26,.26)}
+.card.mm>.btn.mmx-main:hover:not(:disabled){background:linear-gradient(180deg,#ffd061,#ffb52e);transform:translateY(-1px);box-shadow:0 12px 30px rgba(255,171,26,.34)}
+.card.mm>.btn.mmx-item,.card.mm>.btn.sec:not(.mmx-main){flex:1 1 100%;font-size:17px;min-height:50px;padding:10px 16px;border:0!important;border-radius:14px;background:rgba(255,255,255,.07);color:#f4f1e6}
+.card.mm>.btn.mmx-item:hover:not(:disabled){background:rgba(255,255,255,.14);transform:translateY(-1px);box-shadow:none}
+.card.mm>.btn.mmx-main span,.card.mm>.btn.mmx-item span{flex:1}
+.card.mm>.btn.mmx-main::after,.card.mm>.btn.mmx-item::after{content:"›";font:400 24px/1 "Chakra Petch",system-ui,sans-serif;opacity:.5}
+.mmx-foot{display:flex!important;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:10px!important}
+.mmx-foot>.btn,.mmx-more>.btn{margin:0!important;width:auto;flex:0 0 auto!important;font:600 13px "Chakra Petch",system-ui,sans-serif!important;letter-spacing:.04em;min-height:36px!important;padding:6px 14px!important;border:0;border-radius:99px;background:rgba(255,255,255,.09);box-shadow:none;color:#f4f1e6}
+.mmx-foot>.btn:hover,.mmx-more>.btn:hover{background:rgba(255,255,255,.18);transform:none;box-shadow:none}
+.mmx-more{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.mmx-warn{font-size:12.5px;color:#e8d7a4;background:rgba(232,215,164,.1);border-radius:10px;padding:8px 12px;text-align:left}
 .mmx-warn .btn{margin:0 0 0 6px;width:auto}
-.card.mm .save-bar{background:none;padding:0;margin-top:8px!important;justify-content:flex-start;font-size:11.5px;color:rgba(244,241,230,.4)}
+.card.mm .save-bar{background:none;padding:0;margin-top:6px!important;justify-content:center;font-size:11.5px;color:rgba(244,241,230,.4)}
 @media (max-height:520px){
-  .card.mm{gap:5px}.card.mm .mmx-brand h1{font-size:34px}.mmx-chips{margin:2px 0 6px}
-  .card.mm>.btn.mmx-main{font-size:19px;min-height:44px;padding:8px 14px}
-  .card.mm>.btn.mmx-item{font-size:16px;min-height:38px;padding:6px 14px}
+  .card.mm{padding:16px 18px 12px;gap:6px}.mmx-eyebrow{display:none}.card.mm .mmx-brand h1{font-size:28px}.mmx-chips{margin:4px 0 8px}
+  .card.mm>.btn.mmx-main{font-size:18px;min-height:46px;padding:8px 14px}
+  .card.mm>.btn.mmx-item{font-size:15px;min-height:40px;padding:6px 14px}
 }
 </style>
 <style id="hubRework">
@@ -737,8 +741,6 @@ body #hud #mm{border:0!important;box-shadow:none!important;border-radius:12px;op
 @keyframes cardIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.card.cardin{animation:none!important}}
 /* Hauptmenü behält die Bungee-Schrift der Marke */
-.card.mm>.btn{font-family:Bungee,Impact,sans-serif;font-weight:400}
-.card.mm>.btn.mmx-main:hover:not(:disabled){filter:none}
 .mmx-foot>.btn,.mmx-more>.btn{font-family:"Chakra Petch",system-ui,sans-serif!important;font-weight:600!important}
 /* Karriere-Hub */
 .card.hub{text-align:left;gap:10px}
@@ -7705,7 +7707,7 @@ function renderMenuCardUI(){
   const careerSub=hasCareer
     ? ((wmData.length&&wmStage<wmLen)?uiT('Lauf ','Round ')+(wmStage+1)+' / '+wmLen:uiT('Saison ','Season ')+careerSeason)
     : uiT('Neue Meisterschaft','New championship');
-  showCard('<div class="mmx-brand"><span class="mmx-eyebrow">Stradale Turbo 4WD</span><h1>Rallye Stage</h1></div>'+
+  showCard('<div class="mmx-brand"><span class="mmx-eyebrow">Stradale Turbo 4WD</span><h1><span>Rallye</span> <span>Stage</span></h1></div>'+
     chips+
     transferBtn+
     '<button class="btn mmx-main" onclick="openCareerHub()"><span>'+uiT('Karriere','Career')+'</span><small>'+careerSub+'</small></button>'+
