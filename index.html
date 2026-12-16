@@ -1761,6 +1761,10 @@ addEventListener('resize',resize);resize();
 /* Eingaben: Tastatur, Touch und Gamepad teilen dieselben Fahraktionen.
    In Menüs bedient der Controller einen sichtbaren virtuellen Mauszeiger. */
 const keys={},touch={l:0,r:0,g:0,h:0,steer:0};
+/* Tastatur lenkt digital (0 oder 1). Damit der Wagen nicht sofort voll
+   einlenkt, baut der Tastatur-Lenkwert weich auf und geht zügig zurück. */
+let keySteerSm=0;
+const KEY_STEER_IN=5.0,KEY_STEER_OUT=12.0;
 /* ===== Tastenbelegung =====
    Aktionen statt fester Tasten: Gas, Bremse, Lenkung und die Nebentasten
    lassen sich frei belegen. Fuer Handbremse, Rueckwaertsgang und Overboost
@@ -12100,10 +12104,22 @@ function update(dt){
 brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     if(brake>0.02)gas=0; // Die Bremse hat Vorrang vor dem Gas.
     hb=!!(actionDown('handbrake')||touch.h||padInput.handbrake);
-    const digitalSteer=((actionDown('right')||touch.r)?1:0)-((actionDown('left')||touch.l)?1:0);
+    /* Tastatur: Lenkwert weich aufbauen statt sofort 100 %. Beim Richtungs-
+       wechsel geht es zuerst zur Mitte und dann auf die andere Seite. */
+    const keyDir=(actionDown('right')?1:0)-(actionDown('left')?1:0);
+    if(keyDir===0){
+      keySteerSm+=(0-keySteerSm)*Math.min(1,KEY_STEER_OUT*dt);
+      if(Math.abs(keySteerSm)<0.01)keySteerSm=0;
+    }else if(keySteerSm!==0&&Math.sign(keySteerSm)!==Math.sign(keyDir)){
+      keySteerSm+=(0-keySteerSm)*Math.min(1,KEY_STEER_OUT*dt);
+      if(Math.abs(keySteerSm)<0.08)keySteerSm=0;
+    }else{
+      keySteerSm+=(keyDir-keySteerSm)*Math.min(1,KEY_STEER_IN*dt);
+    }
+    const digitalSteer=keySteerSm+((touch.r?1:0)-(touch.l?1:0));
     tgt=Math.max(-1,Math.min(1,(digitalSteer+touch.steer+padInput.steer+gyroValue())*steerSens));
     if(resOverWant())gas=1;
-  }
+  }else{keySteerSm=0;}
   // Wird in jedem Simulationsschritt aktualisiert, auch in Menü/Countdown:
   // so bleibt kein alter Lenkeinschlag als visueller Offset zurück.
   lanciaSteerInput=play?tgt:0;
