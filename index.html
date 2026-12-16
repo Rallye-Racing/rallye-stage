@@ -498,9 +498,9 @@ html,body{background:#2b2142!important}
 #bar i{background:linear-gradient(90deg,#ff3e70,#ff9e1b,#fff05a)!important;box-shadow:0 0 14px rgba(255,79,135,.58)!important}
 #big{text-shadow:5px 5px 0 #ff3e70!important}
 .car3d-panel{background:radial-gradient(ellipse at 50% 48%,rgba(255,79,135,.34),rgba(34,13,58,.98) 75%)!important}
-#c{filter:saturate(1.28) contrast(1.05) brightness(1.02)}
-#c3,#mfxCv{filter:saturate(1.38) contrast(1.08) brightness(1.03)!important}
-#mm{filter:saturate(1.22) contrast(1.04)}
+#c{filter:saturate(.8) contrast(1.05) brightness(1.02)}
+#c3,#mfxCv{filter:saturate(.8) contrast(1.08) brightness(1.03)!important}
+#mm{filter:saturate(.88) contrast(1.04)}
 /* Schwache Geräte: Der Vollbild-Filter kostet beim Zusammensetzen einen Extra-Durchlauf. */
 html body.lp-gpu #c,html body.lp-gpu #c3,html body.lp-gpu #mfxCv{filter:none!important}
 </style><!-- v46: race upgrades share the body mount and follow suspension/roll; body-drop and ground offsets are applied after alignment export. v45: moderate faceted Low-Poly shading for imported Stradale body materials; glass and wheel assemblies retain their finish. v44: unique, team-specific UV liveries are generated for the imported Stradale body texture. v43: front-wheel steering animation now follows the physics-smoothed steering state, preserving the corrected neutral wheel alignment. v42: corrects baked-in 15-degree front wheel toe and restores independent steering animation. v41: front wheels return exactly to neutral when no steering input is active; steering animation tracks raw keyboard/touch/gamepad input. v40: smooth animated front-wheel steering for the imported Stradale model. v39: missing-wheel visual damage and slightly lower base vehicle speed; based on v38 performance pass. v38: CPU/GPU performance pass: hidden 2D render bypass in 3D, spatial draw indices, lighter terrain/grass/shadows, analytic object collision sweep. -->
@@ -614,8 +614,8 @@ html body.lp-gpu #c,html body.lp-gpu #c3,html body.lp-gpu #mfxCv{filter:none!imp
 </style>
 
 <style id="desert-sand-color-grade">
-body.biome-wuste #c3,body.biome-wuste #mfxCv{filter:saturate(.88) contrast(1.04) brightness(1.05)!important}
-body.biome-wuste #c{filter:saturate(.92) contrast(1.03) brightness(1.04)!important}
+body.biome-wuste #c3,body.biome-wuste #mfxCv{filter:saturate(.7) contrast(1.04) brightness(1.05)!important}
+body.biome-wuste #c{filter:saturate(.78) contrast(1.03) brightness(1.04)!important}
 </style>
 <!-- v94: 3D-Analoginstrumente, helleres Cockpit und dynamische Ego-Kameraeffekte. -->
 <style id="aorTheme">
@@ -23869,7 +23869,7 @@ function fxGlow(ic){
     const sc=skyU.sc.value,r=Math.round(sc.r*255),g=Math.round(sc.g*255),b=Math.round(sc.b*255);
     _fxGlowEl.style.background='radial-gradient(circle,rgba('+r+','+g+','+b+',.95) 0%,rgba('+r+','+g+','+b+',.35) 4%,rgba('+r+','+g+','+b+',.12) 14%,transparent 40%)';
     _fxVigEl.style.background='radial-gradient(ellipse at 50% 50%,transparent 54%,'+(tod===2?'rgba(0,2,10,.52)':tod===1?'rgba(24,10,18,.28)':'rgba(10,14,18,.20)')+' 100%)';
-    if(!_fxGrade)c3.style.filter=tod===2?'saturate(1.06) contrast(1.05)':'saturate(1.08) contrast(1.03)';
+    if(!_fxGrade)c3.style.filter=tod===2?'saturate(.8) contrast(1.05)':'saturate(.82) contrast(1.03)';
   }
   if(_fxFrame%2)return;
   cam3.getWorldDirection(_fxCd);const dot=_fxCd.dot(_smSunDir);
