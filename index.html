@@ -2399,7 +2399,7 @@ const WM_TRACK_LENGTHS=TRACK_LENGTHS.filter(l=>l.id!=='marathon');
 const TIMES=[
  {id:0,n:'Tag',ic:'☀️',desc:'Volle Sicht',from:7*60,to:15*60},
  {id:1,n:'Sonnenuntergang',ic:'🌇',desc:'Tiefe Sonne, lange Schatten',from:17*60+20,to:18*60+40},
- {id:2,n:'Nacht',ic:'🌙',desc:'Keine Straßenbeleuchtung/Scheinwerfer',from:21*60,to:23*60+30}
+ {id:2,n:'Nacht',ic:'🌙',desc:'Dunkelheit mit einzelnen beleuchteten Abschnitten',from:21*60,to:23*60+30}
 ];
 let BI=BIOMES[0], trackType='normal', trackLenMod='medium', weatherSel=-1, tod=0, todSel=-1;
 /* ---------- 24-Stunden-Uhr (ersetzt die feste Tageszeit) ----------
@@ -14091,7 +14091,7 @@ Object.assign(I18N.en,{
 "Lange Passagen & flüssige Kurven": "Long sections & flowing corners",
 "Tag": "Day",
 "Nacht": "Night",
-"Keine Straßenbeleuchtung/Scheinwerfer": "No street lights/headlights",
+"Dunkelheit mit einzelnen beleuchteten Abschnitten": "Darkness with a few lit stretches",
 "Allwetter-Reifen": "All-weather tyres",
 "Solider Allrounder für alle Untergründe (Startausrüstung)": "Solid all-rounder for every surface (starting equipment)",
 "Offroad-Reifen (Schotter)": "Off-road tyres (gravel)",
@@ -19890,14 +19890,14 @@ function roadClearance(x,z,ownIdx){
   return Math.sqrt(best);
 }
 function addRoadLamps(keepMat){
-  // Nachttappen bleiben bewusst frei von seitlichen Straßenlaternen-Masten;
-  // Fahrbahnmarkierungen sowie Fahrzeug-/Tunnelbeleuchtung bleiben erhalten.
-  if(tod===2)return;
-  const list=(typeof roadLamps!=='undefined'?roadLamps:[]).filter(L=>{
+  // Nachts stehen Laternen nur in einzelnen Lichtabschnitten am Wegrand.
+  // Dazwischen bleibt die Strecke dunkel, damit das Fernlicht wichtig bleibt.
+  let list=(typeof roadLamps!=='undefined'?roadLamps:[]).filter(L=>{
     const g=tH(L.x,L.y);
     /* Kehren und Serpentinen: eine Laterne am Rand des einen Abschnitts kann
        mitten auf dem naechsten stehen – solche Masten werden ausgelassen. */
     return Number.isFinite(g)&&!inRallyClearZone(L.x,L.y,30)&&!inPool(L.x,L.y)&&seaAt(L.x,L.y)<.3&&roadClearance(L.x,L.y,L.idx)>HW+10});
+  if(tod===2){const period=6;list=list.filter((L,i)=>i%period<3)}
   if(!list.length)return;
   const N=list.length,mk=(geo,mat)=>{const m=new T.InstancedMesh(geo,mat,N);m.frustumCulled=false;m.castShadow=false;m.receiveShadow=false;return m};
   const pole=mk(new T.CylinderGeometry(1.2,1.8,44,7),new T.MeshStandardMaterial({color:'#4d5351',roughness:.7,metalness:.3}));
