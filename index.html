@@ -5406,7 +5406,7 @@ function rallyPlanSigns(){
     const sp=trySpot(idx,-n.dir,off);
     if(!sp)continue;
     const hA=(pts[Math.max(1,n.s-1)]||pts[n.s]).h;
-    addSign('arrow',n,idx,sp,off,sv<=1?3:sv===2?2:1,hA);
+    addSign('arrow',n,idx,sp,off,1,hA);
   }
 }
 
@@ -20153,9 +20153,9 @@ function addRallySigns(fromIdx=-Infinity){
       put('plate',tx.plate,false,{x:s.x,y:gy+20,z:s.z,yaw:s.yaw,w:34,h:11.5});
       post(s,gy,-9.5,42.5);post(s,gy,9.5,42.5);
     }else{
-      const n=Math.max(1,s.panels||1),bottom=23.5,pitch=13.6,key=s.dir>0?'chevR':'chevL',tex=s.dir>0?tx.chevR:tx.chevL;
-      for(let i=0;i<n;i++)put(key,tex,false,{x:s.x,y:gy+bottom+i*pitch,z:s.z,yaw:s.yaw,w:36,h:12.5});
-      const top=bottom+(n-1)*pitch+6.25-1;
+      const bottom=23.5,key=s.dir>0?'chevR':'chevL',tex=s.dir>0?tx.chevR:tx.chevL;
+      put(key,tex,false,{x:s.x,y:gy+bottom,z:s.z,yaw:s.yaw,w:36,h:12.5});
+      const top=bottom+6.25-1;
       post(s,gy,-10.5,top);post(s,gy,10.5,top);
     }
   }
