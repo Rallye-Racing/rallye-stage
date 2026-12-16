@@ -15819,8 +15819,20 @@ cv.after(c3);const aorVig=document.createElement('div');aorVig.style.cssText='po
 let R;
 const lowPowerDevice=(navigator.hardwareConcurrency||4)<=4||(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches);
 activeGfxAntialias=gfxAntialias===null?!lowPowerDevice:gfxAntialias;
-try { R=new T.WebGLRenderer({canvas:c3,antialias:activeGfxAntialias,alpha:false,powerPreference:'high-performance'}); }
-catch(err) { console.warn('WebGL nicht verfügbar – Rallye Stage bleibt im 2D-Modus.',err); c3.remove(); return; }
+/* Haupt-Renderer mit Ersatzeinstellungen starten: Manche Geräte/GPU-Treiber
+   lehnen den Hochleistungsmodus oder Antialiasing ab, obwohl WebGL läuft
+   (die Garage-Vorschau mit low-power funktioniert dann trotzdem). */
+const mainRendererOpts=[
+  {antialias:activeGfxAntialias,alpha:false,powerPreference:'high-performance'},
+  {antialias:false,alpha:false,powerPreference:'low-power'},
+  {antialias:false,alpha:false}
+];
+let mainRendererErr=null;
+for(const opt of mainRendererOpts){
+  try { R=new T.WebGLRenderer(Object.assign({canvas:c3},opt)); mainRendererErr=null; break; }
+  catch(err) { mainRendererErr=err; console.warn('3D-Renderer-Start mit diesen Einstellungen fehlgeschlagen, versuche Ersatz …',opt,err); }
+}
+if(!R){ console.warn('WebGL nicht verfügbar – Rallye Stage bleibt im 2D-Modus.',mainRendererErr); c3.remove(); return; }
 R.toneMapping=T.NoToneMapping;R.toneMappingExposure=1;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;/* v116: Schattenmap wird nur noch gedrosselt neu gerendert */R.shadowMap.autoUpdate=false;
 const S=new T.Scene(),cam3=new T.PerspectiveCamera(40,1,2,7000),idealCam3=new T.Vector3(),lightMixColor=new T.Color(),cameraWallRay=new T.Raycaster(),cameraFocus3=new T.Vector3(),cameraDir3=new T.Vector3();
 /* Geglaetteter Wandabstand der Kamera (Tunnelschutz). */
