@@ -18135,7 +18135,7 @@ function pitTex(txt,bg,fg,w,h){
    kleinen Aufnäher behalten ihre Textur. Das spart pro Figur viele Draw-Calls. */
 const PIT_WORKER_URL='assets/rally_driver.glb';
 const PIT_WORKER_SCALE=11.15;
-let pitWorkerTemplate=null,pitWorkerPromise=null,pitWorkerFailed=false;
+let pitWorkerTemplate=null,pitWorkerPromise=null,pitWorkerFailed=false,pitWorkerGltf=null,pitWorkerMerge=null;
 const PIT_WORKER_JOINTS={
   body:[0,.95,0],
   hipR:[-.1,.9,0],hipL:[.1,.9,0],
@@ -18157,7 +18157,7 @@ function pitWorkerPart(mesh){
   }
   return 'body';
 }
-function pitWorkerBuildTemplate(gltf,mergeGeometries){
+function pitWorkerBuildTemplate(gltf,mergeGeometries,suitCol){
   const S=PIT_WORKER_SCALE,buckets={body:{},hipR:{},hipL:{},kneeR:{},kneeL:{},upperR:{},upperL:{},foreR:{},foreL:{}};
   const colorMat=new T.MeshLambertMaterial({vertexColors:true});
   const texMats=new Map();
@@ -18181,7 +18181,9 @@ function pitWorkerBuildTemplate(gltf,mergeGeometries){
       if(uv)for(let i=0;i<src.count;i++){arr[i*2]=uv.getX(i);arr[i*2+1]=uv.getY(i)}
       out.setAttribute('uv',new T.BufferAttribute(arr,2));
     }else{
-      const c=o.material&&o.material.color||new T.Color(1,1,1),col=new Float32Array(src.count*3);
+      let c=o.material&&o.material.color||new T.Color(1,1,1);
+      if(suitCol&&o.material&&/^navy/.test(o.material.name||''))c=new T.Color(suitCol);
+      const col=new Float32Array(src.count*3);
       for(let i=0;i<src.count;i++){col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b}
       out.setAttribute('color',new T.BufferAttribute(col,3));
     }
@@ -18205,6 +18207,12 @@ function pitWorkerBuildTemplate(gltf,mergeGeometries){
     const m=new T.Mesh(geo,mat);m.castShadow=true;m.receiveShadow=true;seg[part].add(m);
   }
   return root;
+}
+const crowdFigTemplates=new Map();
+function ensureCrowdFigTemplate(col){
+  if(crowdFigTemplates.has(col))return crowdFigTemplates.get(col);
+  const p=ensurePitWorkerTemplate().then(()=>pitWorkerGltf?pitWorkerBuildTemplate(pitWorkerGltf,pitWorkerMerge,col):null);
+  crowdFigTemplates.set(col,p);return p;
 }
 function pitWorkerMount(c,tpl){
   if(!c||!c.g||!tpl||c.worker)return;
@@ -18233,6 +18241,7 @@ function ensurePitWorkerTemplate(){
     import('./vendor/three/examples/jsm/loaders/GLTFLoader.js'),
     import('./vendor/three/examples/jsm/utils/BufferGeometryUtils.js')
   ]).then(([lm,um])=>new lm.GLTFLoader().loadAsync(PIT_WORKER_URL).then(gltf=>{
+    pitWorkerGltf=gltf;pitWorkerMerge=um.mergeGeometries;
     pitWorkerTemplate=pitWorkerBuildTemplate(gltf,um.mergeGeometries);
     if(pitRig)for(const c of pitRig.crew)pitWorkerMount(c,pitWorkerTemplate);
     console.info('Boxencrew-GLB geladen.',{figuren:pitRig?pitRig.crew.length:0});
@@ -19950,15 +19959,19 @@ function addRallyCrowds(){
   if(!people.length&&!flags.length&&!gates.length)return;
   const palette=['#d94f43','#e0b94e','#4e83b4','#eee5d4','#4c8b63','#b56b42','#73548b','#343d49'];
   if(people.length){
-    /* Die Zuschauer tragen das Boxencrew-Modell mit eigener Anzugfarbe. */
+    /* Die Zuschauer tragen das neue Boxencrew-Modell (GLB) mit eigener Anzugfarbe. */
     people.forEach(({g,p})=>{
       const y=tH(p.x,p.z),yaw=g.side>0?Math.PI-g.h:-g.h,suit=palette[Math.floor(p.seed*palette.length)];
-      const fig=pitHuman(suit);fig.scale.setScalar(.5);fig.position.set(p.x,y,p.z);fig.rotation.set(0,yaw,0);
-      fig.traverse(m=>{if(m.isMesh)m.castShadow=false});
+      const fig=new T.Group();fig.scale.setScalar(.5);fig.position.set(p.x,y,p.z);fig.rotation.set(0,yaw,0);
       fig.userData.noChunk=true;world.add(fig);
-      const pref={x:p.x,y,z:p.z,yaw,h:g.h,seed:p.seed,rest:true,fig,arms:[]};
-      for(const side of [-1,1])pref.arms.push({arm:fig.userData.arms[side<0?0:1],side});
+      const pref={x:p.x,y,z:p.z,yaw,h:g.h,seed:p.seed,rest:true,fig,arms:[],worker:null};
       rallyCrowdPpl.push(pref);
+      ensureCrowdFigTemplate(suit).then(tpl=>{
+        if(!tpl||!fig.parent)return;
+        let w=null;try{w=tpl.clone(true)}catch(e){return}
+        w.traverse(m=>{if(m.isMesh)m.castShadow=false});
+        fig.add(w);pref.worker=w;pref.body=w.getObjectByName('PitBody');
+      });
     });
   }
 
@@ -20214,11 +20227,6 @@ function updateRallyCrowdAnimation(){
     const ch=Math.cos(r.h),sh=Math.sin(r.h),px=r.x+ch*shuf,pz=r.z+sh*shuf,yy=r.y+hop+bob*.5;
     fig.position.set(px,yy,pz);fig.rotation.set(0,r.yaw+face*.6,lean*.08);
     const sc=.5*(.92+sd*.16);fig.scale.set(sc,sc*(1+breathe),sc);
-    for(const a of r.arms){
-      const wave=Math.sin(now*4.6+sd*9+r.x*.05),waveHi=far?0:Math.max(0,wave);
-      const raise=far?0:(.2+waveHi*.95)*(.3*act+.7*exc)*(sd>.24?1:.5);
-      if(a.arm)a.arm.rotation.set(-a.side*(.12+raise*1.1),0,0);
-    }
     changed=true;
   }
 }
