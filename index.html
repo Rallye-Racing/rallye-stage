@@ -20291,7 +20291,7 @@ function addNightReflectors(){
   window.lpReflU=null;
   if(endlessRun||!pts||pts.length<24)return;
   const body=[],band=[],refl=[],n=pts.length,off=HW+9;
-  for(let i=8;i<n-6;i+=4){
+  for(let i=8;i<n-6;i+=16){
     const p=pts[i];if(!p||p.cv)continue;
     for(const s of[-1,1]){
       const x=p.x-Math.sin(p.h)*s*off,z=p.y+Math.cos(p.h)*s*off;
