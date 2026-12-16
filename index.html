@@ -461,6 +461,9 @@ table:not(.cal-grid) tr:nth-child(even) td{background:rgba(255,255,255,.035)}
 /* Während des Start-Countdowns ist das (abschaltbare) Renn-HUD ausgeblendet. */
 #hudTop,#bar,#slopeHud{transition:opacity .35s ease}
 body.cd-hud-off #hudTop,body.cd-hud-off #bar,body.cd-hud-off #slopeHud,body.cd-hud-off #ovHud,body.cd-hud-off #researchHud{opacity:0!important;visibility:hidden!important}
+/* Während der Anfangsmontage (Intro-Kamera) ist die ganze HUD ausgeblendet. */
+#hud,#tc,#perfHud,#revBtn{transition:opacity .35s ease}
+body.intro-hud-off #hud,body.intro-hud-off #tc,body.intro-hud-off #perfHud,body.intro-hud-off #revBtn,body.intro-hud-off #padCursor{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
 #tc{z-index:6}
 #ov{z-index:20}
 #rally-view-toggle{z-index:30!important}
@@ -6682,7 +6685,7 @@ let state='menu',t=0,pen=0,idx=0,dist=0,hitCd=0,softCd=0,cutCd=0,cutTime=0,cutWa
 let tHRef=null;
 let demoI=-1,demoD=0,demoV=0; // Attract-Modus: Wagen fährt im Menü-Hintergrund die Strecke
 let mmDemoCls=false;
-let introT=0,introBeep='',cdHudOff=false,introHud=null,introRestore3D=null,introLastShot='',startCamHandoff=null;
+let introT=0,introBeep='',cdHudOff=false,introHudOffCls=false,introHud=null,introRestore3D=null,introLastShot='',startCamHandoff=null;
 /* Start-Countdown: ein Takt pro Sekunde (3 - 2 - 1 - Los!). */
 const INTRO_BEAT=1, INTRO_LEN=3;
 function beginStartCinematic(){
@@ -12050,6 +12053,7 @@ function update(dt){
   /* 24-Stunden-Uhr: läuft während Fahrt, Countdown und Boxenstopp weiter. */
   todClockTick(dt);
   {const off=state==='intro'||state==='count';if(off!==cdHudOff){cdHudOff=off;document.body.classList.toggle('cd-hud-off',off)}}
+  {const io=state==='intro';if(io!==introHudOffCls){introHudOffCls=io;document.body.classList.toggle('intro-hud-off',io)}}
   {const dm=state==='menu';if(dm!==mmDemoCls){mmDemoCls=dm;document.body.classList.toggle('mm-demo',dm)}}
   pollGamepad(dt);
   edgeScrollTick(dt);
@@ -20312,7 +20316,7 @@ function addNightReflectors(){
      float cone=smoothstep(.86,.985,dot(ld,uHD));
      float fall=1.0/(1.0+dl*dl*.000045);
      float retro=pow(max(dot(normalize(cameraPosition-vRP),-ld),0.0),5.0);
-     totalEmissiveRadiance+=vec3(1.0,.93,.78)*cone*fall*retro*uHK*5.0;}`);
+     totalEmissiveRadiance+=vec3(1.0,.93,.78)*cone*fall*retro*uHK*16.0;}`);
   };
   rm.customProgramCacheKey=()=>'lpRefl1';
   mk(new T.BoxGeometry(.5,4.4,1.5),rm,10.4);
@@ -21346,7 +21350,7 @@ function carFx(){
     if(w.f)w.g.rotation.y=st;
   }
   const hlK=(pts[idx]&&pts[idx].cv)?1:envNightK();
-  hl.intensity=hlK*340;hlWide.intensity=hlK*190;
+  hl.intensity=hlK*210;hlWide.intensity=hlK*115;
   if(window.lpReflU){hl.getWorldPosition(_lpP);hl.target.getWorldPosition(_lpT);_lpT.sub(_lpP).normalize();const U=window.lpReflU;U.uHP.value.copy(_lpP);U.uHD.value.copy(_lpT);U.uHK.value=hlK}
   updateCarDamage();
 }
@@ -25204,7 +25208,7 @@ function cockpitUpdate(show){
   if(CK.headLights){
     /* Das Aussenauto hat schon einen eigenen Scheinwerfer (hl). Zwei zusaetzliche
        Spots mit 85 machten die Ego-Ansicht nachts deutlich heller als die Verfolgerkamera. */
-    const hi=typeof tod!=='number'?0:(todNightW*32+todDuskW*12);
+    const hi=typeof tod!=='number'?0:(todNightW*24+todDuskW*9);
     for(const l of CK.headLights)l.intensity+=(hi-l.intensity)*.2;
   }
   cockpitGauge(kmh,CK.rpm,gear);
