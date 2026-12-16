@@ -23805,7 +23805,8 @@ function updateBiomeAtmosphere(y,ic){
 }
 const nightStarPos=new Float32Array(260*3);for(let i=0;i<260;i++){const u=(i+.5)/260,a=i*2.399963,v=.12+((i*37)%83)/100,rad=2150;nightStarPos[i*3]=Math.cos(a)*Math.sqrt(1-v*v)*rad;nightStarPos[i*3+1]=v*rad;nightStarPos[i*3+2]=Math.sin(a)*Math.sqrt(1-v*v)*rad;}
 const nightStarGeo=new T.BufferGeometry();nightStarGeo.setAttribute('position',new T.BufferAttribute(nightStarPos,3));
-const nightStars=new T.Points(nightStarGeo,new T.PointsMaterial({color:'#dce7ff',size:5.2,transparent:true,opacity:.82,depthWrite:false,sizeAttenuation:false}));nightStars.frustumCulled=false;nightStars.visible=false;S.add(nightStars);
+const nightStarTex=(()=>{const c=document.createElement('canvas');c.width=32;c.height=32;const x=c.getContext('2d'),g=x.createRadialGradient(16,16,0,16,16,16);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.45,'rgba(255,255,255,.85)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,32,32);return new T.CanvasTexture(c)})();
+const nightStars=new T.Points(nightStarGeo,new T.PointsMaterial({color:'#dce7ff',size:3.4,map:nightStarTex,transparent:true,opacity:.82,depthWrite:false,sizeAttenuation:false}));nightStars.frustumCulled=false;nightStars.visible=false;S.add(nightStars);
 const caveSkyColor=new T.Color('#171d23'),caveHemisphereColor=new T.Color('#8f989b'),caveGroundColor=new T.Color('#34383b');
 /* Perf: Farb-Cache und Wiederverwendung von Vektoren statt pro Frame neu anzulegen (kein sichtbarer Unterschied, weniger GC-Ruckler) */
 const _ccM=new Map(),cc=s=>{let c=_ccM.get(s);if(!c){c=new T.Color(s);_ccM.set(s,c)}return c};
