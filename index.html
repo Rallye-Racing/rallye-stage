@@ -16577,7 +16577,7 @@ function terrainVertexTint(wx,wz,h,cut,sea){
   }
   return [cr*(1-.5*sea)+.18*sea,cg*(1-.42*sea)+.3*sea,cb*(1-.35*sea)+.32*sea];
 }
-const GSEG=168,CSZ=4000/GSEG;
+const GSEG=208,CSZ=4000/GSEG;
 gnd.geometry.dispose();gnd.geometry=new T.PlaneGeometry(4000,4000,GSEG,GSEG);gnd.geometry.rotateX(-Math.PI/2);gnd.geometry.setAttribute('color',new T.Float32BufferAttribute(new Float32Array((GSEG+1)*(GSEG+1)*3),3));gnd.material.vertexColors=true;gnd.material.flatShading=true;gnd.receiveShadow=true;
 gnd.rotation.set(0,0,0);gnd.position.y=0;gnd.frustumCulled=false;
 /* Fels-Textur an steilen Hängen: world-space/triplanar, blendet nach Neigung der Vertex-Normalen ein. */
@@ -19950,22 +19950,16 @@ function addRallyCrowds(){
   if(!people.length&&!flags.length&&!gates.length)return;
   const palette=['#d94f43','#e0b94e','#4e83b4','#eee5d4','#4c8b63','#b56b42','#73548b','#343d49'];
   if(people.length){
-    const torso=new T.InstancedMesh(new T.BoxGeometry(5.8,8.2,3.4),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),people.length);
-    const head=new T.InstancedMesh(new T.SphereGeometry(2.3,6,5),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),people.length);
-    const arm=new T.InstancedMesh(new T.BoxGeometry(1.7,6.2,2.0),new T.MeshLambertMaterial({color:'#ffffff',flatShading:true}),people.length*2);
-    const o=new T.Object3D(),headO=new T.Object3D(),armO=new T.Object3D();let ai=0;
-    people.forEach(({g,p},i)=>{
-      const y=tH(p.x,p.z),yaw=g.side>0?Math.PI-g.h:-g.h,skin=new T.Color(p.seed>.78?'#805b49':p.seed>.42?'#c89470':'#e1b894'),shirt=new T.Color(palette[Math.floor(p.seed*palette.length)]);
-      o.position.set(p.x,y+4.2,p.z);o.rotation.set(0,yaw,0);o.scale.set(1,.92+p.seed*.18,1);o.updateMatrix();torso.setMatrixAt(i,o.matrix);torso.setColorAt(i,shirt);
-      headO.position.set(p.x,y+9.7,p.z);headO.rotation.set(0,yaw,0);headO.scale.set(1,1,1);headO.updateMatrix();head.setMatrixAt(i,headO.matrix);head.setColorAt(i,skin);
-      const pref={i,x:p.x,y,z:p.z,yaw,h:g.h,seed:p.seed,rest:true,arms:[]};rallyCrowdPpl.push(pref);
-      for(const side of [-1,1]){
-        const along=side*3.3,ax=p.x+Math.cos(g.h)*along,az=p.z+Math.sin(g.h)*along;pref.arms.push({index:ai,ox:ax-p.x,oz:az-p.z,side});
-        armO.position.set(ax,y+4.4,az);armO.rotation.set(0,yaw,side*(p.seed>.72?.42:.12));armO.scale.set(1,1,1);armO.updateMatrix();arm.setMatrixAt(ai,armO.matrix);arm.setColorAt(ai,shirt);rallyCrowdArmRefs.push({index:ai,ax,az,y,yaw,side,seed:p.seed,groupX:g.px,groupZ:g.py});ai++;
-      }
+    /* Die Zuschauer tragen das Boxencrew-Modell mit eigener Anzugfarbe. */
+    people.forEach(({g,p})=>{
+      const y=tH(p.x,p.z),yaw=g.side>0?Math.PI-g.h:-g.h,suit=palette[Math.floor(p.seed*palette.length)];
+      const fig=pitHuman(suit);fig.scale.setScalar(.5);fig.position.set(p.x,y,p.z);fig.rotation.set(0,yaw,0);
+      fig.traverse(m=>{if(m.isMesh)m.castShadow=false});
+      fig.userData.noChunk=true;world.add(fig);
+      const pref={x:p.x,y,z:p.z,yaw,h:g.h,seed:p.seed,rest:true,fig,arms:[]};
+      for(const side of [-1,1])pref.arms.push({arm:fig.userData.arms[side<0?0:1],side});
+      rallyCrowdPpl.push(pref);
     });
-    for(const m of [torso,head,arm]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;m.castShadow=false;m.receiveShadow=false;m.frustumCulled=false;m.userData.noChunk=true;world.add(m)}
-    rallyCrowdArmMesh=arm;rallyCrowdTorso=torso;rallyCrowdHead=head;
   }
 
   // Natürliche Zuschauerbegrenzung: Strohballen und alte Reifen statt rot-weißer Bänder.
@@ -20196,12 +20190,13 @@ const _crowdO=new T.Object3D(),_crowdH=new T.Object3D(),_crowdT=new T.Object3D()
 let _crowdFrame=0;
 let _ovElC=null;
 function updateRallyCrowdAnimation(){
-  if(!rallyCrowdArmMesh||!rallyCrowdPpl.length)return;
+  if(!rallyCrowdPpl.length)return;
   if(!FXHEAVY&&(_crowdFrame++&1))return;
   const now=performance.now()*.001,spd=_hyp(car.vx,car.vy),cx=car.x,cz=car.y,R2=620*620;
-  const o=_crowdO,ho=_crowdH,to=_crowdT,rush=Math.min(1,.34+spd/630+.35*MFX.sf);let changed=false;
+  const rush=Math.min(1,.34+spd/630+.35*MFX.sf);let changed=false;
   const clampA=(a,m)=>a>m?m:a<-m?-m:a,wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
   for(const r of rallyCrowdPpl){
+    const fig=r.fig;if(!fig)continue;
     const dx=cx-r.x,dz=cz-r.z,d2=dx*dx+dz*dz,far=d2>R2;
     if(far&&r.rest)continue;
     r.rest=far;
@@ -20216,26 +20211,16 @@ function updateRallyCrowdAnimation(){
     const bob=far?0:Math.sin(ph*2.3)*1.2*act;
     /* zum herankommenden Auto drehen (Blickrichtung = +z lokal, zur Strecke) */
     const face=far?0:clampA(wrapA(Math.atan2(dx,dz)-r.yaw),1.15)*(.35+.65*near);
-    const ch=Math.cos(r.h),sh=Math.sin(r.h),px=r.x+ch*shuf,pz=r.z+sh*shuf,yy=r.y+hop+bob;
-    to.position.set(px,yy+4.2,pz);to.rotation.set(0,r.yaw+face*.6,lean);to.scale.set(1,(.92+sd*.18)*(1+breathe),1);to.updateMatrix();
-    rallyCrowdTorso.setMatrixAt(r.i,to.matrix);
-    const wb=r.yaw+face*.6,lx=-lean*5.8;
-    ho.position.set(px+Math.cos(wb)*lx,yy+9.7+breathe*8,pz-Math.sin(wb)*lx);
-    ho.rotation.set(Math.sin(ph*2.1+1)*.16*act+(hop>.5?-.3:0),r.yaw+face,lean*1.1);ho.scale.set(1,1,1);ho.updateMatrix();
-    rallyCrowdHead.setMatrixAt(r.i,ho.matrix);
-    const cw=Math.cos(face*.6),sw=Math.sin(face*.6);
+    const ch=Math.cos(r.h),sh=Math.sin(r.h),px=r.x+ch*shuf,pz=r.z+sh*shuf,yy=r.y+hop+bob*.5;
+    fig.position.set(px,yy,pz);fig.rotation.set(0,r.yaw+face*.6,lean*.08);
+    const sc=.5*(.92+sd*.16);fig.scale.set(sc,sc*(1+breathe),sc);
     for(const a of r.arms){
-      /* Armversatz mit dem Koerper mitdrehen */
-      const ox=a.ox*cw+a.oz*sw,oz=-a.ox*sw+a.oz*cw;
-      const wave=Math.sin(now*4.6+sd*9+r.i*.19),waveHi=far?0:Math.max(0,wave);
+      const wave=Math.sin(now*4.6+sd*9+r.x*.05),waveHi=far?0:Math.max(0,wave);
       const raise=far?0:(.2+waveHi*.95)*(.3*act+.7*exc)*(sd>.24?1:.5);
-      o.position.set(px+ox,yy+4.4+raise*3.2,pz+oz);
-      o.rotation.set(-raise*.5,wb,a.side*(.12+raise*1.1+(far?0:wave*(.1+.3*exc)))+lean);o.scale.set(1,1,1);o.updateMatrix();
-      rallyCrowdArmMesh.setMatrixAt(a.index,o.matrix);
+      if(a.arm)a.arm.rotation.set(-a.side*(.12+raise*1.1),0,0);
     }
     changed=true;
   }
-  if(changed){rallyCrowdArmMesh.instanceMatrix.needsUpdate=true;rallyCrowdTorso.instanceMatrix.needsUpdate=true;rallyCrowdHead.instanceMatrix.needsUpdate=true}
 }
 function addAlpinePassDetails(){
   if(BI.n!=='Alpenpässe'&&BI.n!=='Hochgebirge'&&BI.n!=='Berge')return;
