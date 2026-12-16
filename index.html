@@ -21265,8 +21265,9 @@ shGrad.addColorStop(0,'rgba(0,0,0,.50)');shGrad.addColorStop(.32,'rgba(0,0,0,.34
 shGrad.addColorStop(.68,'rgba(0,0,0,.14)');shGrad.addColorStop(1,'rgba(0,0,0,0)');
 shCtx.fillStyle=shGrad;shCtx.fillRect(0,0,128,128);
 const shTex=new T.CanvasTexture(shCanvas);shTex.generateMipmaps=false;shTex.minFilter=T.LinearFilter;shTex.magFilter=T.LinearFilter;
-const sh=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0x18201c,map:shTex,transparent:true,opacity:.9,depthWrite:false,side:T.DoubleSide}));
-sh.rotation.x=-Math.PI/2;sh.scale.set(62,35,1);sh.position.y=.18;car3.add(sh);
+const SH_LEN=62,SH_WID=35;
+const sh=new T.Mesh(new T.PlaneGeometry(1,1,10,6),new T.MeshBasicMaterial({color:0x18201c,map:shTex,transparent:true,opacity:.9,depthWrite:false,side:T.DoubleSide}));
+sh.frustumCulled=false;sh.position.y=.18;car3.add(sh);
 const _wAxle=new T.Vector3(0,0,1),_wSpinQ=new T.Quaternion();
 let lanciaSteerVisual=0,lanciaSteerInput=0;
 const DRV={yaw:0,slip:0};
@@ -23590,7 +23591,7 @@ function updateAnimals(dt){
   }
 }
 function updateShadowBlob(){
-  if(!sh.userData.w){sh.userData.w=1;car3.remove(sh);sh.rotation.order='YXZ';const m=sh.material;m.polygonOffset=true;m.polygonOffsetFactor=-4;m.polygonOffsetUnits=-4;sh.renderOrder=2;S.add(sh)}
+  if(!sh.userData.w){sh.userData.w=1;car3.remove(sh);const m=sh.material;m.polygonOffset=true;m.polygonOffsetFactor=-4;m.polygonOffsetUnits=-4;sh.renderOrder=2;S.add(sh);const p=sh.geometry.attributes.position,base=[];for(let i=0;i<p.count;i++)base.push(p.getX(i),p.getY(i));sh.userData.base=base}
   // Keep the directional-light shadow camera centred on the player, otherwise
   // the car eventually leaves the fixed shadow frustum as the stage progresses.
   const targetY=car3.position.y;
@@ -23598,10 +23599,21 @@ function updateShadowBlob(){
   sun.position.set(car.x+300,targetY+600,car.y+200);
   const lift=Math.max(0,Math.min(90,Number(car.z)||0));
   const air=Math.max(0,1-lift/100);sh.visible=air>.02;
-  const fx=Math.cos(car.a),fz=Math.sin(car.a),offset=lift*.12;
-  sh.position.set(car.x+fx*offset,carY()+.18,car.y+fz*offset);
-  sh.scale.set(62+lift*.28,35+lift*.16,1);
-  sh.rotation.set(-Math.PI/2,-car.a,0);sh.material.opacity=.9*air;
+  const fx=Math.cos(car.a),fz=Math.sin(car.a),rx=-fz,rz=fx,offset=lift*.12;
+  const len=SH_LEN+lift*.28,wid=SH_WID+lift*.16;
+  const p=sh.geometry.attributes.position,base=sh.userData.base,arr=p.array;
+  /* Der Kontaktschatten liegt als Gitter in Weltkoordinaten auf dem Boden.
+     Jeder Punkt folgt der Geländehöhe, damit die Fläche an Hängen und Kuppen
+     nicht ins Terrain eintaucht oder darüber schwebt. */
+  for(let i=0,j=0;i<p.count;i++,j+=2){
+    const u=base[j],v=base[j+1],along=offset+u*len,side=v*wid;
+    const wx=car.x+fx*along+rx*side,wz=car.y+fz*along+rz*side;
+    const gy=carYAt(wx,wz);
+    arr[i*3]=wx;arr[i*3+1]=(Number.isFinite(gy)?gy:carY())+.28;arr[i*3+2]=wz;
+  }
+  p.needsUpdate=true;
+  sh.position.set(0,0,0);sh.rotation.set(0,0,0);sh.scale.set(1,1,1);
+  sh.material.opacity=.9*air;
 }
 function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateCrashParts(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAmbientLife(dt);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
 const glareEl=document.createElement('div');
