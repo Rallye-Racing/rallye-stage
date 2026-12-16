@@ -1764,7 +1764,7 @@ const keys={},touch={l:0,r:0,g:0,h:0,steer:0};
 /* Tastatur lenkt digital (0 oder 1). Damit der Wagen nicht sofort voll
    einlenkt, baut der Tastatur-Lenkwert weich auf und geht zügig zurück. */
 let keySteerSm=0;
-const KEY_STEER_IN=5.0,KEY_STEER_OUT=12.0;
+const KEY_STEER_IN=7.5,KEY_STEER_OUT=14.0;
 /* ===== Tastenbelegung =====
    Aktionen statt fester Tasten: Gas, Bremse, Lenkung und die Nebentasten
    lassen sich frei belegen. Fuer Handbremse, Rueckwaertsgang und Overboost
@@ -12359,7 +12359,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
   /* Realistischer Sprung ohne Skript: Das Auto übernimmt die Vertikalgeschwindigkeit der Fahrbahn und hebt erst ab,
      wenn die Fahrbahn schneller abfällt, als die Schwerkraft es herunterziehen kann (Kuppe). Danach freier Flug, Landung auf der Fahrbahn. */
   {
-    const G=460,yRn=carYAt(car.x,car.y);
+    const G=460,yRn=(typeof window.__carYAt==='function')?window.__carYAt(car.x,car.y):carY();
     if(car.yRp==null||Math.abs(yRn-car.yRp)>40||dt>.1){car.yRp=yRn;car.vRs=0;car.yA=yRn;car.vzA=0}
     const vR=(yRn-car.yRp)/Math.max(dt,1e-4);
     if(!(car.z>0)){
@@ -24016,8 +24016,6 @@ function updateWeatherFx(){
 }
 let ca=0,ini=0,cameraReady=false,cb=0;
 const _gyroLookQ=new T.Quaternion();
-
-
 /* v51: Strassen-/Gelaendehoehe an beliebiger Weltposition (fuer Achsen und Reifenspuren) */
 function carYAt(px,pz){
   if(rh.length<6)return carY();
@@ -24033,6 +24031,9 @@ function carYAt(px,pz){
   const terrainY=ground+roadBedDrop(lateral),blend=sm(HW-8,HW+82,lateral);
   return roadY+(terrainY-roadY)*blend;
 }
+/* Brücke für die 2D-Simulation (update liegt außerhalb dieses 3D-Scopes). */
+window.__carYAt=carYAt;
+
 /* ===== v49 Motion FX: Fahrgefuehl im 3D-Modus =====
    FOV-Kick, Kamera-Neigung, Karosserie-Wanken/Nicken, Seiten-Motionblur & Vignette. */
 const MFX={axP:0,sf:0,target:0,cb:0,prevA:null,yaw:0,roll:0,pitch:0,prevFS:0,acc:0,fov:40,travel:0,pos:new T.Vector3(),pv:new T.Vector3(),pv2:new T.Vector3(),fwd:new T.Vector3(),rgt:new T.Vector3()};
