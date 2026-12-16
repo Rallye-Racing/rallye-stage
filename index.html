@@ -17057,6 +17057,8 @@ function grassChunkData(cgx,cgz){
       if(gHf(ix,iz,k+41)>localChance)continue;
       if(M1.has(mk(x,z))||inPitGrassZone(x,z,2)||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
       const hh=tH(x,z),tint=terrainVertexTint(x,z,hh,tCut,tSea);
+      /* Auf steilen Hängen (dort zeigt das Gelände Fels-Textur) wächst kein Gras. */
+      {const gx=(tH(x+6,z)-tH(x-6,z))/12,gz=(tH(x,z+6)-tH(x,z-6))/12;if(gx*gx+gz*gz>.36)continue}
       m.push(9+gHf(ix,iz,k+3)*8,8+gHf(ix,iz,k+5)*10,x,hh-.6,z);
       if(base){gcl.copy(base);gcl.r*=tint[0];gcl.g*=tint[1];gcl.b*=tint[2];c.push(gcl.r,gcl.g,gcl.b)}
     }
