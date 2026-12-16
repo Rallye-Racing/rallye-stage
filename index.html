@@ -16871,13 +16871,15 @@ function treeGeo(fc,style='pine'){
   const g=mgeo(parts);g.userData.isFoliage=1;return g;
 }
 function grassTex(){
-  /* Fülligerer Büschel: mehr und feinere Halme, dunkler Fuß (Kontaktschatten), leichte Helligkeitsstreuung je Halm. */
+  /* Fülligerer Büschel: mehr und feinere Halme. Die Textur ist reines Weiß und
+     liefert nur die Halmform; die Farbe kommt allein aus der Instanzfarbe, damit
+     das Gras exakt dieselbe Farbe wie der Untergrund hat. */
   const Z=192,c=document.createElement('canvas');c.width=c.height=Z;const g=c.getContext('2d');
   g.lineCap='round';
   for(let k=0;k<32;k++){
-    const bx=Z/2+(Math.random()-.5)*Z*.74,h=Z*(.38+Math.random()*.58),lean=(Math.random()-.5)*Z*.4,w=1.7+Math.random()*2.3,m=.84+Math.random()*.16;
-    const tx=bx+lean,ty=Z-h,gr=g.createLinearGradient(0,Z,0,ty),q=v=>'rgb('+Math.round(v*m)+','+Math.round(v*m)+','+Math.round(v*m)+')';
-    gr.addColorStop(0,q(70));gr.addColorStop(.5,q(190));gr.addColorStop(1,q(255));
+    const bx=Z/2+(Math.random()-.5)*Z*.74,h=Z*(.38+Math.random()*.58),lean=(Math.random()-.5)*Z*.4,w=1.7+Math.random()*2.3;
+    const tx=bx+lean,ty=Z-h,gr=g.createLinearGradient(0,Z,0,ty);
+    gr.addColorStop(0,'rgb(255,255,255)');gr.addColorStop(1,'rgb(255,255,255)');
     g.fillStyle=gr;g.beginPath();g.moveTo(bx-w,Z);g.quadraticCurveTo(bx+lean*.2-w*.5,Z-h*.6,tx,ty);g.quadraticCurveTo(bx+lean*.2+w*.5,Z-h*.6,bx+w,Z);g.closePath();g.fill();
   }
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
@@ -16908,7 +16910,7 @@ function setupGrass(on){
     vec4 mvPosition=viewMatrix*vec4(gp,1.0);
     gl_Position=projectionMatrix*mvPosition;`)};
   grassMat=gm;grassGeoShared=grassGeo();grassGeoShared.computeBoundingSphere();
-  const bc=BI.n==='Wüste'?col('#b99e6b').offsetHSL(0,-.08,.01):BI.n==='Küste'?col('#a19d7c').offsetHSL(0,-.20,-.015):col(BI.g,'#5a7').offsetHSL(0,.1,.06);grassBase=bc.clone();
+  grassBase=groundBaseColorForBiome(BI);
   grass3=new T.Group();grass3.name='Grass-Frustum-Culling';S.add(grass3);
 }
 /* v126: Gras wird zellenweise um die Kamera nachgeladen. Vorher wurde bei jedem
@@ -16923,15 +16925,20 @@ const gHf=(a,b,k)=>{const s=Math.sin(a*127.1+b*311.7+k*74.7)*43758.5453;return s
 /* Grasfarbe aus dem Biom an der Zelle selbst: Zellen entstehen außerhalb des
    Sichtbereichs, dadurch wächst das nächste Biom schon vor der Grenze heran. */
 const GRASS_BC=new Map();
+/* Gras bekommt exakt die Grundfarbe des Bodens (Bodentextur × Materialfarbe).
+   Endlos nutzt eine helle Standard-Bodentextur und färbt den Boden über die
+   Materialfarbe ein; normale Strecken färben die Textur selbst. */
+const GROUND_MAP_DEFAULT='#f5f2ea';
+function groundBaseColorForBiome(b){
+  if(!b)return col('#5f9048');
+  if(endlessRun)return col(GROUND_MAP_DEFAULT).multiply(new T.Color(b.g||'#5f9048'));
+  const desert=b.n==='Wüste'||b.n==='Küste';
+  return col(b.ice?'#dcecf2':b.n==='Schnee'?'#eef3f6':(desert?'#d4bd94':(b.g||'#5f9048')));
+}
 function grassColOfBiome(b){
-  const key=(b&&b.n)||'';
+  const key=(endlessRun?'e:':'n:')+((b&&b.n)||'');
   let c=GRASS_BC.get(key);
-  if(!c){
-    if(key==='Wüste')c=col('#b99e6b').offsetHSL(0,-.08,.01);
-    else if(key==='Küste')c=col('#a19d7c').offsetHSL(0,-.20,-.015);
-    else c=col((b&&b.g)||'#5a7','#5a7').offsetHSL(0,.1,.06);
-    GRASS_BC.set(key,c);
-  }
+  if(!c){c=groundBaseColorForBiome(b);GRASS_BC.set(key,c)}
   return c;
 }
 function endlessGrassBaseAt(x,z){
@@ -17013,8 +17020,9 @@ function grassChunkData(cgx,cgz){
       const localChance=chance*(endlessRun&&altContinuousRun?endlessGrassPresenceAt(x,z):1);
       if(gHf(ix,iz,k+41)>localChance)continue;
       if(M1.has(mk(x,z))||inPitGrassZone(x,z,2)||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
-      m.push(9+gHf(ix,iz,k+3)*8,8+gHf(ix,iz,k+5)*10,x,tH(x,z)-.6,z);
-      if(base){gcl.copy(base).offsetHSL((gHf(ix,iz,k+21)-.5)*.07,0,(gHf(ix,iz,k+33)-.5)*.16);c.push(gcl.r,gcl.g,gcl.b)}
+      const hh=tH(x,z),tint=terrainVertexTint(x,z,hh,tCut,tSea);
+      m.push(9+gHf(ix,iz,k+3)*8,8+gHf(ix,iz,k+5)*10,x,hh-.6,z);
+      if(base){gcl.copy(base);gcl.r*=tint[0];gcl.g*=tint[1];gcl.b*=tint[2];c.push(gcl.r,gcl.g,gcl.b)}
     }
   }
   return{m,c};
@@ -18804,15 +18812,15 @@ let worldBuildPromise=null,worldBuildFailedPts=null,worldBuildFailedBiome=null;
 function nextBuildFrame(){return new Promise(resolve=>requestAnimationFrame(()=>resolve()));}
 function setRaceBuildProgress(percent,label){
   const root=document.getElementById('raceBuildLoader');if(!root)return;
-  const bar=root.querySelector('.race-build-bar i'),txt=root.querySelector('.race-build-label'),num=root.querySelector('.race-build-percent');
+  const bar=root.querySelector('.bl-bar i'),txt=root.querySelector('.bl-sub');
   const pct=Math.max(0,Math.min(100,Math.round(percent)));
-  if(bar)bar.style.width=pct+'%';if(txt&&label)txt.textContent=label;if(num)num.textContent=pct+'%';
+  if(bar)bar.style.transform='scaleX('+Math.max(.05,pct/100).toFixed(3)+')';if(txt&&label)txt.textContent=label;
 }
 function showRaceBuildLoader(){
   let root=document.getElementById('raceBuildLoader');
   if(!root){
-    if(!document.getElementById('raceBuildLoaderStyle')){const st=document.createElement('style');st.id='raceBuildLoaderStyle';st.textContent='#raceBuildLoader{position:fixed;inset:0;z-index:25000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 42%,rgba(27,45,38,.96),rgba(4,8,7,.985));color:#f5f0df;font-family:"Chakra Petch",system-ui,sans-serif}#raceBuildLoader .race-build-card{width:min(440px,calc(100vw - 42px));padding:24px 23px;border:1px solid rgba(255,195,77,.55);border-radius:16px;background:linear-gradient(145deg,rgba(24,38,31,.98),rgba(8,14,11,.99));box-shadow:0 20px 70px rgba(0,0,0,.55)}#raceBuildLoader .race-build-title{font:400 22px Bungee,Impact,sans-serif;color:#ffe1a0;letter-spacing:.04em}#raceBuildLoader .race-build-label{margin-top:9px;color:#d7e1d7;font-weight:600;font-size:13px}#raceBuildLoader .race-build-bar{height:8px;margin-top:16px;border-radius:20px;overflow:hidden;background:rgba(255,255,255,.12)}#raceBuildLoader .race-build-bar i{display:block;width:3%;height:100%;border-radius:20px;background:linear-gradient(90deg,#ff9b24,#ffdc75);transition:width .18s ease}#raceBuildLoader .race-build-foot{display:flex;justify-content:space-between;gap:12px;margin-top:8px;color:#9da99f;font-size:11px;font-weight:700;letter-spacing:.12em}';document.head.appendChild(st)}
-    root=document.createElement('div');root.id='raceBuildLoader';root.innerHTML='<div class="race-build-card"><div class="race-build-title">'+uiT("STRECKE WIRD VORBEREITET","PREPARING THE STAGE")+'</div><div class="race-build-label">'+uiT("Rallye-Strecke wird geladen …","Loading rally stage …")+'</div><div class="race-build-bar"><i></i></div><div class="race-build-foot"><span>RALLYE STAGE</span><span class="race-build-percent">3%</span></div></div>';document.body.appendChild(root);
+    if(!document.getElementById('raceBuildLoaderStyle')){const st=document.createElement('style');st.id='raceBuildLoaderStyle';st.textContent='#raceBuildLoader{position:fixed;inset:0;z-index:25000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 42%,#1d2c20 0%,#0d1410 58%,#070b08 100%);color:#f4efe1;font-family:"Chakra Petch",system-ui,-apple-system,sans-serif;overflow:hidden}#raceBuildLoader:after{content:"";position:absolute;inset:-20%;background:radial-gradient(circle at 50% 50%,rgba(232,215,164,.07),transparent 55%);pointer-events:none}#raceBuildLoader .bl-wrap{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;text-align:center}#raceBuildLoader .bl-flag{font-size:34px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.5))}#raceBuildLoader .bl-title{font-size:clamp(28px,6vw,44px);font-weight:700;letter-spacing:.22em;text-transform:none;color:#f6f1e2;text-shadow:0 10px 30px rgba(0,0,0,.55)}#raceBuildLoader .bl-sub{font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:rgba(244,239,225,.62);min-height:18px}#raceBuildLoader .bl-bar{position:relative;width:min(280px,62vw);height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}#raceBuildLoader .bl-bar i{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(.05);background:linear-gradient(90deg,#8f7a45,#e8d7a4 55%,#ffe6a8);border-radius:99px;transition:transform .45s ease;box-shadow:0 0 14px rgba(232,215,164,.45)}#raceBuildLoader .bl-bar i:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:blSweep 1.5s linear infinite;opacity:.5}#raceBuildLoader .bl-hint{font-size:11px;letter-spacing:.12em;color:rgba(244,239,225,.34);text-transform:uppercase}#raceBuildLoader .bl-hint b{color:rgba(232,215,164,.72);font-weight:600}@keyframes blSweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}@media (prefers-reduced-motion:reduce){#raceBuildLoader .bl-bar i:after{animation:none}}';document.head.appendChild(st)}
+    root=document.createElement('div');root.id='raceBuildLoader';root.setAttribute('role','status');root.setAttribute('aria-live','polite');root.innerHTML='<div class="bl-wrap"><div class="bl-flag">🏁</div><div class="bl-title">Rallye Stage</div><div class="bl-sub">'+uiT("Rallye-Strecke wird geladen …","Loading rally stage …")+'</div><div class="bl-bar"><i></i></div><div class="bl-hint"><b>Stradale Turbo 4WD</b> · 3D</div></div>';document.body.appendChild(root);
   }
   root.style.display='grid';setRaceBuildProgress(3,uiT("Rallye-Strecke wird vorbereitet","Preparing the rally stage"));
 }
