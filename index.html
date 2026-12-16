@@ -858,9 +858,16 @@ const cv=$('c'),ctx=cv.getContext('2d'),mmCv=$('mm'),mmCtx=mmCv?mmCv.getContext(
 const HW_BASE=68,STEP=12,START_TRACK_INDEX=22;
 /* Streckenbreite: eigene Strecken dürfen schmaler oder breiter sein. HW wird beim
    Streckenaufbau gesetzt; Geometrie, Kollision, Minimap und Deko lesen ihn danach. */
-let HW=HW_BASE,trackWidthMul=1;
+let HW=HW_BASE,trackWidthMul=1,trackWidthMod=1;
+/* Streckenbreite als Modifier fuer Einzelrennen. Eigene Strecken nutzen die
+   Breite aus dem Editor; Endlos, Training, Meisterschaft und Forschung bleiben Standard. */
+function singleRallyWidth(){
+  if(wmActive||resDay||endlessMode||schoolActive||tutWanted)return 1;
+  if(useCustom&&customTrack)return Math.max(.75,Math.min(1.6,Number(customTrack.w)||1));
+  return Math.max(.75,Math.min(1.6,Number(trackWidthMod)||1));
+}
 function applyTrackWidth(){
-  const m=(useCustom&&customTrack&&!wmActive&&!resDay)?Math.max(.75,Math.min(1.6,Number(customTrack.w)||1)):1;
+  const m=singleRallyWidth();
   trackWidthMul=m;HW=HW_BASE*m;
 }
 let trackSlopes=null,useCustom=false,customTrack=null,slopeSm=0;
@@ -2744,6 +2751,7 @@ function buildSavePayload(){
     todSel,
     trackType,
     trackLenMod,
+    trackWidthMod,
     wmActive,
     wmLen,
     wmStage,
@@ -2887,6 +2895,7 @@ function applySavePayload(d){
   if(typeof d.todSel === 'number') todSel = d.todSel;
   if(typeof d.trackType === 'string') trackType = d.trackType;
   if(typeof d.trackLenMod === 'string') trackLenMod = d.trackLenMod;
+  if(typeof d.trackWidthMod === 'number' && Number.isFinite(d.trackWidthMod)) trackWidthMod = Math.max(.75,Math.min(1.6,d.trackWidthMod));
 
   if(Array.isArray(d.wmData) && d.wmData.length > 0){
     wmLen = d.wmLen || d.wmData.length;
@@ -3498,7 +3507,7 @@ window.resetSaveData = function(){
   owned={tires:[1,0,0,0,0,0,0,0,0,0],engine:[0,1,0,0],chassis:[0,1,0,0],aero:[0,1,0,0]};
   partLvls={tires:[1,1,1,1,1,1,1,1,1,1],engine:[1,1,1,1],chassis:[1,1,1,1],aero:[1,1,1,1]};
   vehicleTune={hybrid:5,wing:5,composite:5};
-  coins=150000; devMode=false; garCat='tires'; fuelLoad=50; wmShowTrackInfo=false;
+  coins=150000; devMode=false; garCat='tires'; fuelLoad=50; wmShowTrackInfo=false; trackWidthMod=1;
   researched={}; applyProTireResearch(); researchPoints=0; telemetryPoints=0; resSel=null; resTestDone={};
   aiScale=2; activeSponsor=0; activeSponsors=[0]; sponsorContracts={}; sponsorOffers=[]; sponsorCooldown={}; careerMail=[]; sponsorMailSent=[];sponsorRenew={}; teamMailSeason=0; mailSeq=1; teamContractSeasons=1; lastWMPos=0; rep=0; teamId=0; careerSeason=1; careerHome=-1; careerTier=0; weekendsDone=0; pendingSeasonTransition=false; aiScale=1;
   wmActive=false; inWM=false; wmData=[]; wmStandings=[]; wmTrophies=[]; wmStage=0; wmDay=0; wmIsFreeWeekend=false; altEventActive=null; altStageIdx=0;
@@ -6388,6 +6397,7 @@ function envTodWeight(t){const m=envM();if(m>=1)return tod===t?1:0;
    jeweiligen Biom (flache Küste, rollender Wald, steile Alpenpässe, Dünen ...),
    laufen an den Zonengrenzen aber wieder auf Null aus. */
 function genEndlessTrack(){
+  applyTrackWidth();
   const hasStagePlan=!!(endlessStagePlan&&endlessStagePlan.length);
   /* Länge aus dem bisherigen Etappengenerator ableiten: Turn-Anzahl, mittlere
      Gerade, Kurven und Schikanen bleiben pro Etappe ungefähr gleich lang. */
@@ -8112,7 +8122,7 @@ const CT_BRUSH=[
  {s:0,n:'Flach',ic:'➖',c:'#9fb09a',g:'0 %'},
  {s:1,n:'Bergauf',ic:'🔼',c:'#ffb84d',g:'+12 %'},
  {s:2,n:'Steil bergauf',ic:'⏫',c:'#ff5a3d',g:'+25 %'}];
-const CT_WIDTHS=[{w:.85,n:'Schmal'},{w:1,n:'Standard'},{w:1.15,n:'Breit'},{w:1.3,n:'Extra breit'}];
+const CT_WIDTHS=[{w:.85,n:'Schmal',en:'Narrow'},{w:1,n:'Standard',en:'Standard'},{w:1.15,n:'Breit',en:'Wide'},{w:1.3,n:'Extra breit',en:'Extra wide'}];
 const ED_R=120,ED_MINLEN=130,ED_PAD=32; /* kein Längenlimit: die Strecke darf so lang werden, wie gezeichnet wird */
 const CT_K=[-3,-1.4,0,1.4,3];function ctK(s){return CT_K[s+2]}
 let CBG=null;
@@ -8428,7 +8438,7 @@ window.openSingleSetup=function(){
   inGarage=false;inWM=false;wmActive=false;
   showCard('<h1>🏁 '+uiT('Einzelrennen','Single race')+'</h1>'+
     '<p>'+uiT('Strecke wählen und los.','Pick a stage and go.')+'</p>'+
-    endlessHtml()+(endlessMode?trackTypeHtml():mapsHtml()+trackLenHtml()+'<details style="text-align:left;margin-top:10px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.8;padding:6px 2px">'+uiT('Wetter, Tageszeit & Streckentyp','Weather, time of day & track type')+'</summary>'+weatherHtml()+todHtml()+trackTypeHtml()+customHtml()+'</details>')+
+    endlessHtml()+(endlessMode?trackTypeHtml():mapsHtml()+trackLenHtml()+widthHtml()+'<details style="text-align:left;margin-top:10px"><summary style="cursor:pointer;font:700 13px Chakra Petch,sans-serif;opacity:.8;padding:6px 2px">'+uiT('Wetter, Tageszeit & Streckentyp','Weather, time of day & track type')+'</summary>'+weatherHtml()+todHtml()+trackTypeHtml()+customHtml()+'</details>')+
     '<button class="btn" onclick="requestStart()">🏁 '+uiT('Rennen starten','Start race')+'</button>'+
     '<button class="btn sec" onclick="menuCard()">← '+uiT('Hauptmenü','Main menu')+'</button>');
 };
@@ -8437,6 +8447,7 @@ window.setWeather=function(w){weatherSel=w;saveGame();window.openSingleSetup()};
 window.setTod=function(t){todSel=t;saveGame();window.openSingleSetup()};
 window.setTrackType=function(id){trackType=id;useCustom=false;saveGame();window.openSingleSetup()};
 window.setTrackLen=function(id){trackLenMod=id;useCustom=false;saveGame();window.openSingleSetup()};
+window.setTrackWidthMod=function(w){trackWidthMod=Math.max(.75,Math.min(1.6,Number(w)||1));useCustom=false;applyTrackWidth();saveGame();window.openSingleSetup()};
 
 /* Beste Endlos-Weite: wird waehrend der Fahrt und beim Verlassen gesichert. */
 function endlessBest(){let v=0;try{v=Number(localStorage.getItem('rallyEndlessBest')||0)}catch(e){}return isFinite(v)&&v>0?v:0}
@@ -8464,6 +8475,10 @@ function weatherHtml(){return '<div class="sec-l">Wetter</div><div class="maps">
 function todHtml(){return '<div class="sec-l">Startzeit</div><div class="maps"><button class="chip'+(todSel===-1?' on':'')+'" onclick="setTod(-1)">🎲 Startzeit</button>'+TIMES.map((w,i)=>'<button class="chip'+(i===todSel?' on':'')+'" onclick="setTod('+i+')">'+w.ic+' '+w.n+'</button>').join('')+'</div>'}
 function trackTypeHtml(){return '<div class="sec-l">Streckentyp</div><div class="maps">'+TRACK_TYPES.map(tr=>'<button class="chip'+(tr.id===trackType?' on':'')+'" onclick="setTrackType(\''+tr.id+'\')">'+tr.name+'</button>').join('')+'</div>'}
 function trackLenHtml(){return '<div class="sec-l">Streckenlänge</div><div class="maps">'+TRACK_LENGTHS.map(tl=>'<button class="chip'+(tl.id===trackLenMod?' on':'')+'" onclick="setTrackLen(\''+tl.id+'\')">'+tl.name+'</button>').join('')+'</div>'}
+function widthHtml(){
+  const cur=(useCustom&&customTrack)?Math.max(.75,Math.min(1.6,Number(customTrack.w)||1)):Math.max(.75,Math.min(1.6,Number(trackWidthMod)||1));
+  return '<div class="sec-l">'+uiT('Streckenbreite','Track width')+'</div><div class="maps">'+CT_WIDTHS.map(b=>'<button class="chip'+(Math.abs(b.w-cur)<.005?' on':'')+'" onclick="setTrackWidthMod('+b.w+')">'+uiT(b.n,b.en)+' · '+Math.round(HW_BASE*b.w*2)+' m</button>').join('')+'</div>';
+}
 
 function fuelEst(id){
   const l=TRACK_LENGTHS.find(x=>x.id===id)||TRACK_LENGTHS[1];
