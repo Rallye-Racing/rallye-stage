@@ -16592,23 +16592,29 @@ const gndRockTex=(()=>{
   for(let i=0;i<1400;i++){g.fillStyle=R()<.5?'rgba(255,255,255,.12)':'rgba(0,0,0,.15)';g.fillRect(R()*Z,R()*Z,1+R()*2,1+R()*2)}
   const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;if(T.SRGBColorSpace)t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
 })();
-const gndRockU={uRock:{value:gndRockTex},uRk:{value:new T.Vector4(.09,.26,1/44,0)}};
+const gndRockU={uRock:{value:gndRockTex},uBiome:{value:new T.Color(rockHexOf(BI))},uRk:{value:new T.Vector4(.09,.26,1/44,0)}};
+/* Felsfarbe des aktuellen Bioms für die Geländefels-Textur setzen. */
+function syncGndRockBiome(){if(gndRockU&&gndRockU.uBiome)gndRockU.uBiome.value.set(rockHexOf(BI));}
+/* Grundfarbe der Fels-Textur im linearen Farbraum (wie Three.js sie aus dem sRGB-Bild liest). */
+const GND_ROCK_BASE=(()=>{const c=new T.Color('#9d978c');return 'vec3('+c.r.toFixed(4)+','+c.g.toFixed(4)+','+c.b.toFixed(4)+')';})();
 gnd.material.onBeforeCompile=sh=>{
   Object.assign(sh.uniforms,gndRockU);
   sh.vertexShader='varying vec3 vRkP;varying vec3 vRkN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRkP=(modelMatrix*vec4(transformed,1.0)).xyz;vRkN=normalize(mat3(modelMatrix)*objectNormal);');
-  sh.fragmentShader='uniform sampler2D uRock;uniform vec4 uRk;varying vec3 vRkP;varying vec3 vRkN;float gH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+  sh.fragmentShader='uniform sampler2D uRock;uniform vec3 uBiome;uniform vec4 uRk;varying vec3 vRkP;varying vec3 vRkN;float gH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
   {vec3 rn=normalize(vRkN);float rk=smoothstep(uRk.x,uRk.y,1.0-clamp(rn.y,0.0,1.0));
    if(rk>0.002){vec3 w=pow(abs(rn),vec3(4.0));w/=(w.x+w.y+w.z);
     vec3 rt=texture2D(uRock,vRkP.zy*uRk.z).rgb*w.x+texture2D(uRock,vRkP.xz*uRk.z).rgb*w.y+texture2D(uRock,vRkP.xy*uRk.z).rgb*w.z;
+    /* Textur auf neutrale Helligkeit bringen und mit der Biomen-Felsfarbe einfärben. */
+    vec3 rc=uBiome*(rt/${GND_ROCK_BASE});
     float l=max(dot(vColor.rgb,vec3(.3333)),.05);vec3 tn=vColor.rgb/l;
-    diffuseColor.rgb=mix(diffuseColor.rgb,rt*mix(vec3(1.0),tn,.3)*(.8+.5*l),rk*.92);}
+    diffuseColor.rgb=mix(diffuseColor.rgb,rc*mix(vec3(1.0),tn,.3)*(.8+.5*l),rk*.92);}
    /* Unterwuchs: feine Halm-Körnung und leichte Abdunklung nahe der Kamera, nur auf grünem Boden. */
    float gdc=length(vRkP.xz-cameraPosition.xz),nf=1.0-smoothstep(50.0,330.0,gdc);
    float gg=clamp((diffuseColor.g-max(diffuseColor.r,diffuseColor.b))*7.0,0.0,1.0);
    float nz=(gH(floor(vRkP.xz*2.6))-.5)*.30+(gH(floor(vRkP.xz*8.0)+13.0)-.5)*.24;
    diffuseColor.rgb*=1.0+(nz*(.25+.75*gg)-.12*gg)*nf*(1.0-rk);}`);
 };
-gnd.material.customProgramCacheKey=()=>'gndRock1';
+gnd.material.customProgramCacheKey=()=>'gndRock2';
 gnd.material.needsUpdate=true;
 /* Zellschritt = genau 15 Gitterabstände: Das Vertex-Gitter bleibt zwischen Aktualisierungen deckungsgleich, ~90 % der Werte lassen sich wiederverwenden. */
 const TSH=15,TSTEP=TSH*CSZ;
@@ -16625,6 +16631,7 @@ function updTSync(){
   ca3.needsUpdate=true;ps.needsUpdate=true;gnd.geometry.computeVertexNormals();
   gnd.position.set(cx,0,cz);
   const m=gnd.material.map;if(m)m.offset.set(cx/TL-2000/TL,-cz/TL-2000/TL);
+  syncGndRockBiome();
 }
 
 /* ===== Zeitgeteilte Gelände-/Gras-Aktualisierung =====
@@ -16671,6 +16678,7 @@ function updTApply(job){
   gnd.position.set(job.cx,0,job.cz);
   const m=gnd.material.map;if(m)m.offset.set(job.cx/TL-2000/TL,-job.cz/TL-2000/TL);
   tcx=job.cx;tcz=job.cz;
+  syncGndRockBiome();
 }
 function updT(){
   /* Neuaufbau der Strecke / erster Aufruf / Teleport (Auto weit vom Geländezentrum weg): sofort und vollständig wie bisher */
