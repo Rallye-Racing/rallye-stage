@@ -6016,10 +6016,10 @@ function genTrack(){
   // 2D-Fallback und erster Frame: natürliche Hindernisse direkt als Collider indexieren.
   resetSolidColliders();addTreeColliders(trees,.72,8,7);addSolidList(caveRocks,.82,8,'Fels');buildSolidGrid();
   decor=[];
-  // Zuschauer erscheinen nur an Schikanen: gebündelt links und rechts der
-  // Fahrbahn sowie teilweise direkt auf der Strecke. Sie laufen weg, sobald
-  // das Auto nahe kommt. Um die Bereiche entsteht seitlicher Freiraum, damit
-  // Bäume, Büsche und Gras die Sicht nicht verdecken.
+  // Zuschauer erscheinen nur an Schikanen, gebündelt links und rechts am
+  // Fahrbahnrand. Sie laufen weg, sobald das Auto nahe kommt. Um die Bereiche
+  // entsteht seitlicher Freiraum, damit Bäume, Büsche und Gras die Sicht nicht
+  // verdecken.
   rallyCrowdSpots=[];rallyBannerSpots=[];rallySponsorFlags=[];rallyArchGates=[];rallySigns=[];rallyClearZones=[];
   for(const n of notes){
     if(!n.chic||!n.dir)continue;
@@ -6041,27 +6041,6 @@ function genTrack(){
       if(people.length<4)continue;
       rallyCrowdSpots.push({roadside:true,px:mp.x,py:mp.y,x:people[0].x,z:people[0].z,h:mp.h,side,people,banner:false});
       rallyClearZones.push({x:mp.x,z:mp.y,h:mp.h,side,half:64,min:HW+2,max:HW+230});
-    }
-    /* Ein Teil der Zuschauer steht direkt auf der Fahrbahn, an der Innenseite
-       der beiden Bögen. */
-    const arcs=[
-      {a:Math.max(n.s+4,Math.round(n.s+(mid-n.s)*.56)),b:Math.min(mid-3,Math.round(n.s+(mid-n.s)*.9)),side:n.dir},
-      {a:Math.max(mid+2,Math.round(mid+(n.e-mid)*.3)),b:Math.min(n.e-2,Math.round(mid+(n.e-mid)*.72)),side:-n.dir}
-    ];
-    for(let ai=0;ai<2;ai++){
-      if(ai&&Math.random()>.55)continue;
-      const arc=arcs[ai];if(arc.b<arc.a)continue;
-      const baseIdx=Math.round((arc.a+arc.b)*.5),bp=pts[baseIdx];if(!bp||bp.cv)continue;
-      const people=[],count=5+(Math.random()*6|0);
-      for(let j=0;j<count;j++){
-        const ii=arc.a+Math.floor(Math.random()*(arc.b-arc.a+1)),q=pts[ii];if(!q||q.cv)continue;
-        const off=4+Math.random()*(HW-12);
-        const x=q.x-Math.sin(q.h)*arc.side*off,z=q.y+Math.cos(q.h)*arc.side*off;
-        if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
-        people.push({x,z,idx:ii,along:(ii-baseIdx)*STEP,off,seed:Math.random(),flee:true,fleeEarly:true,onTrack:true,ph:q.h});
-      }
-      if(people.length<3)continue;
-      rallyCrowdSpots.push({roadside:true,onTrack:true,px:bp.x,py:bp.y,x:people[0].x,z:people[0].z,h:bp.h,side:arc.side,people,banner:false});
     }
   }
   // Breite Werbetafeln auf Stelzen wurden entfernt. Die Strecke erhält stattdessen
