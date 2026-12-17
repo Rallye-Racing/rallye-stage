@@ -1822,7 +1822,7 @@ function actionDown(id){const ks=bindKeys(id);for(let i=0;i<ks.length;i++)if(key
 function actionHit(id,code){return bindKeys(id).indexOf(code)>=0}
 function keyLabel(code){
   if(!code)return '—';
-  const map={Space:'Leertaste',Escape:'Esc',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',ShiftLeft:'Umschalt L',ShiftRight:'Umschalt R',ControlLeft:'Strg L',ControlRight:'Strg R',AltLeft:'Alt L',AltRight:'Alt R',Enter:'Enter',Tab:'Tab',Backquote:'´',Minus:'-',Equal:'+',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Backslash:'\\'};
+  const map=LANG==='en'?{Space:'Space',Escape:'Esc',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',ShiftLeft:'Shift L',ShiftRight:'Shift R',ControlLeft:'Ctrl L',ControlRight:'Ctrl R',AltLeft:'Alt L',AltRight:'Alt R',Enter:'Enter',Tab:'Tab',Backquote:'`',Minus:'-',Equal:'+',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Backslash:'\\'}:{Space:'Leertaste',Escape:'Esc',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',ShiftLeft:'Umschalt L',ShiftRight:'Umschalt R',ControlLeft:'Strg L',ControlRight:'Strg R',AltLeft:'Alt L',AltRight:'Alt R',Enter:'Enter',Tab:'Tab',Backquote:'´',Minus:'-',Equal:'+',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Backslash:'\\'};
   if(map[code])return map[code];
   try{if(typeof howtoLabel!=='undefined'&&howtoLabel[code])return howtoLabel[code]}catch(e){}
   return code.replace(/^Key/,'').replace(/^Digit/,'').replace(/^Numpad/,'Num ');
@@ -2058,7 +2058,7 @@ try{
 let wheelActive=false,wheelDeviceName='',padPedalInfo='';
 const wheelCal={key:'',axes:[]};
 function wheelLayoutFor(id){const s=String(id||'');for(const l of WHEEL_LAYOUTS)if(l.re.test(s))return l;return null}
-function wheelModeLabel(){return wheelPref==='on'?'An':wheelPref==='off'?'Aus':'Automatisch'}
+function wheelModeLabel(){return wheelPref==='on'?uiT('An','On'):wheelPref==='off'?uiT('Aus','Off'):uiT('Automatisch','Automatic')}
 function wheelInfoText(){
   if(!activePadId)return 'Kein Controller im Browser sichtbar. Lenkrad anschließen, im MOZA Pit House den PC-Modus wählen (nicht Xbox-Modus) und ein Pedal treten – danach „Geräte-Test“ öffnen.';
   if(!wheelActive)return 'Verbunden: '+String(activePadId).slice(0,48)+' (kein Lenkrad erkannt). Modus „An“ erzwingt die Lenkrad-Steuerung.';
@@ -3585,7 +3585,7 @@ function applySavePayload(d){
 /* Serielle IndexedDB-Schreibwarteschlange: verhindert, dass Autosaves, Slotwechsel
    und neue Karrieren sich gegenseitig mit veralteten Daten überschreiben. */
 let saveQueue=Promise.resolve();
-let creatingCareer=false,careerCreationRequested=false;
+let creatingCareer=false,careerCreationRequested=false,saveReady=false;
 let lastCareerCreationError='';
 function waitForIDBTransaction(tx){
   return new Promise((resolve,reject)=>{
@@ -3734,7 +3734,7 @@ async function loadGame(){
   }catch(e){
     console.warn('Spielstand konnte nicht geladen werden:',e);
     toast('Spielstand konnte nicht geladen werden. Bitte erneut versuchen.');
-  }
+  }finally{saveReady=true;}
 }
 
 window.openSaveSlots=async function(){
@@ -3892,7 +3892,7 @@ window.createNewCareer=async function(slot){
     if(!confirmed||Number(confirmed.activeSaveSlot)!==slot||!Number.isFinite(confirmed.coins))
       throw new Error('Der Speicher hat den Schreibvorgang beendet, aber der neue Slot ließ sich danach nicht zuverlässig zurücklesen.');
 
-    awaitingFirstCareer=false;
+    awaitingFirstCareer=false;saveReady=true;
     toast('Neue Karriere in Slot '+slot+' erstellt');
     window.pickCareerTeam();
     return true;
@@ -4136,16 +4136,17 @@ window.resetSaveData = function(){
   window.menuCard();
 };
 
-addEventListener('beforeunload', () => saveGame());
-addEventListener('pagehide', () => saveGame());
+addEventListener('beforeunload', () => {if(saveReady)saveGame()});
+addEventListener('pagehide', () => {if(saveReady)saveGame()});
 // Regelmäßiger Autosave, auch wenn der Spieler lange keine Schaltfläche nutzt.
 setInterval(() => {
   // Perf-Fix: kein Autosave während Countdown/Rennen – Speichern (IndexedDB + Cloud-Upload)
   // erzeugt sonst alle 20 s einen spürbaren Hänger. Gespeichert wird nach dem Rennen.
+  if(!saveReady)return;
   if(typeof state!=='undefined'&&(state==='play'||state==='count'||state==='intro'))return;
   saveGame();
 }, 20000);
-document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') saveGame(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden'&&saveReady) saveGame(); });
 
 /* Forschung: Ability-Baum (4 Äste · 4 Stufen · FP + TP · Prototypen) */
 const RES_BR=[['🛞','Reifen & Untergrund','#38ef7d'],['⚙️','Antrieb & Energie','#ff9d2f'],['🏎️','Chassis & Boxencrew','#4facfe'],['💡','Elektronik & Sicht','#b07bff']];
@@ -8428,6 +8429,7 @@ window.openBeginnerGuide=function(from){
 };
 function renderMenuCardUI(){
   normalizeActiveSponsors();
+  if(guidedTourActive)endGuidedTour(false);
   const hasCareer=!!activeSaveSlot;
   const MIC={trophy:'M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v2a3 3 0 0 0 4 3M16 6h4v2a3 3 0 0 1-4 3M12 13v4M8 21h8M10 17h4',flag:'M5 21V4M5 4h12l-2.5 4L17 12H5',cap:'M2 9l10-5 10 5-10 5zM6 11.5V16c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5M22 9v5',gear:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',clock:'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 8v5l3 2M9 2h6'};
   const mi=k=>'<svg class="mmx-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+MIC[k]+'"/></svg>';
@@ -8650,7 +8652,7 @@ window.openGameplaySettings=function(){
   const gyroBlock=gyroSupported()?(
     '<label style="'+lab+'">📱 Neigungslenkung (Gerät als Lenkrad)</label>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
-      '<button class="btn sm '+(gyroSteer?'':'sec')+'" onclick="window.setGyroSteer('+(!gyroSteer)+')">'+(gyroSteer?'📱 An':'📱 Aus')+'</button>'+
+      '<button class="btn sm '+(gyroSteer?'':'sec')+'" onclick="window.setGyroSteer('+(!gyroSteer)+')">'+(gyroSteer?uiT('📱 An','📱 On'):uiT('📱 Aus','📱 Off'))+'</button>'+
       '<button class="btn sm '+(gyroInvert?'':'sec')+'" onclick="window.setGyroInvert('+(!gyroInvert)+')">🔄 Richtung umkehren</button>'+
       '<button class="btn sm sec" onclick="window.gyroCalibrateNow()">🎯 Neutralstellung</button>'+
     '</div>'+
@@ -8694,9 +8696,9 @@ window.openGameplaySettings=function(){
         '<button class="btn sm sec" onclick="window.toggleWheelSwap()">🔁 Pedale tauschen</button>'+
         '<button class="btn sm sec" onclick="window.openPadTest()">🎮 Geräte-Test</button>'+
       '</div>'+
-      '<label style="'+lab+'">💪 Force Feedback: <b id="wheelFfbLabel">'+(wheelFfbOn?'An':'Aus')+'</b></label>'+
+      '<label style="'+lab+'">💪 Force Feedback: <b id="wheelFfbLabel">'+(wheelFfbOn?uiT('An','On'):uiT('Aus','Off'))+'</b></label>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
-        '<button class="btn sm '+(wheelFfbOn?'':'sec')+'" onclick="window.toggleWheelFfb()">💪 Force Feedback: '+(wheelFfbOn?'An':'Aus')+'</button>'+
+        '<button class="btn sm '+(wheelFfbOn?'':'sec')+'" onclick="window.toggleWheelFfb()">💪 Force Feedback: '+(wheelFfbOn?uiT('An','On'):uiT('Aus','Off'))+'</button>'+
         '<button class="btn sm sec" onclick="window.wheelFfbConnect()">'+(hidFfb.session?'🔌 Trennen':'🔌 Lenkrad verbinden')+'</button>'+
       '</div>'+
       '<label style="'+lab+'">Stärke: <b id="wheelFfbVal">'+Math.round(wheelFfbStrength*100)+' %</b></label>'+
@@ -8744,7 +8746,8 @@ window.menuCard=function(){
   clearPauseState();
   tutorialBackFn=null;
   menuMore=false;
-  inGarage=false;inWM=false;wmActive=false;state='menu';
+  inGarage=false;inWM=false;wmActive=false;schoolActive=null;state='menu';
+  try{if(typeof renderSchoolHUD==='function')renderSchoolHUD()}catch(e){}
   demoI=-1;demoD=0;demoV=140;
   saveGame();
   renderMenuCardUI();
@@ -11213,6 +11216,8 @@ function showCard(h, wide=false){
   delete c.dataset.singleSetup;
   c.className = wide ? 'card cal-wide' : 'card';
   c.innerHTML=tr(h);
+  /* Offene Guided-Tour schließen, wenn die neue Karte ihren Bereich nicht mehr enthält. */
+  if(guidedTourActive&&!(guidedTourActive.steps||[]).some(st=>{try{return st.target&&c.querySelector(st.target)}catch(e){return false}}))endGuidedTour(false);
   /* Menüs mit eigenem Bauteil-Set (Forschung, Etappenrennen) bringen ihren Rahmen mit. */
   const isMnu=!!(c.firstElementChild&&c.firstElementChild.classList.contains('mnu'));
   if(isMnu)c.classList.add('mnu-card');
@@ -11826,6 +11831,7 @@ window.start=async function(){
   applyTierAiScale();
   if(raceStartBusy)return;raceStartBusy=true;
   try{
+  if(guidedTourActive)endGuidedTour(false);
   clearPauseState();
   altContinuousRun=false;endlessStagePlan=[];endlessStreamBusy=false;
   pitExitSpot=null;pitBoxMoveAt=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
@@ -11982,6 +11988,25 @@ function triggerDNF(reason){
     if(typeof MFX!=='undefined'){
       MFX.sf=0;MFX.yaw=0;MFX.acc=0;MFX.roll=0;MFX.pitch=0;
     }
+  }
+
+  /* Training: Aufgeben/Ausfall beendet nur die Übung – zurück zur Übungsauswahl,
+     ohne Medaille und ohne den Trainingsmodus für ein späteres Rennen stehen zu lassen. */
+  if(schoolActive){
+    const sid=schoolActive,Ls=SCHOOL_LESSONS.find(l=>l.id===sid)||null;
+    schoolActive=null;
+    try{renderSchoolHUD()}catch(e){}
+    saveGame();
+    const retiredTr=reason==='Rennen aufgegeben';
+    let hs='<h1>'+(Ls?Ls.ic+' '+sName(Ls):uiT('Training','Training'))+'</h1>'+
+      '<div class="big" style="color:#ffb21f">'+(retiredTr?uiT('ABGEBROCHEN','RETIRED'):uiT('AUSFALL','DNF'))+'</div>'+
+      '<p>'+uiT('Ursache:','Cause:')+' <b>'+dnfCause(reason)+'</b><br><small>'+uiT('Die Übung wurde nicht gewertet.','The drill was not scored.')+'</small></p>'+
+      (Ls?'<button class="btn" onclick="startSchoolLesson(\''+Ls.id+'\')">🔄 '+uiT('Übung wiederholen','Retry drill')+'</button>':'')+
+      '<button class="btn sec" onclick="openSchool()">🎓 '+uiT('Zurück zum Training','Back to training')+'</button>'+
+      (tutorialBackFn?'<button class="btn sec" onclick="window.tutorialBack()">🎓 '+uiT('Zurück zum Tutorial','Back to tutorial')+'</button>':'')+
+      '<button class="btn sec" onclick="menuCard()">'+uiT('Hauptmenü','Main menu')+'</button>';
+    showCard(hs);
+    return;
   }
   big(reason==='Rennen aufgegeben'?'Aufgegeben':'DNF');
   say(reason==='Rennen aufgegeben'?'Rennen aufgegeben':'Ausfall! Totalschaden');
@@ -15782,6 +15807,7 @@ Object.assign(I18N.en,{
 "Tankanzeige": "Fuel gauge",
 "Hinweise & Ansagen": "Pace notes & announcements",
 "Forschungs-Telemetrie": "Research telemetry",
+"Tasten (Aufgeben/Pause)": "Buttons (give up/pause)",
 "Minikarte": "Minimap",
 "Zusatzanzeigen": "Extra displays",
 "Adaptiv": "Adaptive",
@@ -16534,7 +16560,72 @@ Object.assign(I18N.en,{
 "Gas geben ": "Accelerate",
 "🔬 Regenreifen-Profil": "🔬 Rain tyre tread",
 "⚔️ Direktes Rivalenduell": "⚔️ Direct rival duel",
-"⏳ TEMPO HALTEN": "⏳ HOLD PACE"
+"⏳ TEMPO HALTEN": "⏳ HOLD PACE",
+/* Einstellungen (Gameplay, Sound, HUD), Lenkrad/Force Feedback, Credits */
+"📷 Kamera": "📷 Camera",
+"📷 Verfolger": "📷 Chase",
+"📷 Stoßstange": "📷 Bumper",
+"Abstand:": "Distance:",
+"Wackeln:": "Shake:",
+"🏁 Schwierigkeit": "🏁 Difficulty",
+"🤝 Liga": "🤝 League",
+"Gegner sind je Liga fest eingestuft (Standard) - dein Auto entscheidet, wie weit du vorne mitfährst.": "Opponents are ranked by league (default) – your car decides how far up the field you drive.",
+"🚦 Fahrhilfen": "🚦 Driving aids",
+"Erweitert: Strecke, Eingabe & Ansagen": "Advanced: track, input & announcements",
+"⛰ Terrainrelief": "⛰ Terrain relief",
+"„Auto“ passt sich der Karte an. Eine Änderung baut die Strecke neu auf.": "“Auto” adapts to the map. A change rebuilds the track.",
+"Achterbahn": "Rollercoaster",
+"Gebirge": "Mountains",
+"Automatisch": "Automatic",
+"🎚️ Lenk-Empfindlichkeit:": "🎚️ Steering sensitivity:",
+"🎮 Gamepad-Totzone:": "🎮 Gamepad deadzone:",
+"🏎️ Lenkrad & Pedale:": "🏎️ Wheel & pedals:",
+"Lenkrad-Modus:": "Wheel mode:",
+"🔁 Pedale tauschen": "🔁 Swap pedals",
+"🎮 Geräte-Test": "🎮 Device test",
+"🔌 Lenkrad verbinden": "🔌 Connect wheel",
+"🔌 Trennen": "🔌 Disconnect",
+"Stärke:": "Strength:",
+"⌨️ Tastenbelegung": "⌨️ Key bindings",
+"Aktion wählen, dann eine Taste drücken. Esc bricht ab. Handbremse, Rückwärtsgang und Overboost lassen sich auch mit einer Taste an Controller oder Lenkrad belegen.": "Pick an action, then press a key. Esc cancels. Handbrake, reverse gear and overboost can also be bound to a button on a controller or wheel.",
+"↺ Standard-Belegung": "↺ Default bindings",
+"🎙️ Ansagen": "🎙️ Announcements",
+"Sprachansagen": "Voice announcements",
+"Belegen": "Bind",
+"Taste drücken…": "Press key…",
+"Gas": "Throttle",
+"Bremse": "Brake",
+"Links lenken": "Steer left",
+"Rechts lenken": "Steer right",
+"Handbremse": "Handbrake",
+"Rennen neu starten": "Restart race",
+"📱 Neigungslenkung (Gerät als Lenkrad)": "📱 Tilt steering (device as wheel)",
+"Gerät wie ein Lenkrad nach links/rechts kippen. Mit „Umschauen“ schaut die Kamera mit, wenn du das Gerät drehst – das geht auch ohne Neigungslenkung und wirkt nur in der Cockpit-Perspektive. „Neutralstellung“ übernimmt die aktuelle Haltung als Mittelstellung – Gerät dabei nach vorn ausrichten.": "Tilt the device left/right like a steering wheel. With “Look around” the camera follows when you turn the device – this works without tilt steering too and only applies in cockpit view. “Neutral position” takes the current hold as the centre position – point the device forward while doing so.",
+"🔄 Richtung umkehren": "🔄 Invert direction",
+"🎯 Neutralstellung": "🎯 Neutral position",
+"👀 Umschauen (Cockpit): An": "👀 Look around (cockpit): On",
+"👀 Umschauen (Cockpit): Aus": "👀 Look around (cockpit): Off",
+"📐 Neige-Empfindlichkeit:": "📐 Tilt sensitivity:",
+"🎵 Titelmusik:": "🎵 Title music:",
+"🌲 Umgebung:": "🌲 Ambience:",
+"Uhrzeit": "Clock time",
+"Lancia Delta Integrale · 3D-Modell": "Lancia Delta Integrale · 3D model",
+"Modell auf Sketchfab ansehen": "View model on Sketchfab",
+"Modell von": "Model by",
+"auf Sketchfab, lizenziert unter": "on Sketchfab, licensed under",
+"Spiel, Grafik und Sound wurden für dieses Projekt erstellt. Three.js steht unter der MIT-Lizenz.": "Game, graphics and sound were created for this project. Three.js is licensed under the MIT License.",
+"← Zurück zu den Einstellungen": "← Back to settings",
+"Kein Controller im Browser sichtbar. Lenkrad anschließen, im MOZA Pit House den PC-Modus wählen (nicht Xbox-Modus) und ein Pedal treten – danach „Geräte-Test“ öffnen.": "No controller visible in the browser. Connect the wheel, choose PC mode in MOZA Pit House (not Xbox mode) and press a pedal – then open “Device test”.",
+"Verbunden:": "Connected:",
+"(kein Lenkrad erkannt)": "(no wheel detected)",
+"Modus „An“ erzwingt die Lenkrad-Steuerung.": "Mode “On” forces wheel controls.",
+"Erkannt:": "Detected:",
+"Pedale getauscht": "Pedals swapped",
+"Force Feedback aktiv:": "Force Feedback active:",
+"Lenkrad wird verbunden …": "Connecting wheel …",
+"WebHID für echtes Force Feedback ist hier nicht verfügbar (Chrome/Edge, https). Rumble über Gamepad-Haptik läuft, wenn das Lenkrad sie anbietet.": "WebHID for real Force Feedback is not available here (Chrome/Edge, https). Rumble via gamepad haptics runs if the wheel supports it.",
+"Kein WebHID-Lenkrad verbunden. Rumble-Feedback läuft über die Gamepad-Haptik, falls das Lenkrad sie unterstützt.": "No WebHID wheel connected. Rumble feedback runs via gamepad haptics if the wheel supports it.",
+"Lenkrad anschließen und „🔌 Lenkrad verbinden“ wählen. Unterstützt HID-PID-Basen (z. B. MOZA, Simucube, Simagic, Asetek, PXN) und Logitech G25/G27/DFGT/G29/G923 (PlayStation, PC-Modus).": "Connect the wheel and choose “🔌 Connect wheel”. Supports HID PID bases (e.g. MOZA, Simucube, Simagic, Asetek, PXN) and Logitech G25/G27/DFGT/G29/G923 (PlayStation, PC mode)."
 });
 const LB=(()=>{try{new RegExp('(?<!a)b','u');return true}catch(e){return false}})();
 let trRules=null,trRulesLang='';const trCache=new Map(),trOrig=new WeakMap();
@@ -16653,6 +16744,10 @@ window.confirmCareerStart=function(){
   careerStartConfirmed=true;
   return window.createNewCareer(s);
 };
+window.retryNewCareer=function(slot){
+  careerStartConfirmed=true;
+  return window.createNewCareer(slot);
+};
 window.createNewCareer=async function(slot){
   slot=Number(slot);
   if(!Number.isInteger(slot)||slot<1||slot>5){
@@ -16679,7 +16774,7 @@ window.createNewCareer=async function(slot){
     const ok=await _createNewCareerCore(slot);
     if(!ok){
       const detail=String(lastCareerCreationError||'Der Speichervorgang wurde nicht bestätigt.').replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));
-      showCard('<h1>⚠️ Karriere konnte nicht erstellt werden</h1><p>'+detail+'</p><p>Deine bisherigen Spielstände wurden nicht absichtlich überschrieben.</p><button class="btn" onclick="openSaveSlots()">Zurück zu den Spielständen</button><button class="btn sec" onclick="createNewCareer('+slot+')">Erneut versuchen</button>');
+      showCard('<h1>⚠️ Karriere konnte nicht erstellt werden</h1><p>'+detail+'</p><p>Deine bisherigen Spielstände wurden nicht absichtlich überschrieben.</p><button class="btn" onclick="openSaveSlots()">Zurück zu den Spielständen</button><button class="btn sec" onclick="window.retryNewCareer('+slot+')">Erneut versuchen</button>');
       return false;
     }
     return true;
@@ -27207,10 +27302,12 @@ async function cgBoot(){
   }
   applyLang();
   /* Die erste Karte kann schon vor der Sprachwahl gezeichnet worden sein – dann neu
-     zeichnen, sonst steht das Menü in der falschen Sprache. */
+     zeichnen, sonst steht das Menü in der falschen Sprache. Wichtig: nur neu zeichnen,
+     nicht menuCard() aufrufen – das würde vor dem Laden speichern und den echten
+     Spielstand mit dem leeren Standardstand überschreiben. */
   try{
     const ov=document.getElementById('ov');
-    if(typeof state==='string'&&state==='menu'&&ov&&!ov.classList.contains('off'))window.menuCard();
+    if(typeof state==='string'&&state==='menu'&&ov&&!ov.classList.contains('off'))renderMenuCardUI();
   }catch(e){}
   const touch=CG.device?CG.device!=='desktop':matchMedia('(pointer: coarse)').matches;
   document.body.classList.add('cg',touch?'cg-touch':'cg-desktop');
