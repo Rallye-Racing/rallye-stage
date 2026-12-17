@@ -6054,7 +6054,7 @@ function genTrack(){
     for(let j=0;j<count;j++){
       const ii=Math.max(n.s+1,Math.min(n.e-1,Math.round(mid+(j-(count-1)*.5)*3.4/STEP)));
       const q=pts[ii];if(!q||q.cv)continue;
-      const edge=roadHalfWidth(ii,side)*ribbonScale(ii,side);
+      const edge=HW*1.13;
       const off=edge+19+Math.random()*20;
       const x=q.x-Math.sin(q.h)*side*off,z=q.y+Math.cos(q.h)*side*off;
       if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
