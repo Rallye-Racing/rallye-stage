@@ -18366,18 +18366,21 @@ function pushRiverSeg(a,b,lev,half,bed){
   }
 }
 function riverWater(path,levs,half,b){
-  const rb=b||BI,nm=rb.n,col=rb.ice?'#bfe3ef':nm==='Sumpf'?'#46603f':nm==='Dschungel'?'#3f6f57':'#2f86a4';
-  const mat=new T.MeshPhongMaterial({color:col,specular:'#dff4ff',shininess:72,transparent:true,opacity:.9,side:T.DoubleSide});
-  const P=[],I=[];
+  /* Fließende Oberfläche: UVs längs des Flusslaufs (v) und quer (u). Die
+     Textur wird in updateFlow bewegt, das Wasser läuft dadurch sichtbar
+     in Fließrichtung (downstream, weil levs entlang des Pfades fallen). */
+  const mat=riverWaterMat(b||BI),P=[],U=[],I=[];let acc=0;
   for(let i=0;i<path.length;i++){
     const p=path[i],q=path[Math.min(path.length-1,i+1)],o=path[Math.max(0,i-1)];
     let dx=q.x-o.x,dz=q.z-o.z,l=_hyp(dx,dz)||1;dx/=l;dz/=l;
     const nx=-dz*half,nz=dx*half,y=levs[i];
     P.push(p.x+nx,y,p.z+nz,p.x-nx,y,p.z-nz);
+    if(i>0)acc+=_hyp(p.x-path[i-1].x,p.z-path[i-1].z);
+    const v=acc/44;U.push(0,v,1,v);
     if(i>0){const a=(i-1)*2;I.push(a,a+1,a+2,a+1,a+3,a+2)}
   }
   if(path.length<2)return;
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setIndex(I);g.computeVertexNormals();
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('uv',new T.Float32BufferAttribute(U,2));g.setIndex(I);g.computeVertexNormals();
   const mesh=new T.Mesh(g,mat);mesh.frustumCulled=false;mesh.renderOrder=2;world.add(mesh);
 }
 function buildCanyonBridge(i,lev){
@@ -24047,7 +24050,7 @@ const exitGlow=(()=>{const cv=document.createElement('canvas');cv.width=cv.heigh
   const m=new T.Mesh(geo,new T.MeshBasicMaterial({map:t,transparent:true,opacity:0,depthWrite:false,fog:false,toneMapped:false,side:T.DoubleSide}));
   m.renderOrder=4;m.frustumCulled=false;m.visible=false;return m})();
 S.add(exitGlow);
-/* ===== Welt-Effekte: Staub/Schlamm, Reifenspuren, Gottesstrahlen, Biom-Partikel, Blitze, Voegel, Polarlicht ===== */
+/* ===== Welt-Effekte: Staub/Schlamm, Reifenspuren, Biom-Partikel, Blitze, Voegel, Polarlicht ===== */
 const FXT=new T.Color(),DUST={'Roter Canyon':'#c0724a',Toskana:'#c9bd8a',Highlands:'#7a7364','Wüste':'#d9b57a',Savanne:'#c4ad63',Schnee:'#f2f6fa',Vulkan:'#6a5a54',Wald:'#8a7a62','Küste':'#d9c9a0',Berge:'#9a948c',Dschungel:'#6b5a44',Sumpf:'#5a5a40',Herbstwald:'#8a6a48'};
 const DN=460,dP=new Float32Array(DN*3).fill(-9999),dB=new Float32Array(DN*3),dS=new Float32Array(DN),dAl=new Float32Array(DN),dV=new Float32Array(DN*3),dA=new Float32Array(DN).fill(9),dG=new T.BufferGeometry(),dU={sc:{value:800},uBL:{value:0},uSun:{value:new T.Color()}};
 dG.setAttribute('position',new T.BufferAttribute(dP,3));dG.setAttribute('aCol',new T.BufferAttribute(dB,3));dG.setAttribute('aS',new T.BufferAttribute(dS,1));dG.setAttribute('aA',new T.BufferAttribute(dAl,1));
@@ -24329,21 +24332,7 @@ function updateSkid(){
 const grT=(()=>{const c=document.createElement('canvas');c.width=64;c.height=256;const x=c.getContext('2d');let g=x.createLinearGradient(0,0,64,0);
   g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,256);
   x.globalCompositeOperation='destination-in';g=x.createLinearGradient(0,0,0,256);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.3,'rgba(0,0,0,1)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,64,256);return new T.CanvasTexture(c)})();
-const grW=[],vUp=new T.Vector3(0,1,0),vSun=new T.Vector3();
-for(let i=0;i<8;i++){const g=new T.Group(),mt=new T.MeshBasicMaterial({map:grT,color:'#ffe2a8',transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false});
-  for(const r of[0,Math.PI/2]){const m=new T.Mesh(new T.PlaneGeometry(26+i%3*10,300),mt);m.rotation.y=r;g.add(m)}
-  g.visible=false;g.userData={m:mt,a:0,s:Math.random()*9,init:0};S.add(g);grW.push(g)}
-const RAYB=['Wald','Herbstwald','Dschungel','Sumpf','Berge','Hochgebirge','Alpenpässe','Küste'];
-function updateRays(ic){
-  const w=Number(weather)||0,on=RAYB.includes(BI.n)&&tod!==2&&w===0?1:0;
-  vSun.copy(sunD[tod]||sunD[0]).normalize();const fx=Math.cos(car.a),fz=Math.sin(car.a),t=performance.now()*.001,yy=carY(),k=Math.min(1,frameDt*1.5);
-  for(const g of grW){const u=g.userData,dx=g.position.x-car.x,dz=g.position.z-car.y,d=_hyp(dx,dz),ah=dx*fx+dz*fz;
-    const tg=on*(1-ic)*(1-sm(230,360,d))*sm(30,110,d)*(ah>-50?1:0);
-    u.a+=(tg-u.a)*k;
-    if(on&&u.a<.01&&tg<.01&&(!u.init||d>330||ah<-50)){const a=120+Math.random()*180,l=(Math.random()-.5)*300;g.position.set(car.x+fx*a-fz*l,yy+110,car.y+fz*a+fx*l);u.init=1}
-    u.m.opacity=.16*u.a;g.visible=u.a>.004;
-    if(g.visible){g.quaternion.setFromUnitVectors(vUp,vSun);g.scale.setScalar(.85+.15*Math.sin(t*.8+u.s))}}
-}
+const vUp=new T.Vector3(0,1,0);
 const bolt=document.createElement('div');bolt.style.cssText='position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;background:rgba(205,220,255,.9)';aorVig.after(bolt);
 let boltT=4,flash=0,boltQ=0;
 function updateBolt(ic){
@@ -24519,6 +24508,33 @@ const dripM=new T.Points(dripG,new T.PointsMaterial({color:'#bfe3ff',size:2.6,tr
 function wTex(base,st){const c=document.createElement('canvas');c.width=64;c.height=128;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,64,128);x.strokeStyle=st;
   for(let i=0;i<46;i++){x.globalAlpha=.15+Math.random()*.3;x.lineWidth=1+Math.random()*2.5;const a=Math.random()*64,b=Math.random()*128;x.beginPath();x.moveTo(a,b);x.lineTo(a+Math.random()*4-2,b+14+Math.random()*30);x.stroke()}
   const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;flowT.push(t);return t}
+/* Fließtextur der Flüsse: helle Stromlinien und Schaumspuren längs zur
+   Fließrichtung (y). Wird wie alle flowT-Texturen in updateFlow gescrollt. */
+function rvFlowTex(base){
+  const c=document.createElement('canvas');c.width=128;c.height=256;const x=c.getContext('2d');
+  x.fillStyle=base;x.fillRect(0,0,128,256);
+  for(let i=0;i<32;i++){
+    const w=2+Math.random()*6,h=60+Math.random()*130,px=Math.random()*128,y0=Math.random()*256,al=.10+Math.random()*.24;
+    for(const oy of [-256,0,256]){
+      const g=x.createLinearGradient(0,y0+oy,0,y0+oy+h);
+      g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,'+al.toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
+      x.fillStyle=g;x.fillRect(px-w/2,y0+oy,w,h);
+    }
+  }
+  for(let i=0;i<28;i++){
+    const w=2+Math.random()*3,h=5+Math.random()*9,px=Math.random()*128,y0=Math.random()*256,al=.14+Math.random()*.2;
+    for(const oy of [-256,0,256]){x.fillStyle='rgba(255,255,255,'+al.toFixed(3)+')';x.beginPath();x.ellipse(px,y0+oy+h/2,w/2,h/2,0,0,6.2832);x.fill()}
+  }
+  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;return t;
+}
+const rvFlowM={};
+function riverWaterMat(rb){
+  const nm=(rb&&rb.n)||BI.n,k=(rb&&rb.ice)?'ice':nm==='Sumpf'?'swamp':nm==='Dschungel'?'jungle':'water';
+  if(rvFlowM[k])return rvFlowM[k];
+  const base=k==='ice'?'#bfe3ef':k==='swamp'?'#46603f':k==='jungle'?'#3f6f57':'#2f86a4';
+  const tx=rvFlowTex(base);flowT.push(tx);
+  return rvFlowM[k]=new T.MeshPhongMaterial({map:tx,specular:'#dff4ff',shininess:72,transparent:true,opacity:.9,side:T.DoubleSide});
+}
 function riverMat(){const k=BI.n==='Vulkan'?'lava':(BI.ice||BI.n==='Schnee')?'ice':'water';
   const o={map:wTex(k==='lava'?'#ff6a1a':k==='ice'?'#8fb4c6':'#2f6a8c',k==='lava'?'#ffd27a':'#bcd8e8'),transparent:true,opacity:k==='lava'?1:.88,side:T.DoubleSide};return rvC[k]||(rvC[k]=k==='lava'?new T.MeshBasicMaterial(o):new T.MeshLambertMaterial(o))}
 let fallM=null,radT=null;
@@ -24758,7 +24774,7 @@ function updateShadowBlob(){
   sh.position.set(0,0,0);sh.rotation.set(0,0,0);sh.scale.set(1,1,1);
   sh.material.opacity=.9*air;
 }
-function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateCrashParts(dt);updateSkid();updateRays(ic);updateBolt(ic);updateBirds(y,ic);updateAmbientLife(dt);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
+function updateWorldFx(y,ic){try{const dt=Math.min(.05,frameDt);updateShadowBlob();if(propFor!==pts||(!endlessRun&&propBI!==BI)){propFor=pts;propBI=BI;try{buildProps()}catch(e){console.warn('Props',e)}}updateProps();updateDust(dt);updateCrashParts(dt);updateSkid();updateBolt(ic);updateBirds(y,ic);updateAmbientLife(dt);updateAurora(y,ic);updateBiomeAtmosphere(y,ic);updateRallyCrowdAnimation()}catch(e){console.warn('WorldFx',e)}}
 const glareEl=document.createElement('div');
 glareEl.style.cssText='position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,252,240,.95) 0%,rgba(255,246,225,.8) 45%,rgba(255,240,215,.55) 100%)';
 aorVig.after(glareEl);let exitFlash=0;
