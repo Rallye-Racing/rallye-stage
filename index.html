@@ -3696,6 +3696,7 @@ async function loadGame(){
       awaitingFirstCareer=true;
       if(!tutDone)window.startDriveTutorial();
       else if(state==='menu')window.menuCard();
+      saveReady=true;
       return;
     }
     if(main){
@@ -3731,10 +3732,11 @@ async function loadGame(){
       if(!tutDone)window.startDriveTutorial();
       else window.menuCard();
     }
+    saveReady=true;
   }catch(e){
     console.warn('Spielstand konnte nicht geladen werden:',e);
     toast('Spielstand konnte nicht geladen werden. Bitte erneut versuchen.');
-  }finally{saveReady=true;}
+  }
 }
 
 window.openSaveSlots=async function(){
@@ -8429,7 +8431,7 @@ window.openBeginnerGuide=function(from){
 };
 function renderMenuCardUI(){
   normalizeActiveSponsors();
-  if(guidedTourActive)endGuidedTour(false);
+  if(guidedTourActive)endGuidedTour(true);
   const hasCareer=!!activeSaveSlot;
   const MIC={trophy:'M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v2a3 3 0 0 0 4 3M16 6h4v2a3 3 0 0 1-4 3M12 13v4M8 21h8M10 17h4',flag:'M5 21V4M5 4h12l-2.5 4L17 12H5',cap:'M2 9l10-5 10 5-10 5zM6 11.5V16c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5M22 9v5',gear:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',clock:'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 8v5l3 2M9 2h6'};
   const mi=k=>'<svg class="mmx-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+MIC[k]+'"/></svg>';
@@ -11216,8 +11218,8 @@ function showCard(h, wide=false){
   delete c.dataset.singleSetup;
   c.className = wide ? 'card cal-wide' : 'card';
   c.innerHTML=tr(h);
-  /* Offene Guided-Tour schließen, wenn die neue Karte ihren Bereich nicht mehr enthält. */
-  if(guidedTourActive&&!(guidedTourActive.steps||[]).some(st=>{try{return st.target&&c.querySelector(st.target)}catch(e){return false}}))endGuidedTour(false);
+  /* Offene Guided-Tour als gesehen schließen, wenn die neue Karte ihren Bereich nicht mehr enthält. */
+  if(guidedTourActive&&!(guidedTourActive.steps||[]).some(st=>{try{return st.target&&c.querySelector(st.target)}catch(e){return false}}))endGuidedTour(true);
   /* Menüs mit eigenem Bauteil-Set (Forschung, Etappenrennen) bringen ihren Rahmen mit. */
   const isMnu=!!(c.firstElementChild&&c.firstElementChild.classList.contains('mnu'));
   if(isMnu)c.classList.add('mnu-card');
@@ -11831,7 +11833,7 @@ window.start=async function(){
   applyTierAiScale();
   if(raceStartBusy)return;raceStartBusy=true;
   try{
-  if(guidedTourActive)endGuidedTour(false);
+  if(guidedTourActive)endGuidedTour(true);
   clearPauseState();
   altContinuousRun=false;endlessStagePlan=[];endlessStreamBusy=false;
   pitExitSpot=null;pitBoxMoveAt=-1;endlessZoneBack=false;altGroundBlend=null;altGroundBlendT=0;
@@ -16625,7 +16627,17 @@ Object.assign(I18N.en,{
 "Lenkrad wird verbunden …": "Connecting wheel …",
 "WebHID für echtes Force Feedback ist hier nicht verfügbar (Chrome/Edge, https). Rumble über Gamepad-Haptik läuft, wenn das Lenkrad sie anbietet.": "WebHID for real Force Feedback is not available here (Chrome/Edge, https). Rumble via gamepad haptics runs if the wheel supports it.",
 "Kein WebHID-Lenkrad verbunden. Rumble-Feedback läuft über die Gamepad-Haptik, falls das Lenkrad sie unterstützt.": "No WebHID wheel connected. Rumble feedback runs via gamepad haptics if the wheel supports it.",
-"Lenkrad anschließen und „🔌 Lenkrad verbinden“ wählen. Unterstützt HID-PID-Basen (z. B. MOZA, Simucube, Simagic, Asetek, PXN) und Logitech G25/G27/DFGT/G29/G923 (PlayStation, PC-Modus).": "Connect the wheel and choose “🔌 Connect wheel”. Supports HID PID bases (e.g. MOZA, Simucube, Simagic, Asetek, PXN) and Logitech G25/G27/DFGT/G29/G923 (PlayStation, PC mode)."
+"Lenkrad anschließen und „🔌 Lenkrad verbinden“ wählen. Unterstützt HID-PID-Basen (z. B. MOZA, Simucube, Simagic, Asetek, PXN) und Logitech G25/G27/DFGT/G29/G923 (PlayStation, PC-Modus).": "Connect the wheel and choose “🔌 Connect wheel”. Supports HID PID bases (e.g. MOZA, Simucube, Simagic, Asetek, PXN) and Logitech G25/G27/DFGT/G29/G923 (PlayStation, PC mode).",
+"Kein Controller im Browser sichtbar.": "No controller visible in the browser.",
+"1. Im MOZA Pit House den PC-Modus wählen, nicht Xbox.": "1. Choose PC mode in MOZA Pit House, not Xbox.",
+"2. USB neu einstecken.": "2. Re-plug the USB cable.",
+"3. Ein Pedal treten oder eine Taste drücken.": "3. Press a pedal or a button.",
+"Schließen": "Close",
+"Controller-Test": "Controller test",
+"Mapping: roh": "Mapping: raw",
+"Achsen:": "Axes:",
+"Tasten:": "Buttons:",
+"Lenkrad drehen und Pedal treten: Die Werte müssen sich ändern.": "Turn the wheel and press a pedal: the values must change."
 });
 const LB=(()=>{try{new RegExp('(?<!a)b','u');return true}catch(e){return false}})();
 let trRules=null,trRulesLang='';const trCache=new Map(),trOrig=new WeakMap();
