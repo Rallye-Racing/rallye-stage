@@ -8429,6 +8429,12 @@ window.openBeginnerGuide=function(from){
   tutorialBackFn=(typeof from==='function')?from:null;
   window.showNewCareerTutorial(0);
 };
+/* Nummer des kommenden Meisterschaftslaufs: Im freien Wochenende nach einem
+   gewerteten Lauf ist der naechste Lauf gemeint, nicht der schon gefahrene. */
+function wmNextRoundLabel(){
+  const n=wmIsFreeWeekend?Math.min(wmLen,wmStage+2):(wmStage+1);
+  return uiT('Lauf ','Round ')+n+' / '+wmLen;
+}
 function renderMenuCardUI(){
   normalizeActiveSponsors();
   if(guidedTourActive)endGuidedTour(true);
@@ -8457,7 +8463,7 @@ function renderMenuCardUI(){
       '<span class="mmx-chip">€ '+nf(coins)+'</span></div>'
     : '<p class="mmx-hint">'+uiT('Starte deine erste Meisterschaft unter Karriere. Zum Üben gibt es Einzelrennen und Training.','Start your first championship under Career. Single race and Training are there to practise.')+'</p>';
   const careerSub=hasCareer
-    ? ((wmData.length&&wmStage<wmLen)?uiT('Lauf ','Round ')+(wmStage+1)+' / '+wmLen:uiT('Saison ','Season ')+careerSeason)
+    ? ((wmData.length&&wmStage<wmLen)?wmNextRoundLabel():uiT('Saison ','Season ')+careerSeason)
     : uiT('Neue Meisterschaft','New championship');
   showCard('<div class="mmx-brand"><span class="mmx-eyebrow">Stradale Turbo 4WD</span><h1><span>Rallye</span> <span>Stage</span></h1></div>'+
     chips+
@@ -8497,7 +8503,7 @@ window.openCareerHub=function(){
        '<p class="mmx-hint">'+uiT('Lege zuerst eine Karriere an: Team wählen, Schwierigkeit bestätigen – danach startet die erste Meisterschaft.','First create a career: pick a team and confirm the difficulty – then your first championship begins.')+'</p>';
   }else{
     if(hasSavedWM){
-      h+='<button class="btn hub-main" onclick="resumeSavedWM()"><span>'+uiT('Meisterschaft fortsetzen','Resume championship')+'</span><small>'+uiT('Lauf ','Round ')+(wmStage+1)+' / '+wmLen+'</small></button>'+
+      h+='<button class="btn hub-main" onclick="resumeSavedWM()"><span>'+uiT('Meisterschaft fortsetzen','Resume championship')+'</span><small>'+wmNextRoundLabel()+'</small></button>'+
          '<button class="btn sec hub-sub" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'>'+uiT('Neue Meisterschaft','New championship')+'</button>';
     }else{
       h+='<button class="btn hub-main" onclick="openWMSetup()"'+(pendingSeasonTransition?' disabled':'')+'><span>'+(careerHome>=0?window.champName()+uiT(' starten',' – start'):uiT('Erste Meisterschaft starten','Start first championship'))+'</span></button>';
