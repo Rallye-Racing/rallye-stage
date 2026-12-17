@@ -1626,9 +1626,11 @@ window.resetGfxSettings=function(){
 window.resetGameplaySettings=function(){camDistScale=1;egoShake=1;
   gameDifficulty='adaptive';assistBrake=false;assistLine=false;steerSens=1;padDeadzone=.14;noteDetail=1;
   wheelPref='auto';wheelSwapPedals=false;
+  wheelFfbOn=true;wheelFfbStrength=.7;
+  try{ffbReleaseSession(false,false);ffbHapticStop();}catch(e){}
   try{localStorage.removeItem('rallyBinds')}catch(e){}binds=loadBinds();bindCapture=null;
   gyroSteer=false;gyroSens=1;gyroInvert=false;gyroLook=true;try{gyroDetach()}catch(e){}
-  try{localStorage.removeItem('rallyWheelMode');localStorage.removeItem('rallyWheelSwap')}catch(e){}
+  try{localStorage.removeItem('rallyWheelMode');localStorage.removeItem('rallyWheelSwap');localStorage.removeItem('rallyWheelFfb');localStorage.removeItem('rallyWheelFfbStrength')}catch(e){}
   try{localStorage.setItem('rallyDifficulty','adaptive')}catch(e){}persistAssistSettings();if(typeof window.setCamModeFromUI==='function')window.setCamModeFromUI(0);if(typeof window.setTerrainSetting==='function')window.setTerrainSetting('auto');persistOptionsSettings();window.openGameplaySettings();};
 window.finishGfxSettings=function(){
   const ok=persistOptionsSettings();
@@ -1861,7 +1863,7 @@ function noteInputSource(src){
   if(typeof refreshSchoolInputHint==='function')refreshSchoolInputHint();
 }
 const padInput={steer:0,gas:0,brake:0,handbrake:false,overboost:false};
-let activePadIndex=-1,activePadId='',padWasConnected=false;
+let activePadIndex=-1,activePadId='',padWasConnected=false,activePadRef=null;
 const padPrev={activate:false,rev:false};
 let padCursorX=innerWidth*.5,padCursorY=innerHeight*.5,padCursorReady=false,padCursorHover=null;
 /* padMenuWasOpen haelt fest, ob das aktuelle Menue schon offen war: nur beim
@@ -2129,9 +2131,10 @@ function pollGamepad(dt=0){
     if(activePadIndex>=0)pad=pads.find(g=>g.index===activePadIndex)||null;
     /* Bei mehreren Geraeten (Lenkrad und Pad) faehrt das Lenkrad. */
     if(!pad||(!wheelPad(pad)&&pads.some(wheelPad)))pad=pads.find(wheelPad)||pad||pads[0]||null;
-    if(pad)activePadIndex=pad.index;
+    if(pad){activePadIndex=pad.index;activePadRef=pad;}
   }catch(e){pad=null;}
   if(!pad){
+    activePadRef=null;
     if(padWasConnected){padWasConnected=false;activePadIndex=-1;activePadId='';wheelActive=false;wheelDeviceName='';padPedalInfo='';const el=$('padStatus');if(el)el.style.display='none';toast('🎮 Controller getrennt');refreshSchoolInputHint();}
     padInput.steer=padInput.gas=padInput.brake=0;padInput.handbrake=padInput.overboost=false;
     setPadCursorVisible(false);padCursorReady=false;padPrev.activate=false;
@@ -2197,6 +2200,615 @@ function pollGamepad(dt=0){
 }
 addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;});
 addEventListener('gamepaddisconnected',e=>{if(e.gamepad.index===activePadIndex){activePadIndex=-1;}});
+/* ===== Lenkrad-Force-Feedback =====
+   Zwei Wege für spürbare Rückmeldung am Lenkrad:
+   1. WebHID (Chrome/Edge, https): schreibt die Force-Feedback-Berichte direkt
+      an das Lenkrad. Unterstützt HID-PID-Basen (z. B. MOZA, Simucube, Simagic,
+      Asetek, PXN) und klassische Logitech-Lenkräder (G25, G27, Driving Force
+      GT, G29, G923 für PlayStation im PC-Modus).
+   2. Gamepad-Haptik: Rumble über vibrationActuator, wenn das Lenkrad so etwas
+      anbietet und keine WebHID-Verbindung aktiv ist.
+   Die Kraft kommt aus der Fahrphysik: Rückstellmoment in Kurven, Dämpfung,
+   Untergrund, Gripverlust/Drift und Einschläge. */
+let wheelFfbOn=true,wheelFfbStrength=.7;
+try{
+  const v=localStorage.getItem('rallyWheelFfb');
+  if(v==='0'||v==='1')wheelFfbOn=v==='1';
+  const rawS=localStorage.getItem('rallyWheelFfbStrength');
+  if(rawS!==null){const s=Number(rawS);if(Number.isFinite(s)&&s>=0&&s<=1)wheelFfbStrength=s}
+}catch(e){}
+
+/* --- Gamepad-Haptik (Rumble-Rückfallebene) --- */
+const hapticFfb={lastSend:0,weak:0,strong:0,pad:null};
+function ffbHapticOutput(pad,weak,strong,duration){
+  if(!pad)return false;
+  const va=pad.vibrationActuator;
+  try{
+    if(va&&typeof va.playEffect==='function'){
+      const p=va.playEffect('dual-rumble',{startDelay:0,duration:duration||120,weakMagnitude:Math.max(0,Math.min(1,weak)),strongMagnitude:Math.max(0,Math.min(1,strong))});
+      if(p&&p.catch)p.catch(()=>{});
+      return true;
+    }
+  }catch(e){}
+  return false;
+}
+function ffbHapticStop(){
+  const pad=hapticFfb.pad;
+  if(pad&&(hapticFfb.weak>0||hapticFfb.strong>0)){
+    const va=pad.vibrationActuator;
+    if(va&&typeof va.reset==='function'){try{const p=va.reset();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+    else ffbHapticOutput(pad,0,0,1);
+  }
+  hapticFfb.weak=0;hapticFfb.strong=0;hapticFfb.lastSend=0;hapticFfb.pad=null;
+}
+function ffbHapticTick(weak,strong){
+  const pad=activePadRef;
+  const va=pad&&pad.vibrationActuator;
+  const ready=!!(pad&&va&&typeof va.playEffect==='function'&&wheelActive&&wheelFfbOn&&!hidFfb.session&&state==='play'&&!paused&&document.visibilityState!=='hidden');
+  if(!ready){ffbHapticStop();return}
+  weak=Math.max(0,Math.min(1,weak*wheelFfbStrength));
+  strong=Math.max(0,Math.min(1,strong*wheelFfbStrength));
+  const now=performance.now();
+  if(hapticFfb.pad!==pad){hapticFfb.pad=pad;hapticFfb.weak=0;hapticFfb.strong=0;hapticFfb.lastSend=0}
+  const changed=Math.abs(weak-hapticFfb.weak)>.025||Math.abs(strong-hapticFfb.strong)>.025;
+  if(!changed&&now-hapticFfb.lastSend<230)return;
+  if(ffbHapticOutput(pad,weak,strong,180)){hapticFfb.lastSend=now;hapticFfb.weak=weak;hapticFfb.strong=strong}
+}
+
+/* --- HID PID (WebHID) --- */
+const FFB_PAGE_PID=0x0f,FFB_PAGE_DESKTOP=0x01,FFB_PAGE_ORDINAL=0x0a;
+const ffbPidU=id=>(FFB_PAGE_PID<<16)|id;
+const FFB_PID={
+  BLOCK:ffbPidU(0x22),EFFECT_TYPE:ffbPidU(0x25),CONSTANT:ffbPidU(0x26),
+  DURATION:ffbPidU(0x50),GAIN:ffbPidU(0x52),TRIGGER:ffbPidU(0x53),
+  AXES_ENABLE:ffbPidU(0x55),DIRECTION_ENABLE:ffbPidU(0x56),DIRECTION:ffbPidU(0x57),
+  CP_OFFSET:ffbPidU(0x60),POS_COEFF:ffbPidU(0x61),
+  MAGNITUDE:ffbPidU(0x70),
+  EFFECT_OP:ffbPidU(0x78),OP_START:ffbPidU(0x79),OP_START_SOLO:ffbPidU(0x7a),OP_STOP:ffbPidU(0x7b),LOOP_COUNT:ffbPidU(0x7c),
+  DEVICE_GAIN:ffbPidU(0x7e),BLOCK_LOAD_STATUS:ffbPidU(0x8b),BLOCK_LOAD_SUCCESS:ffbPidU(0x8c),BLOCK_LOAD_FULL:ffbPidU(0x8d),BLOCK_LOAD_ERROR:ffbPidU(0x8e),
+  DEVICE_CONTROL:ffbPidU(0x96),DC_ENABLE:ffbPidU(0x97),DC_DISABLE:ffbPidU(0x98),DC_STOP_ALL:ffbPidU(0x99),DC_RESET:ffbPidU(0x9a),
+  BYTE_COUNT:ffbPidU(0xac)
+};
+const FFB_DESKTOP_X=(FFB_PAGE_DESKTOP<<16)|0x30,FFB_ORDINAL_1=(FFB_PAGE_ORDINAL<<16)|1;
+const FFB_UA_UNORDERED=/Windows/i.test(navigator.userAgent||'');
+const FFB_SELECTORS=[
+  {key:FFB_PID.EFFECT_TYPE,lo:0x26,hi:0x43},
+  {key:FFB_PID.EFFECT_OP,lo:0x79,hi:0x7b},
+  {key:FFB_PID.DEVICE_CONTROL,lo:0x97,hi:0x9c},
+  {key:FFB_PID.BLOCK_LOAD_STATUS,lo:0x8c,hi:0x8e}
+];
+const FFB_SPEC_SELECTORS=[0x26,0x27,0x30,0x31,0x32,0x33,0x34,0x40,0x41,0x42,0x43,0x28,0x79,0x7a,0x7b,0x8c,0x8d,0x8e,0x97,0x98,0x99,0x9a,0x9b,0x9c].map(ffbPidU);
+function ffbClamp(v,lo,hi){return Math.min(hi,Math.max(lo,v))}
+function ffbSleep(ms){return new Promise(r=>setTimeout(r,ms))}
+async function ffbBestEffort(fn){try{await fn()}catch(e){}}
+function ffbExpandUsages(item){
+  const out=item&&item.usages?Array.from(item.usages):[];
+  if(!out.length&&item&&item.isRange&&Number.isFinite(item.usageMinimum)&&Number.isFinite(item.usageMaximum)){
+    const lo=Math.max(0,item.usageMinimum),hi=Math.min(lo+512,item.usageMaximum);
+    for(let u=lo;u<=hi;u++)out.push(u);
+  }
+  return out;
+}
+function ffbNormalRange(min,max,size){
+  const full=Math.pow(2,Math.min(size,32))-1;
+  let lo=(typeof min==='number'&&isFinite(min))?min:0;
+  let hi=(typeof max==='number'&&isFinite(max))?max:(lo<0?Math.pow(2,Math.min(size,32)-1)-1:full);
+  if(hi<lo){if(lo>=0)hi=full;else{const q=lo;lo=hi;hi=q}}
+  if(lo===0&&hi===0)hi=full; /* 0..0 deklarierte 1-Bit-Flags (z. B. MOZA) */
+  return {min:lo,max:hi};
+}
+function ffbInSpecOrder(us){
+  const rank=u=>{const i=FFB_SPEC_SELECTORS.indexOf(u);return i>=0?i:FFB_SPEC_SELECTORS.length+(u&0xffff)};
+  return us.slice().sort((a,b)=>rank(a)-rank(b));
+}
+function ffbDetectSelector(usages){
+  for(const s of FFB_SELECTORS){
+    const mine=usages.filter(u=>(u>>>16)===FFB_PAGE_PID&&(u&0xffff)>=s.lo&&(u&0xffff)<=s.hi);
+    if(mine.length)return {key:s.key,usages:FFB_UA_UNORDERED?ffbInSpecOrder(mine):mine};
+  }
+  return null;
+}
+function ffbParseReport(reportId,items){
+  const fields={},fieldList=[];let offset=0;
+  const add=(key,f)=>{if(!(key in fields))fields[key]=f;fieldList.push(Object.assign({usage:key},f))};
+  for(const item of (items||[])){
+    const size=Math.max(0,Math.floor(item.reportSize||0)),count=Math.max(0,Math.floor(item.reportCount||0));
+    if(!item.isConstant&&size>0&&count>0){
+      const usages=ffbExpandUsages(item),range=ffbNormalRange(item.logicalMinimum,item.logicalMaximum,size),signed=range.min<0;
+      if(item.isArray){
+        const sel=ffbDetectSelector(usages);
+        if(sel)add(sel.key,{bitOffset:offset,bitSize:size,min:range.min,max:range.max,signed,usages:sel.usages});
+        else if(usages.length)add(usages[0],{bitOffset:offset,bitSize:size,min:range.min,max:range.max,signed,usages});
+      }else if(usages.length){
+        for(let k=0;k<count;k++)add(usages[Math.min(k,usages.length-1)],{bitOffset:offset+k*size,bitSize:size,min:range.min,max:range.max,signed});
+      }
+    }
+    offset+=size*count;
+  }
+  return {reportId,bitLength:offset,fields,fieldList};
+}
+function ffbGatherReports(collections,kind,out){
+  out=out||new Map();
+  for(const c of (collections||[])){
+    for(const r of (c[kind]||[])){
+      const items=r.items||[];let bits=0;for(const i of items)bits+=Math.max(0,i.reportSize||0)*Math.max(0,i.reportCount||0);
+      const id=r.reportId||0,prev=out.get(id);
+      if(!prev||bits>prev.bits)out.set(id,{items,bits});
+    }
+    ffbGatherReports(c.children,kind,out);
+  }
+  return out;
+}
+function ffbParsePidLayout(collections){
+  const layout={constantForce:null,effectOperation:null,setEffect:null,setCondition:null,deviceControl:null,deviceGain:null,blockFree:null,createNewEffect:null,blockLoad:null,pool:null};
+  ffbGatherReports(collections,'outputReports').forEach((r,id)=>{
+    const l=ffbParseReport(id,r.items),keys=Object.keys(l.fields).length,has=k=>k in l.fields;
+    if(has(FFB_PID.EFFECT_TYPE)){if(!layout.setEffect)layout.setEffect=l}
+    else if(has(FFB_PID.CP_OFFSET)&&has(FFB_PID.POS_COEFF)){if(!layout.setCondition)layout.setCondition=l}
+    else if(has(FFB_PID.EFFECT_OP)){
+      const f=l.fields[FFB_PID.EFFECT_OP];
+      if(!layout.effectOperation&&f.usages&&f.usages.indexOf(FFB_PID.OP_START)>=0&&has(FFB_PID.BLOCK))layout.effectOperation=l;
+    }
+    else if(has(FFB_PID.DEVICE_CONTROL)||[FFB_PID.DC_ENABLE,FFB_PID.DC_DISABLE,FFB_PID.DC_STOP_ALL,FFB_PID.DC_RESET].some(has)){if(!layout.deviceControl)layout.deviceControl=l}
+    else if(has(FFB_PID.DEVICE_GAIN)){if(!layout.deviceGain)layout.deviceGain=l}
+    else if(has(FFB_PID.MAGNITUDE)&&has(FFB_PID.BLOCK)){
+      const periodic=has(ffbPidU(0x72))||has(ffbPidU(0x6f))||has(ffbPidU(0x71));
+      if(!periodic&&(!layout.constantForce||keys<Object.keys(layout.constantForce.fields).length))layout.constantForce=l;
+    }
+    else if(keys===1&&has(FFB_PID.BLOCK)){if(!layout.blockFree)layout.blockFree=l}
+  });
+  ffbGatherReports(collections,'featureReports').forEach((r,id)=>{
+    const l=ffbParseReport(id,r.items),has=k=>k in l.fields;
+    if(has(FFB_PID.EFFECT_TYPE)){if(!layout.createNewEffect)layout.createNewEffect=l}
+    else if(has(FFB_PID.BLOCK_LOAD_STATUS)){if(!layout.blockLoad)layout.blockLoad=l}
+    else if(has(ffbPidU(0x80))||has(ffbPidU(0x83))){if(!layout.pool)layout.pool=l}
+  });
+  return layout.constantForce&&layout.effectOperation?layout:null;
+}
+function ffbWriteBits(data,bitOffset,bitSize,value){
+  const u=value<0?value+Math.pow(2,bitSize):value;
+  for(let i=0;i<bitSize;i++){
+    const pos=bitOffset+i,byte=pos>>3;if(byte>=data.length)break;
+    const mask=1<<(pos&7);
+    if(Math.floor(u/Math.pow(2,i))%2===1)data[byte]|=mask;else data[byte]&=~mask;
+  }
+}
+function ffbReadBits(data,bitOffset,bitSize,signed){
+  let u=0;
+  for(let i=0;i<bitSize;i++){const pos=bitOffset+i,byte=data[pos>>3];if(byte!==undefined&&((byte>>(pos&7))&1))u+=Math.pow(2,i)}
+  return signed&&bitSize>0&&u>=Math.pow(2,bitSize-1)?u-Math.pow(2,bitSize):u;
+}
+function ffbBuildReport(layout,values){
+  const data=new Uint8Array(Math.ceil(layout.bitLength/8));
+  for(const key in values){
+    const f=layout.fields[key],v=values[key];
+    if(!f||!Number.isFinite(v))continue;
+    ffbWriteBits(data,f.bitOffset,f.bitSize,ffbClamp(Math.round(v),f.min,f.max));
+  }
+  return {reportId:layout.reportId,data};
+}
+function ffbUnpack(layout,bytes){
+  const out={};for(const key in layout.fields){const f=layout.fields[key];out[key]=ffbReadBits(bytes,f.bitOffset,f.bitSize,f.signed)}return out;
+}
+function ffbSelectorValue(field,usage){const i=field&&field.usages?field.usages.indexOf(usage):-1;return i<0?null:field.min+i}
+function ffbSelectedUsage(field,raw){return field&&field.usages?field.usages[raw-field.min]:undefined}
+function ffbForceToRaw(field,force){
+  const f=Number.isFinite(force)?ffbClamp(force,-1,1):0;
+  if(field.min<0&&field.max>0)return f>=0?Math.round(f*field.max):Math.round(f*-field.min);
+  const mid=(field.min+field.max)/2;
+  return Math.round(mid+f*(field.max-field.min)/2);
+}
+function ffbBuildSetEffect(layout,block,effectType,profile){
+  const data=new Uint8Array(Math.ceil(layout.bitLength/8));
+  const put=(f,v)=>ffbWriteBits(data,f.bitOffset,f.bitSize,ffbClamp(Math.round(v),f.min,f.max));
+  const putRaw=(f,v)=>ffbWriteBits(data,f.bitOffset,f.bitSize,v);
+  const isAxisFlag=f=>(f.usage>>>16)===FFB_PAGE_DESKTOP&&f.bitSize===1;
+  const hasAxesMask=(FFB_PID.AXES_ENABLE in layout.fields)||layout.fieldList.some(isAxisFlag);
+  const hasExplicitX=layout.fieldList.some(f=>isAxisFlag(f)&&f.usage===FFB_DESKTOP_X);
+  const hasExplicitOrd1=layout.fieldList.some(f=>f.usage===FFB_ORDINAL_1);
+  let axisFlags=0,axisDirs=0,scalarDirs=0,primaryOrdWritten=false;
+  for(const f of layout.fieldList){
+    const page=f.usage>>>16;
+    if(f.usage===FFB_PID.BLOCK)put(f,block);
+    else if(f.usage===FFB_PID.EFFECT_TYPE){const v=ffbSelectorValue(f,effectType);put(f,v!==null?v:1)}
+    else if(f.usage===FFB_PID.DURATION)putRaw(f,f.bitSize>=16?0xffff:f.max);
+    else if(f.usage===FFB_PID.GAIN)put(f,f.max);
+    else if(f.usage===FFB_PID.TRIGGER)putRaw(f,0);
+    else if(f.usage===FFB_PID.AXES_ENABLE)put(f,1);
+    else if(f.usage===FFB_PID.DIRECTION_ENABLE)put(f,profile.directionEnable==='always'||!hasAxesMask?1:0);
+    else if(isAxisFlag(f)){
+      const enable=profile.axisFlags==='x'&&(hasExplicitX?f.usage===FFB_DESKTOP_X:axisFlags===0);
+      axisFlags++;put(f,enable?1:0);
+    }
+    else if(f.usage===FFB_PID.DIRECTION)put(f,scalarDirs++===0?f.min+(f.max-f.min)*.25:f.min);
+    else if(page===FFB_PAGE_ORDINAL||page===FFB_PAGE_DESKTOP){
+      const primary=hasExplicitOrd1?(f.usage===FFB_ORDINAL_1&&!primaryOrdWritten):(axisDirs===0);
+      if(primary&&f.usage===FFB_ORDINAL_1)primaryOrdWritten=true;
+      axisDirs++;put(f,primary?f.min+(f.max-f.min)*.25:f.min);
+    }
+  }
+  return {reportId:layout.reportId,data};
+}
+function ffbPidProfile(device){
+  if(device.vendorId===0x11ff)return {directionEnable:'always',axisFlags:'x',loopCount:1,resetSleep:30,createSettle:20};
+  if(device.vendorId===0x044f)return {directionEnable:'unless-axes',axisFlags:'x',loopCount:'max',resetSleep:60,createSettle:20};
+  return {directionEnable:'always',axisFlags:'none',loopCount:'max',resetSleep:60,createSettle:0};
+}
+function ffbSendOut(device,layout,values){const r=ffbBuildReport(layout,values);return device.sendReport(r.reportId,r.data)}
+async function ffbDeviceControl(device,layout,usage){
+  const rep=layout.deviceControl;if(!rep)return false;
+  const f=rep.fields[FFB_PID.DEVICE_CONTROL];
+  if(f){const v=ffbSelectorValue(f,usage);if(v===null)return false;await ffbSendOut(device,rep,{[FFB_PID.DEVICE_CONTROL]:v});return true}
+  if(!(usage in rep.fields))return false;
+  await ffbSendOut(device,rep,{[usage]:1});return true;
+}
+async function ffbAllocateBlock(device,layout,profile){
+  const create=layout.createNewEffect,load=layout.blockLoad;
+  if(!create||!load)return null;
+  const tf=create.fields[FFB_PID.EFFECT_TYPE],tv=ffbSelectorValue(tf,FFB_PID.CONSTANT);
+  if(tv===null)return null;
+  const c=ffbBuildReport(create,{[FFB_PID.EFFECT_TYPE]:tv,[FFB_PID.BYTE_COUNT]:0});
+  await device.sendFeatureReport(c.reportId,c.data);
+  if(profile.createSettle>0)await ffbSleep(profile.createSettle);
+  const statusField=load.fields[FFB_PID.BLOCK_LOAD_STATUS],indexField=load.fields[FFB_PID.BLOCK],indexMin=indexField?indexField.min:1;
+  const readOnce=async()=>{
+    const view=await device.receiveFeatureReport(load.reportId);
+    let bytes=new Uint8Array(view.buffer,view.byteOffset,view.byteLength);
+    if(load.reportId!==0&&bytes.length>Math.ceil(load.bitLength/8)&&bytes[0]===load.reportId)bytes=bytes.subarray(1);
+    const got=ffbUnpack(load,bytes),raw=got[FFB_PID.BLOCK_LOAD_STATUS];
+    const status=statusField?ffbSelectedUsage(statusField,raw===undefined?0:raw):FFB_PID.BLOCK_LOAD_SUCCESS;
+    return {status:status===undefined?null:status,index:got[FFB_PID.BLOCK]};
+  };
+  let blank=false;
+  for(let attempt=0;attempt<3;attempt++){
+    const r=await readOnce();
+    if(r.status===FFB_PID.BLOCK_LOAD_FULL)throw new Error('Kein freier Effekt-Speicher im Lenkrad');
+    if(r.status===FFB_PID.BLOCK_LOAD_ERROR)throw new Error('Das Lenkrad hat den Force-Feedback-Effekt abgelehnt');
+    if(r.status===FFB_PID.BLOCK_LOAD_SUCCESS){
+      if(r.index===undefined)return null;
+      if(r.index>0)return r.index;
+      if(!(statusField&&indexMin<=0))return null;
+      await ffbSleep(20);
+      const again=await readOnce();
+      return again.status===FFB_PID.BLOCK_LOAD_SUCCESS&&again.index>0?again.index:0;
+    }
+    if(r.status===null){
+      if(r.index!==undefined&&r.index>0)return r.index;
+      blank=true;if(attempt<2)await ffbSleep(20);continue;
+    }
+    if(attempt<2)await ffbSleep(20);
+  }
+  if(blank)return null;
+  throw new Error('Das Lenkrad hat den Effekt nicht bestätigt');
+}
+async function ffbSetupPid(device){
+  const layout=ffbParsePidLayout(device.collections);
+  if(!layout)throw new Error('Dieses Gerät bietet kein HID-PID-Force-Feedback');
+  const profile=ffbPidProfile(device);
+  const mag=layout.constantForce.fields[FFB_PID.MAGNITUDE];
+  const opField=layout.effectOperation.fields[FFB_PID.EFFECT_OP];
+  const start=ffbSelectorValue(opField,FFB_PID.OP_START);
+  if(!mag||start===null)throw new Error('Die Force-Feedback-Berichte dieses Lenkrads sind unbrauchbar');
+  if(!device.opened)await device.open();
+  let actuators=false,allocated=null;
+  try{
+    if(await ffbDeviceControl(device,layout,FFB_PID.DC_RESET))await ffbSleep(profile.resetSleep);
+    await ffbDeviceControl(device,layout,FFB_PID.DC_STOP_ALL);
+    actuators=true;await ffbDeviceControl(device,layout,FFB_PID.DC_ENABLE);
+    if(layout.pool)await ffbBestEffort(()=>device.receiveFeatureReport(layout.pool.reportId));
+    if(layout.deviceGain){const g=layout.deviceGain.fields[FFB_PID.DEVICE_GAIN];if(g)await ffbSendOut(device,layout.deviceGain,{[FFB_PID.DEVICE_GAIN]:g.max})}
+    let blockIndex=await ffbAllocateBlock(device,layout,profile);
+    if(blockIndex===null)blockIndex=1;
+    allocated=blockIndex;
+    if(layout.setEffect){const r=ffbBuildSetEffect(layout.setEffect,blockIndex,FFB_PID.CONSTANT,profile);await device.sendReport(r.reportId,r.data)}
+    await ffbSendOut(device,layout.constantForce,{[FFB_PID.BLOCK]:blockIndex,[FFB_PID.MAGNITUDE]:ffbForceToRaw(mag,0)});
+    const loops=layout.effectOperation.fields[FFB_PID.LOOP_COUNT];
+    const loopValue=loops?(profile.loopCount==='max'?Math.min(255,loops.max):ffbClamp(1,loops.min,loops.max)):0;
+    await ffbSendOut(device,layout.effectOperation,{[FFB_PID.BLOCK]:blockIndex,[FFB_PID.EFFECT_OP]:start,[FFB_PID.LOOP_COUNT]:loopValue});
+    return {kind:'pid',device,layout,profile,block:blockIndex,magField:mag};
+  }catch(err){
+    if(allocated!==null&&layout.blockFree)await ffbBestEffort(()=>ffbSendOut(device,layout.blockFree,{[FFB_PID.BLOCK]:allocated}));
+    if(actuators){
+      await ffbBestEffort(()=>ffbDeviceControl(device,layout,FFB_PID.DC_STOP_ALL));
+      await ffbBestEffort(()=>ffbDeviceControl(device,layout,FFB_PID.DC_DISABLE));
+    }
+    throw err;
+  }
+}
+function ffbPidStopReports(s){
+  const L=s.layout,out=[];
+  if(L.constantForce&&s.magField)out.push(ffbBuildReport(L.constantForce,{[FFB_PID.BLOCK]:s.block,[FFB_PID.MAGNITUDE]:ffbForceToRaw(s.magField,0)}));
+  const op=L.effectOperation.fields[FFB_PID.EFFECT_OP],stop=op?ffbSelectorValue(op,FFB_PID.OP_STOP):null;
+  if(stop!==null)out.push(ffbBuildReport(L.effectOperation,{[FFB_PID.BLOCK]:s.block,[FFB_PID.EFFECT_OP]:stop}));
+  if(L.blockFree)out.push(ffbBuildReport(L.blockFree,{[FFB_PID.BLOCK]:s.block}));
+  if(L.deviceControl){
+    const rep=L.deviceControl,f=rep.fields[FFB_PID.DEVICE_CONTROL];
+    for(const u of [FFB_PID.DC_STOP_ALL,FFB_PID.DC_DISABLE]){
+      if(f){const v=ffbSelectorValue(f,u);if(v!==null)out.push(ffbBuildReport(rep,{[FFB_PID.DEVICE_CONTROL]:v}))}
+      else if(u in rep.fields)out.push(ffbBuildReport(rep,{[u]:1}));
+    }
+  }
+  return out;
+}
+function ffbStopPid(s,device,emergency){
+  const reports=ffbPidStopReports(s);
+  if(emergency){
+    for(const r of reports){try{const p=device.sendReport(r.reportId,r.data);if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+    if(device.opened){try{const p=device.close();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+    return Promise.resolve();
+  }
+  return (async()=>{for(const r of reports){try{await device.sendReport(r.reportId,r.data)}catch(e){}}try{if(device.opened)await device.close()}catch(e){}})();
+}
+
+/* --- Klassische Logitech-Lenkräder (hid-lg4ff) --- */
+const FFB_LOGITECH={0xc299:'Logitech G25',0xc29b:'Logitech G27',0xc29a:'Logitech Driving Force GT',0xc24f:'Logitech G29',0xc266:'Logitech G923 (PlayStation, PC-Modus)'};
+function ffbLogitechModel(device){return device&&device.vendorId===0x046d&&FFB_LOGITECH[device.productId]?FFB_LOGITECH[device.productId]:null}
+function ffbLogiReport(collections){
+  const map=ffbGatherReports((collections||[]).filter(c=>c.usagePage===0x01),'outputReports');
+  for(const [id,r] of map){if(r.bits>=56)return {reportId:id,bytes:Math.ceil(r.bits/8)}}
+  return null;
+}
+function ffbLogiForce(level){return level===128?[0x13,0,0,0,0,0,0]:[0x11,0x08,level,0x80,0,0,0]}
+function ffbLogiAutocenterOff(){return [[0xf5,0,0,0,0,0,0]]}
+function ffbLogiAutocenterOn(){return [[0xfe,0x0d,0x07,0x07,0xff,0,0],[0x14,0,0,0,0,0,0]]}
+async function ffbSetupLogitech(device,modelName){
+  const rep=ffbLogiReport(device.collections);
+  if(!rep)throw new Error('Dieses Lenkrad-Interface hat keinen Force-Feedback-Ausgang');
+  const send=bytes=>{const data=new Uint8Array(rep.bytes);for(let i=0;i<bytes.length&&i<data.length;i++)data[i]=bytes[i]&0xff;return device.sendReport(rep.reportId,data)};
+  if(!device.opened)await device.open();
+  let off=false;
+  try{
+    for(const b of ffbLogiAutocenterOff())await send(b);
+    off=true;
+    return {kind:'logitech',device,modelName,reportId:rep.reportId,reportBytes:rep.bytes,magField:{min:0,max:255,signed:false},block:0};
+  }catch(err){
+    if(off)for(const b of ffbLogiAutocenterOn())await ffbBestEffort(()=>send(b));
+    throw err;
+  }
+}
+function ffbLogiSend(s,bytes){
+  const data=new Uint8Array(s.reportBytes);for(let i=0;i<bytes.length&&i<data.length;i++)data[i]=bytes[i]&0xff;
+  return s.device.sendReport(s.reportId,data);
+}
+function ffbStopLogitech(s,device,emergency){
+  const cmds=[ffbLogiForce(128)].concat(ffbLogiAutocenterOn());
+  if(emergency){
+    for(const b of cmds){try{const p=ffbLogiSend(s,b);if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+    if(device.opened){try{const p=device.close();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+    return Promise.resolve();
+  }
+  return (async()=>{for(const b of cmds){try{await ffbLogiSend(s,b)}catch(e){}}try{if(device.opened)await device.close()}catch(e){}})();
+}
+
+/* --- Verbindung, Kraft-Streaming und Sicherheits-Abschaltung --- */
+const hidFfb={supported:typeof navigator!=='undefined'&&!!navigator.hid,connecting:false,session:null,device:null,deviceName:'',message:'',target:0,lastRaw:null,lastSendAt:0,busy:false,fail:0,timer:null,urgent:false};
+const ffbDyn={prevSt:0,impact:0,impactT:0,impactSign:1,noise:0,lastDrive:0};
+function ffbDeviceLabel(d){
+  try{const n=(d.productName||'').trim();if(n)return n.replace(/[<>&"]/g,'').slice(0,60)}catch(e){}
+  try{return 'HID-Gerät '+Number(d.vendorId||0).toString(16).padStart(4,'0')+':'+Number(d.productId||0).toString(16).padStart(4,'0')}catch(e){return 'HID-Gerät'}
+}
+function ffbPump(){
+  const s=hidFfb.session;
+  if(!s||hidFfb.busy)return;
+  const now=performance.now();
+  const wait=hidFfb.urgent?0:Math.max(0,2-(now-(hidFfb.lastSendAt||0)));
+  if(wait>0){if(!hidFfb.timer)hidFfb.timer=setTimeout(()=>{hidFfb.timer=null;ffbPump()},Math.ceil(wait));return}
+  const force=ffbClamp(wheelFfbOn?hidFfb.target:0,-1,1);
+  let raw;
+  if(s.kind==='pid')raw=ffbForceToRaw(s.magField,force);
+  else{
+    let level=Math.round(128+force*127);
+    if(Math.abs(force)<.004)level=128;
+    else if(level===128)level=force>0?129:127;
+    raw=ffbClamp(level,1,255);
+  }
+  const idleRaw=s.kind==='pid'?ffbForceToRaw(s.magField,0):128;
+  if(!hidFfb.urgent&&hidFfb.lastRaw===raw&&(raw===idleRaw||now-(hidFfb.lastSendAt||0)<250))return;
+  let p;
+  try{
+    if(s.kind==='pid'){
+      const r=ffbBuildReport(s.layout.constantForce,{[FFB_PID.BLOCK]:s.block,[FFB_PID.MAGNITUDE]:raw});
+      p=s.device.sendReport(r.reportId,r.data);
+    }else p=ffbLogiSend(s,ffbLogiForce(raw));
+  }catch(err){p=Promise.reject(err)}
+  hidFfb.busy=true;hidFfb.lastSendAt=now;
+  Promise.resolve(p).then(()=>{
+    if(hidFfb.session!==s)return;
+    hidFfb.busy=false;hidFfb.fail=0;hidFfb.lastRaw=raw;hidFfb.urgent=false;
+  }).catch(()=>{
+    if(hidFfb.session!==s)return;
+    hidFfb.busy=false;hidFfb.fail++;
+    if(hidFfb.fail>=3){
+      hidFfb.message='Das Lenkrad hat Force Feedback abgelehnt oder ist getrennt.';
+      ffbReleaseSession(true,true);
+    }else if(!hidFfb.timer){hidFfb.timer=setTimeout(()=>{hidFfb.timer=null;ffbPump()},90)}
+  });
+}
+function ffbReleaseSession(emergency,keepMessage){
+  const s=hidFfb.session,dev=hidFfb.device;
+  hidFfb.session=null;hidFfb.device=null;hidFfb.deviceName='';hidFfb.target=0;hidFfb.busy=false;hidFfb.lastRaw=null;hidFfb.fail=0;hidFfb.urgent=false;
+  if(hidFfb.timer){clearTimeout(hidFfb.timer);hidFfb.timer=null}
+  ffbHapticStop();
+  if(!keepMessage)hidFfb.message='';
+  if(!s)return Promise.resolve();
+  if(s.kind==='pid')return ffbStopPid(s,dev,emergency);
+  return ffbStopLogitech(s,dev,emergency);
+}
+async function ffbTryDevice(device){
+  let firstErr=null;
+  try{return await ffbSetupPid(device)}catch(e){firstErr=e}
+  const logi=ffbLogitechModel(device);
+  if(logi){
+    try{return await ffbSetupLogitech(device,logi)}catch(e){firstErr=e}
+  }else if(device.vendorId===0x046d&&firstErr&&/HID-PID/.test(String(firstErr.message))){
+    firstErr=new Error('Dieses Logitech-Modell spricht kein unterstütztes WebHID-Force-Feedback (unterstützt: G25, G27, DFGT, G29, G923 PlayStation im PC-Modus)');
+  }
+  try{if(device.opened)await device.close()}catch(e){}
+  hidFfb.message=String(firstErr&&firstErr.message||'Force Feedback nicht verfügbar');
+  return null;
+}
+async function ffbConnectFromList(list){
+  if(!wheelFfbOn||hidFfb.connecting||hidFfb.session||!list||!list.length)return false;
+  if(document.visibilityState==='hidden')return false;
+  hidFfb.connecting=true;
+  let session=null,chosen=null;
+  for(const d of list){
+    if(!d)continue;
+    const s=await ffbTryDevice(d);
+    if(s){session=s;chosen=d;break}
+  }
+  hidFfb.connecting=false;
+  if(!session)return false;
+  hidFfb.session=session;hidFfb.device=chosen;hidFfb.deviceName=ffbDeviceLabel(chosen);
+  hidFfb.target=0;hidFfb.lastRaw=null;hidFfb.lastSendAt=0;hidFfb.fail=0;hidFfb.busy=false;hidFfb.urgent=true;hidFfb.message='';
+  ffbPump();
+  if(document.getElementById('wheelFfbInfo')&&typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+  return true;
+}
+async function wheelFfbAutoConnect(){
+  if(!wheelFfbOn||!hidFfb.supported||hidFfb.session||hidFfb.connecting)return;
+  if(window.isSecureContext===false||document.visibilityState==='hidden')return;
+  try{
+    const list=await navigator.hid.getDevices();
+    if(list&&list.length)await ffbConnectFromList(list);
+  }catch(e){}
+}
+function ffbHidDisconnected(e){
+  const s=hidFfb.session;
+  if(!s||e.device!==s.device)return;
+  hidFfb.session=null;hidFfb.device=null;hidFfb.deviceName='';hidFfb.target=0;hidFfb.busy=false;hidFfb.lastRaw=null;hidFfb.message='Lenkrad wurde getrennt.';
+  ffbHapticStop();
+  if(document.getElementById('wheelFfbInfo')&&typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+}
+
+/* --- Kraft aus der Fahrphysik --- */
+function wheelFfbImpact(strength,side){
+  if(!wheelFfbOn)return;
+  const s=Math.max(0,Math.min(1,Number(strength)||0));
+  if(s<=0)return;
+  if(s>=ffbDyn.impact*.75){ffbDyn.impact=s;ffbDyn.impactT=0;ffbDyn.impactSign=side<0?-1:1}
+}
+function wheelFfbIdle(){
+  ffbDyn.lastDrive=performance.now();
+  if(hidFfb.target!==0){hidFfb.target=0;if(hidFfb.session){hidFfb.urgent=true;ffbPump()}}
+  ffbHapticStop();
+}
+function wheelFfbDrive(dt,d){
+  ffbDyn.lastDrive=performance.now();
+  if(!wheelFfbOn||!d||!d.play||document.visibilityState==='hidden'){
+    wheelFfbIdle();ffbDyn.prevSt=d&&Number.isFinite(d.st)?d.st:0;return;
+  }
+  const strength=wheelFfbStrength;
+  const sp=Math.max(0,d.sp||0),vf=Number.isFinite(d.vf)?d.vf:0,turn=Number.isFinite(d.turn)?d.turn:0;
+  const st=Number.isFinite(d.st)?d.st:0,slipN=Number.isFinite(d.slipN)?d.slipN:0,vr=Number.isFinite(d.vr)?d.vr:0;
+  const speedRatio=Math.min(1,sp/520),rough=Number.isFinite(d.rough)?d.rough:1;
+  if(d.airborne){
+    ffbDyn.prevSt=st;if(hidFfb.target!==0){hidFfb.target=0;if(hidFfb.session){hidFfb.urgent=true;ffbPump()}}ffbHapticStop();return;
+  }
+  /* Rückstellmoment: Querkraft vorn (Tempo x Gierrate), bei Schlupf schwächer. */
+  const align=ffbClamp(vf*turn/210,-1,1)*ffbClamp(1-.5*slipN,.35,1);
+  /* Dämpfung gegen die Lenkbewegung. */
+  const stVel=ffbClamp((st-ffbDyn.prevSt)/Math.max(dt||.016,.001),-20,20);
+  ffbDyn.prevSt=st;
+  const damp=ffbClamp(stVel*.10,-.28,.28);
+  /* Untergrund: Asphalt ruhig, Schotter/Schnee rauer, abseits der Strecke am stärksten. */
+  const surf=d.isOffroad?(.11+.5*speedRatio)*rough:(.028+.085*speedRatio)*rough;
+  ffbDyn.noise+=dt*Math.min(120,26+sp*.26);
+  const wobble=Math.sin(ffbDyn.noise)*.6+Math.sin(ffbDyn.noise*1.73+1.1)*.4;
+  /* Gripverlust, Drift und Handbremse rütteln. */
+  const slide=ffbClamp((Math.abs(vr)-32)/150,0,1)*(sp>35?1:0);
+  const slideAmp=slide*.24+((d.hb&&sp>18)?.16:0);
+  /* Einschlag: kurzer, abklingender Impuls. */
+  let kick=0;
+  if(ffbDyn.impact>.002){
+    ffbDyn.impactT+=dt;ffbDyn.impact*=Math.exp(-dt*9);
+    kick=ffbDyn.impact*Math.cos(ffbDyn.impactT*55)*ffbDyn.impactSign;
+  }
+  const vib=wobble*surf+(Math.random()*2-1)*slideAmp;
+  hidFfb.target=ffbClamp((align+damp+vib+kick)*strength,-1,1);
+  if(hidFfb.session)ffbPump();
+  if(!hidFfb.session){
+    const weak=ffbClamp(((0.04+0.15*speedRatio)*rough+slide*.55+((d.hb&&sp>18)?.25:0)+Math.abs(kick)*.7),0,1);
+    const strong=ffbClamp((d.isOffroad?(.25+.5*speedRatio):(.05*speedRatio))*rough+slide*.5+Math.abs(kick)*.85,0,1);
+    ffbHapticTick(weak,strong);
+  }else ffbHapticStop();
+}
+function ffbEscHtml(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function wheelFfbInfoText(){
+  let t;
+  if(hidFfb.session)t='Force Feedback aktiv: '+hidFfb.deviceName+(hidFfb.session.kind==='pid'?' (HID PID)':' (Logitech)')+'.';
+  else if(hidFfb.connecting)t='Lenkrad wird verbunden …';
+  else if(hidFfb.message)t=hidFfb.message;
+  else if(!hidFfb.supported||window.isSecureContext===false)t='WebHID für echtes Force Feedback ist hier nicht verfügbar (Chrome/Edge, https). Rumble über Gamepad-Haptik läuft, wenn das Lenkrad sie anbietet.';
+  else if(wheelActive)t='Kein WebHID-Lenkrad verbunden. Rumble-Feedback läuft über die Gamepad-Haptik, falls das Lenkrad sie unterstützt.';
+  else t='Lenkrad anschließen und „🔌 Lenkrad verbinden“ wählen. Unterstützt HID-PID-Basen (z. B. MOZA, Simucube, Simagic, Asetek, PXN) und Logitech G25/G27/DFGT/G29/G923 (PlayStation, PC-Modus).';
+  return ffbEscHtml(t);
+}
+window.toggleWheelFfb=function(){
+  wheelFfbOn=!wheelFfbOn;
+  try{localStorage.setItem('rallyWheelFfb',wheelFfbOn?'1':'0')}catch(e){}
+  if(!wheelFfbOn){ffbReleaseSession(false,false);hidFfb.target=0}
+  else{
+    hidFfb.message='';
+    if(wheelFfbStrength<=0)wheelFfbStrength=.7;
+    wheelFfbAutoConnect();
+  }
+  if(typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+window.setWheelFfbStrength=function(v){
+  const n=Number(v);
+  if(Number.isFinite(n))wheelFfbStrength=Math.max(0,Math.min(1,n/100));
+  try{localStorage.setItem('rallyWheelFfbStrength',String(wheelFfbStrength))}catch(e){}
+  const el=document.getElementById('wheelFfbVal');if(el)el.textContent=Math.round(wheelFfbStrength*100)+' %';
+};
+window.wheelFfbConnect=async function(){
+  if(hidFfb.session){await ffbReleaseSession(false,false);if(document.getElementById('wheelFfbInfo')&&typeof window.openGameplaySettings==='function')window.openGameplaySettings();return}
+  if(!hidFfb.supported||window.isSecureContext===false){
+    hidFfb.message='WebHID ist in diesem Browser nicht verfügbar. Nutze Chrome oder Edge über https und öffne die Seite direkt (nicht im iframe).';
+    if(document.getElementById('wheelFfbInfo')&&typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+    return;
+  }
+  if(!wheelFfbOn){wheelFfbOn=true;try{localStorage.setItem('rallyWheelFfb','1')}catch(e){}}
+  hidFfb.message='';
+  try{
+    const filters=[{usagePage:0x01,usage:0x04},{usagePage:0x01,usage:0x05},{usagePage:0x01,usage:0x08},{usagePage:0x0f}];
+    for(const pid in FFB_LOGITECH)filters.push({vendorId:0x046d,productId:Number(pid)});
+    const list=await navigator.hid.requestDevice({filters});
+    if(list&&list.length){
+      hidFfb.message='';
+      const ok=await ffbConnectFromList(list);
+      if(!ok&&!hidFfb.message)hidFfb.message='Dieses Gerät unterstützt kein Force Feedback.';
+    }
+  }catch(e){
+    const n=String(e&&e.name||'');
+    if(n!=='NotFoundError'&&n!=='AbortError')hidFfb.message='Force Feedback nicht verfügbar: '+(n==='SecurityError'?'WebHID ist in diesem Frame nicht erlaubt – Seite direkt in Chrome/Edge öffnen.':String(e&&e.message||e));
+  }
+  if(document.getElementById('wheelFfbInfo')&&typeof window.openGameplaySettings==='function')window.openGameplaySettings();
+};
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){ffbReleaseSession(true,false)}
+  else if(wheelFfbOn)wheelFfbAutoConnect();
+});
+addEventListener('pagehide',()=>{ffbReleaseSession(true,false)});
+if(hidFfb.supported){
+  try{
+    if(navigator.hid.addEventListener){
+      navigator.hid.addEventListener('disconnect',ffbHidDisconnected);
+      navigator.hid.addEventListener('connect',()=>{if(wheelFfbOn&&!hidFfb.session)wheelFfbAutoConnect()});
+    }
+  }catch(e){}
+  setTimeout(()=>{try{wheelFfbAutoConnect()}catch(e){}},900);
+}
+/* Sicherung: Liefert die Simulation keine Kraft mehr (Hänger, Tab im Hintergrund),
+   geht das Lenkrad sofort auf 0. Gleichzeitig hält der Takt die letzte Kraft wach. */
+setInterval(()=>{
+  if(!hidFfb.session)return;
+  if(performance.now()-ffbDyn.lastDrive>700){
+    if(hidFfb.target!==0){hidFfb.target=0;hidFfb.urgent=true}
+    ffbHapticStop();
+  }
+  try{ffbPump()}catch(e){}
+},200);
 addEventListener('keydown',e=>{
   if(e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName))return;
   /* Naechste Taste fuer die Tastenbelegung aufnehmen. */
@@ -8077,6 +8689,14 @@ window.openGameplaySettings=function(){
         '<button class="btn sm sec" onclick="window.toggleWheelSwap()">🔁 Pedale tauschen</button>'+
         '<button class="btn sm sec" onclick="window.openPadTest()">🎮 Geräte-Test</button>'+
       '</div>'+
+      '<label style="'+lab+'">💪 Force Feedback: <b id="wheelFfbLabel">'+(wheelFfbOn?'An':'Aus')+'</b></label>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+        '<button class="btn sm '+(wheelFfbOn?'':'sec')+'" onclick="window.toggleWheelFfb()">💪 Force Feedback: '+(wheelFfbOn?'An':'Aus')+'</button>'+
+        '<button class="btn sm sec" onclick="window.wheelFfbConnect()">'+(hidFfb.session?'🔌 Trennen':'🔌 Lenkrad verbinden')+'</button>'+
+      '</div>'+
+      '<label style="'+lab+'">Stärke: <b id="wheelFfbVal">'+Math.round(wheelFfbStrength*100)+' %</b></label>'+
+      '<input type="range" min="0" max="100" step="5" value="'+Math.round(wheelFfbStrength*100)+'" style="width:100%" oninput="window.setWheelFfbStrength(this.value)">'+
+      '<p style="'+hint+'" id="wheelFfbInfo">'+wheelFfbInfoText()+'</p>'+
       '<label style="'+lab+'">⌨️ Tastenbelegung</label>'+
       '<p style="'+hint+'">Aktion wählen, dann eine Taste drücken. Esc bricht ab. Handbremse, Rückwärtsgang und Overboost lassen sich auch mit einer Taste an Controller oder Lenkrad belegen.</p>'+
       '<div id="bindList" style="max-width:560px">'+bindRowsHtml()+'</div>'+
@@ -12195,7 +12815,7 @@ let simDt=1/60;
 function update(dt){
   simDt=dt;
   pauseBtnTick();
-  if(paused)return;
+  if(paused){wheelFfbIdle();return;}
   if((pitApproach||pitHudOn)&&state!=='play'&&state!=='pitstop'&&state!=='loading'){pitApproach=null;pitSnap=null;hidePitHud()}
   /* Pause, Neustart oder Menü beenden die Vorschau: Flag lösen, damit ein
      späterer echter Stopp nicht darin hängen bleibt. */
@@ -12206,6 +12826,7 @@ function update(dt){
   {const io=state==='intro';if(io!==introHudOffCls){introHudOffCls=io;document.body.classList.toggle('intro-hud-off',io)}}
   {const dm=state==='menu';if(dm!==mmDemoCls){mmDemoCls=dm;document.body.classList.toggle('mm-demo',dm)}}
   pollGamepad(dt);
+  if(state!=='play')wheelFfbIdle();
   edgeScrollTick(dt);
   guideTipsTick();
   howtoTick();
@@ -12528,6 +13149,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
       if(car.z<=0){
         car.z=0;car.vz=0;car.vRs=vR;
         sndEvent('land');
+        try{wheelFfbImpact(.22,0);}catch(e){}
         for(let i=0;i<10;i++){
           fx.push({x:car.x+(Math.random()-.5)*24,y:car.y+(Math.random()-.5)*24,vx:(Math.random()-.5)*90,vy:(Math.random()-.5)*90,col:'rgba(210,190,150,.65)',sz:4+Math.random()*4,life:0.32});
         }
@@ -12646,6 +13268,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
       car.hp = Math.max(0, car.hp - scrapeDmg);
       if(raceStats)raceStats.scrapes++;
       sndEvent('scrape');
+      try{wheelFfbImpact(Math.min(.35,.08+impactSpd/320),hitSide);}catch(e){}
       /* Leichtes Schrammen: kein Blitz, aber ein kurzer Ruck und Funken. */
       try{if(typeof window.rallyScrapeFx==='function')window.rallyScrapeFx(car.x,car.y,hitSide)}
       catch(e){}
@@ -12663,6 +13286,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     car.hp = Math.max(0, car.hp - dmg);
     if(raceStats)raceStats.crashes++;
     sndEvent('crash',dmg);
+    try{wheelFfbImpact(Math.min(1,.28+impactSpd/420),hitSide);}catch(e){}
     /* Aufprall sichtbar machen: Staub und Funken am Einschlagpunkt, roter
        Randblitz, Kamera-Ruck und Karosserie-Stoß. Kein Text mit Schaden oder
        Verursacher – die Wirkung soll die Rückmeldung tragen. */
@@ -12843,6 +13467,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
         if(spdNow>22){
           const sd=_hyp(softHit.dx,softHit.dy)||1;
           sndEvent('crash',Math.max(4,Math.round(spdNow/12)));
+          try{wheelFfbImpact(Math.min(.45,.1+spdNow/320),0);}catch(e){}
           try{if(typeof window.rallyCrashFx==='function')window.rallyCrashFx(softHit.px,softHit.py,Math.min(240,spdNow),false,0)}catch(e){}
           crashDebris(softHit.px,softHit.py,softHit.dx/sd,softHit.dy/sd,Math.min(spdNow,200),false);
           if(spdNow>70)crashFlash(.15+(spdNow-70)/450);
@@ -12901,6 +13526,7 @@ brake=Math.max(actionDown('brake')?1:0,padInput.brake);
     pL={x:lx,y:ly};pR={x:qx,y:qy};
   }else pL=pR=null;
 
+  try{wheelFfbDrive(dt,{play,sp,vf,turn,st:car.st,slipN,slipAbs,vr,isOffroad,airborne,hb,rough:BI.asphalt ? .45 : BI.ice ? .7 : 1});}catch(e){}
   sfx(sp,Math.abs(vr),gas,{r:sp/(405*SPD_K*st.topSpd/st.aeroDrag),off:isOffroad,air:airborne,hp:car.hp,cave:!!(pts[idx]&&pts[idx].cv),lat:vr});
   /* v172: Vorbeiflug-Whoosh – ein kurzer, gepannter Impuls pro ~36 m Strecke.
      Der Takt kommt aus der Streckenposition, weil die Props selbst keine
