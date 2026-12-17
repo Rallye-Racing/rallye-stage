@@ -6033,15 +6033,36 @@ function genTrack(){
       for(let j=0;j<count;j++){
         const ii=Math.max(n.s+1,Math.min(n.e-1,Math.round(mid+(j-(count-1)*.5)*3.2/STEP)));
         const q=pts[ii];if(!q||q.cv)continue;
-        const off=HW+15+Math.random()*25;
+        const off=HW+19+Math.random()*22;
         const x=q.x-Math.sin(q.h)*side*off,z=q.y+Math.cos(q.h)*side*off;
         if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
         people.push({x,z,along:(ii-mid)*STEP,off,seed:Math.random(),ph:q.h});
       }
       if(people.length<4)continue;
-      rallyCrowdSpots.push({roadside:true,px:mp.x,py:mp.y,x:people[0].x,z:people[0].z,h:mp.h,side,people,banner:false});
+      rallyCrowdSpots.push({roadside:true,barrier:true,px:mp.x,py:mp.y,x:people[0].x,z:people[0].z,h:mp.h,side,people,banner:false});
       rallyClearZones.push({x:mp.x,z:mp.y,h:mp.h,side,half:64,min:HW+2,max:HW+230});
     }
+  }
+  /* Zuschauer hinter den Absperrungen an der Außenseite scharfer Kurven. */
+  for(const n of notes){
+    if(!n.isTight||!n.dir||n.chic)continue;
+    if(Math.random()>.8)continue;
+    const side=-n.dir;
+    if(BI.sea&&side===seaSd)continue;
+    const mid=Math.round((n.s+n.e)*.5),mp=pts[mid];if(!mp||mp.cv)continue;
+    const people=[],count=8+(Math.random()*7|0);
+    for(let j=0;j<count;j++){
+      const ii=Math.max(n.s+1,Math.min(n.e-1,Math.round(mid+(j-(count-1)*.5)*3.4/STEP)));
+      const q=pts[ii];if(!q||q.cv)continue;
+      const edge=roadHalfWidth(ii,side)*ribbonScale(ii,side);
+      const off=edge+19+Math.random()*20;
+      const x=q.x-Math.sin(q.h)*side*off,z=q.y+Math.cos(q.h)*side*off;
+      if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
+      people.push({x,z,along:(ii-mid)*STEP,off,seed:Math.random(),ph:q.h});
+    }
+    if(people.length<4)continue;
+    rallyCrowdSpots.push({roadside:true,px:mp.x,py:mp.y,x:people[0].x,z:people[0].z,h:mp.h,side,people,banner:false});
+    rallyClearZones.push({x:mp.x,z:mp.y,h:mp.h,side,half:60,min:HW+36,max:HW+230});
   }
   // Breite Werbetafeln auf Stelzen wurden entfernt. Die Strecke erhält stattdessen
   // schmale, vertikale Sponsor-Fahnen unmittelbar am sicheren äußeren Straßenrand.
@@ -20263,7 +20284,7 @@ function addRallyCrowds(){
   }
 
   /* Absperrung direkt vor den Zuschauer-Gruppen am Fahrbahnrand. */
-  const edgeZones=groups.filter(g=>g.roadside);
+  const edgeZones=groups.filter(g=>g.roadside&&g.barrier);
   if(edgeZones.length){
     const rimData=[];
     for(const g of edgeZones){
@@ -20600,32 +20621,76 @@ function updateRallyCrowdAnimation(){
       if(r.elR)r.elR.rotation.x=-(.85+.2*Math.max(0,-legSw))*rk;
       changed=true;continue;
     }
-    /* near: 0..1 je naeher am Auto, act: Grundlebendigkeit auch in der Ferne */
-    const near=far?0:1-sm(95,330,d),act=far?0:.45+.55*near,exc=near*rush;
-    const ph=now+sd*40;
-    const breathe=far?0:Math.sin(ph*1.9)*.016*act;
-    const lean=far?0:Math.sin(ph*1.25)*.08*act+Math.sin(ph*2.9+sd*7)*.035*exc;
-    const shuf=far?0:Math.sin(now*.37+sd*31)*4.5*act;                  // Schritt am Absperrband entlang
-    const bob=far?0:Math.sin(ph*2.3)*.45*act;
+    /* near: 0..1 je naeher am Auto, act: Grundlebendigkeit, cheer: Jubel-Laune. */
+    const near=far?0:1-sm(95,330,d);
+    const act=far?0:.45+.55*near;
+    const cheer=far?0:Math.min(1,near*(.5+.55*rush)+near*near*.2);
+    const ph=now+sd*40,p0=sd*43+r.x*.019+r.z*.013,t=now;
+    /* Vier Typen: Klatscher, Beidarm-Winker, Einarm-Winker, Jubel-Springer. */
+    const style=sd<.30?0:sd<.62?1:sd<.82?2:3;
+    const hopK=style===3?cheer:(style===1?.22*cheer:0);
+    const hop=far?0:Math.abs(Math.sin(t*(4.6+sd*1.4)+p0))*2.2*hopK;
+    const bounce=far?0:Math.abs(Math.sin(t*(3.3+sd*.9)+p0))*.55*cheer;
+    const breathe=far?0:Math.sin(ph*1.9)*.014*act;
+    const sway=far?0:Math.sin(t*1.15+p0)*.045*act+Math.sin(t*2.6+p0*1.7)*.025*cheer;
+    const shuf=far?0:Math.sin(t*.42+sd*31)*2.4*act;                  // kleiner Schritt am Absperrband entlang
+    const bob=far?0:Math.sin(ph*2.3)*.35*act+bounce+hop;
     const ch=Math.cos(r.h),sh=Math.sin(r.h),px=bx+ch*shuf,pz=bz+sh*shuf,yy=groundYAt(r,px,pz)+bob;
-    fig.position.set(px,yy,pz);fig.rotation.set(0,r.curYaw,lean*.04);
+    fig.position.set(px,yy,pz);fig.rotation.set(sway*.35,r.curYaw,sway);
     fig.scale.set(sc,sc*(1+breathe),sc);
-    /* Arme, Beine und Oberkoerper bewegen die GLB-Gelenke: Wippen, Winken und
-       Jubeln, damit die Zuschauer nicht wie feste Statuen wirken. */
+    /* Arme, Beine und Oberkoerper bewegen die GLB-Gelenke: Klatschen, Winken,
+       Jubeln und Hüpfen, je nach Zuschauer-Typ und Nähe zum Auto. */
     if(r.body){
-      const step=Math.sin(now*(2.4+sd*.7)+sd*20)*act;
-      const waveL=Math.sin(now*4.6+sd*9+r.x*.05),waveR=Math.sin(now*4.1+sd*13+r.x*.05+1.7);
-      const raiseL=Math.max(0,waveL)*exc*(sd>.3?1:.35),raiseR=Math.max(0,waveR)*exc*(sd>.55?1:.3);
-      r.body.position.y=r.bodyY+(Math.sin(ph*1.8)*.3)*act;
-      r.body.rotation.set(Math.sin(ph*1.05)*.025*act,Math.sin(now*.5+sd*17)*.05*act,Math.sin(ph*.85)*.035*act);
-      if(r.hipL)r.hipL.rotation.set(-step*.035,0,0);
-      if(r.hipR)r.hipR.rotation.set(step*.035,0,0);
-      if(r.kneeL)r.kneeL.rotation.x=.07*act+Math.max(0,step)*.1;
-      if(r.kneeR)r.kneeR.rotation.x=.07*act+Math.max(0,-step)*.1;
-      if(r.shL)r.shL.rotation.set(-.06*act-raiseL*1.9,0,.10+.06*act+raiseL*.28);
-      if(r.shR)r.shR.rotation.set(-.06*act-raiseR*1.9,0,-(.10+.06*act+raiseR*.28));
-      if(r.elL)r.elL.rotation.x=-(.16+.05*act+.5*raiseL);
-      if(r.elR)r.elR.rotation.x=-(.16+.05*act+.5*raiseR);
+      const step=Math.sin(t*(2.2+sd*.6)+p0*2)*act;
+      const jumpBend=hop*.12;
+      r.body.position.y=r.bodyY+Math.sin(t*(2.0+sd*.5)+p0)*.24*act+Math.abs(Math.sin(t*(3.3+sd*.9)+p0))*.16*cheer;
+      r.body.rotation.set(
+        Math.sin(t*1.05+p0)*.025*act+.05*cheer*Math.sin(t*(3.2+sd)+p0)+hop*.04,
+        Math.sin(t*.55+p0*1.3)*.10*act+Math.sin(t*1.6+p0)*.04*cheer,
+        sway*.55+Math.sin(t*1.7+p0)*.02*act
+      );
+      if(r.hipL)r.hipL.rotation.set(-step*.045+jumpBend*.5,0,0);
+      if(r.hipR)r.hipR.rotation.set(step*.045-jumpBend*.5,0,0);
+      if(r.kneeL)r.kneeL.rotation.x=.06*act+Math.max(0,step)*.11+jumpBend;
+      if(r.kneeR)r.kneeR.rotation.x=.06*act+Math.max(0,-step)*.11+jumpBend;
+      /* Grundhaltung: Arme locker, leicht angewinkelt. */
+      let Lx=-.10-.05*act+Math.sin(t*1.25+p0)*.05*act;
+      let Rx=-.10-.05*act+Math.sin(t*1.18+p0+1.7)*.05*act;
+      let Lz=.12+.03*act,Rz=-.12-.03*act;
+      let Le=-(.28+.05*act),Re=-(.28+.05*act);
+      if(style===0){
+        /* Klatschen: Hände vor der Brust zusammenführen und öffnen. */
+        const cw=Math.pow(Math.abs(Math.sin(t*(5.4+sd*1.6)+p0*3)),.75),k=cheer,open=.46-.40*cw;
+        Lx+=(-1.02-Lx)*k;Rx+=(-1.02-Rx)*k;
+        Lz+=(-open-Lz)*k;Rz+=(open-Rz)*k;
+        Le+=(-.78-Le)*k;Re+=(-.78-Re)*k;
+      }else if(style===1){
+        /* Beide Arme hoch und im Takt winken. */
+        const k=Math.min(1,.14+cheer*.9),pump=Math.sin(t*(3.7+sd*1.1)+p0*3),wp=Math.sin(t*(4.8+sd*.8)+p0*4);
+        Lx+=(-2.36+.20*pump-Lx)*k;Rx+=(-2.36+.20*Math.sin(t*(3.7+sd*1.1)+p0*3+.7)-Rx)*k;
+        Lz+=((.52+.24*wp)-Lz)*k;Rz+=(-(.52+.24*Math.sin(t*(4.8+sd*.8)+p0*4+1.4))-Rz)*k;
+        Le+=((-.30-.22*Math.max(0,pump))-Le)*k;Re+=((-.30-.22*Math.max(0,-pump))-Re)*k;
+      }else if(style===2){
+        /* Ein Arm winkt hoch, der andere ruht locker. */
+        const k=Math.min(1,.14+cheer*.9),leftUp=sd<.72,wave=Math.sin(t*(5.0+sd*1.3)+p0*4),wave2=Math.sin(t*(4.6+sd*1.2)+p0*4+1.9);
+        if(leftUp){
+          Lx+=(-2.52+.10*wave-Lx)*k;Lz+=((.48+.30*wave)-Lz)*k;Le+=((-.34+.10*wave)-Le)*k;
+          Rx+=((-.32+.06*Math.sin(t*1.8+p0))-Rx)*k;Rz+=((-.24)-Rz)*k;Re+=((-.95)-Re)*k;
+        }else{
+          Rx+=(-2.52+.10*wave2-Rx)*k;Rz+=(-(.48+.30*wave2)-Rz)*k;Re+=((-.34+.10*wave2)-Re)*k;
+          Lx+=((-.32+.06*Math.sin(t*1.8+p0+1))-Lx)*k;Lz+=((.24)-Lz)*k;Le+=((-.95)-Le)*k;
+        }
+      }else{
+        /* Jubel-Springer: Arme weit hoch, abwechselnd pumpen. */
+        const k=Math.min(1,.18+cheer*.88),pump=Math.sin(t*(5.0+sd*1.2)+p0*3),wp=Math.sin(t*(4.1+sd*.9)+p0*5);
+        Lx+=(-2.58+.18*pump-Lx)*k;Rx+=(-2.58-.18*pump-Rx)*k;
+        Lz+=((.55+.20*wp)-Lz)*k;Rz+=(-(.55-.20*wp)-Rz)*k;
+        Le+=((-.24-.15*Math.max(0,pump))-Le)*k;Re+=((-.24-.15*Math.max(0,-pump))-Re)*k;
+      }
+      if(r.shL)r.shL.rotation.set(Lx,0,Lz);
+      if(r.shR)r.shR.rotation.set(Rx,0,Rz);
+      if(r.elL)r.elL.rotation.x=Le;
+      if(r.elR)r.elR.rotation.x=Re;
     }
     changed=true;
   }
