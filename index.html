@@ -6070,6 +6070,32 @@ function genTrack(){
       rallyClearZones.push({x:p.x,z:p.y,h:p.h,side,half:56,min:HW+2,max:HW+230});
     }
   }
+  /* In Schikanen stehen einzelne Zuschauer-Gruppen direkt auf der Fahrbahn,
+     an der Innenseite der beiden Bögen. Sie laufen weg, sobald das Auto nahe kommt. */
+  for(const n of notes){
+    if(!n.chic||!n.dir)continue;
+    if(Math.random()>.72)continue;
+    const mid=n.mid||Math.round((n.s+n.e)*.5);
+    const arcs=[
+      {a:Math.max(n.s+4,Math.round(n.s+(mid-n.s)*.56)),b:Math.min(mid-3,Math.round(n.s+(mid-n.s)*.9)),side:n.dir},
+      {a:Math.max(mid+2,Math.round(mid+(n.e-mid)*.3)),b:Math.min(n.e-2,Math.round(mid+(n.e-mid)*.72)),side:-n.dir}
+    ];
+    for(let ai=0;ai<2;ai++){
+      if(ai&&Math.random()>.55)continue;
+      const arc=arcs[ai];if(arc.b<arc.a)continue;
+      const baseIdx=Math.round((arc.a+arc.b)*.5),bp=pts[baseIdx];if(!bp||bp.cv)continue;
+      const people=[],count=5+(Math.random()*6|0);
+      for(let j=0;j<count;j++){
+        const ii=arc.a+Math.floor(Math.random()*(arc.b-arc.a+1)),q=pts[ii];if(!q||q.cv)continue;
+        const off=4+Math.random()*(HW-12);
+        const x=q.x-Math.sin(q.h)*arc.side*off,z=q.y+Math.cos(q.h)*arc.side*off;
+        if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
+        people.push({x,z,idx:ii,along:(ii-baseIdx)*STEP,off,seed:Math.random(),flee:true,fleeEarly:true,onTrack:true,ph:q.h});
+      }
+      if(people.length<3)continue;
+      rallyCrowdSpots.push({roadside:true,onTrack:true,px:bp.x,py:bp.y,x:people[0].x,z:people[0].z,h:bp.h,side:arc.side,people,banner:false});
+    }
+  }
   // Breite Werbetafeln auf Stelzen wurden entfernt. Die Strecke erhält stattdessen
   // schmale, vertikale Sponsor-Fahnen unmittelbar am sicheren äußeren Straßenrand.
   // Schmale vertikale Sponsorenbanner direkt neben der Strecke, einzeln oder
@@ -20263,10 +20289,11 @@ function addRallyCrowds(){
   if(people.length){
     /* Die Zuschauer tragen das neue Boxencrew-Modell (GLB) mit eigener Anzugfarbe. */
     people.forEach(({g,p})=>{
-      const y=tH(p.x,p.z),yaw=g.side>0?Math.PI-g.h:-g.h,suit=palette[Math.floor(p.seed*palette.length)];
+      const roadY=Number.isFinite(p.idx)&&typeof rh!=='undefined'&&rh&&Number.isFinite(rh[p.idx])?rh[p.idx]:NaN;
+      const y=Number.isFinite(roadY)?roadY:tH(p.x,p.z),fh=Number.isFinite(p.ph)?p.ph:g.h,yaw=g.side>0?Math.PI-fh:-fh,suit=palette[Math.floor(p.seed*palette.length)];
       const fig=new T.Group();fig.scale.setScalar(CROWD_FIG_SCALE*(.92+p.seed*.16));fig.position.set(p.x,y,p.z);fig.rotation.set(0,yaw,0);
       fig.userData.noChunk=true;world.add(fig);
-      const pref={x:p.x,y,z:p.z,yaw,h:g.h,side:g.side,seed:p.seed,rest:true,fig,arms:[],worker:null,flee:!!p.flee,alongRun:!!p.alongRun,p,running:false,runDist:0,runMax:115+p.seed*85,rdx:0,rdz:0,runK:0,curYaw:yaw};
+      const pref={x:p.x,y,z:p.z,yaw,h:fh,side:g.side,seed:p.seed,rest:true,fig,arms:[],worker:null,flee:!!p.flee,alongRun:!!p.alongRun,onTrack:!!g.onTrack,fleeD:g.onTrack?400:240,p,running:false,runDist:0,runMax:115+p.seed*85,rdx:0,rdz:0,runK:0,curYaw:yaw};
       rallyCrowdPpl.push(pref);
       ensureCrowdFigTemplate(suit).then(tpl=>{
         if(!tpl||!fig.parent)return;
@@ -20524,6 +20551,8 @@ function updateRallyCrowdAnimation(){
      oder unter der Geländeoberfläche läuft. */
   const groundYAt=(r,x,z)=>{
     if(r.terrY===undefined){r.terrY=r.y;r.terrX=x;r.terrZ=z;r.terrT=now;return r.terrY}
+    /* Auf der Fahrbahn stehen bleiben die Füße auf Straßenhöhe, bis die Flucht beginnt. */
+    if(r.onTrack&&!r.running)return r.terrY;
     const gx=x-r.terrX,gz=z-r.terrZ;
     if(gx*gx+gz*gz>1.5||now-r.terrT>.25){r.terrY=tH(x,z);r.terrX=x;r.terrZ=z;r.terrT=now}
     return r.terrY;
@@ -20538,8 +20567,8 @@ function updateRallyCrowdAnimation(){
       const curx=r.x+r.rdx*r.runDist,curz=r.z+r.rdz*r.runDist;
       const cdx=cx-curx,cdz=cz-curz,cd=Math.hypot(cdx,cdz);
       if(!r.running){
-        if(r.runDist<r.runMax&&cd<240&&spd>25){
-          r.running=true;
+        if(r.runDist<r.runMax&&cd<(r.fleeD||240)&&spd>25){
+          r.running=true;r.onTrack=false;
           const ox=-Math.sin(r.h)*r.side,oz=Math.cos(r.h)*r.side;
           let vx,vz;
           if(r.alongRun){
