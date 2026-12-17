@@ -11124,7 +11124,90 @@ addEventListener('keydown',e=>{
    noch gezeichnet, damit der eingefrorene Hintergrund den aktuellen Stand zeigt
    (z. B. nach dem Schließen des Globus) statt eines alten Bildes. */
 let sceneWarmUntil=0;
+/* ===== Zieleinlauf: kurzer Feiermoment nach der Zieldurchfahrt =====
+   Das Ergebnisblatt wird kurz zurueckgehalten, waehrend Konfetti, Zielflaggen
+   und ein "ZIEL!"-Schriftzug erscheinen (in 3D mit einer langsamen Heldenfahrt
+   der Kamera um das Auto). Tippen oder eine Taste ueberspringt den Moment. */
+const FIN={active:false,hold:false,t:0,dur:2.7,pending:null,el:null,shownAt:0};
+function finFxStyle(){
+  if(document.getElementById('finishFxStyle'))return;
+  const st=document.createElement('style');st.id='finishFxStyle';st.textContent=`
+#finishFx{position:fixed;inset:0;z-index:19;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;overflow:hidden;font-family:"Chakra Petch",system-ui,sans-serif;background:radial-gradient(ellipse at 50% 44%,rgba(20,14,2,0) 0%,rgba(8,6,3,.16) 52%,rgba(4,3,2,.66) 100%);animation:ffIn .25s ease-out;user-select:none;-webkit-user-select:none}
+#finishFx.out{opacity:0;transition:opacity .34s ease;pointer-events:none}
+#finishFx .ff-rays{position:absolute;left:50%;top:44%;width:160vmax;height:160vmax;margin:-80vmax 0 0 -80vmax;border-radius:50%;background:repeating-conic-gradient(rgba(255,214,110,.20) 0deg 7deg,transparent 7deg 17deg);-webkit-mask-image:radial-gradient(circle,transparent 14%,#000 36%,transparent 68%);mask-image:radial-gradient(circle,transparent 14%,#000 36%,transparent 68%);opacity:0;animation:ffRaysIn .55s ease-out forwards,ffSpin 14s linear forwards}
+#finishFx .ff-flash{position:absolute;inset:0;background:radial-gradient(circle at 50% 46%,rgba(255,240,190,.9),rgba(255,200,60,.28) 32%,transparent 62%);opacity:0;animation:ffFlash .75s ease-out forwards;pointer-events:none}
+#finishFx .ff-band{position:absolute;left:-10%;width:120%;height:7vh;min-height:30px;background:repeating-conic-gradient(#101010 0deg 90deg,#f7f4ea 90deg 180deg) 0 0/40px 40px;box-shadow:0 0 30px rgba(0,0,0,.6),inset 0 0 0 2px rgba(0,0,0,.25)}
+#finishFx .ff-band.top{top:0;transform:translateY(-110%);animation:ffBandTop .5s cubic-bezier(.2,1.35,.4,1) .04s forwards}
+#finishFx .ff-band.bot{bottom:0;transform:translateY(110%);animation:ffBandBot .5s cubic-bezier(.2,1.35,.4,1) .04s forwards}
+#finishFx .ff-confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#finishFx .ff-confetti i{position:absolute;top:-8vh;border-radius:2px;opacity:0;animation:ffFall linear forwards}
+#finishFx .ff-core{position:relative;text-align:center;padding:0 4vw;transform:scale(.4);opacity:0;animation:ffPop .58s cubic-bezier(.18,1.5,.35,1) .12s forwards}
+#finishFx .ff-flag{font-size:clamp(34px,8vw,76px);line-height:1;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55));animation:ffFlag .7s ease-in-out .55s 2}
+#finishFx .ff-word{font:900 clamp(64px,17vw,200px)/.92 Bungee,Impact,sans-serif;letter-spacing:.04em;color:#fff5d6;text-shadow:0 6px 0 #a8680e,0 12px 36px rgba(0,0,0,.78),0 0 54px rgba(255,190,60,.7)}
+#finishFx .ff-sub{margin-top:4px;font:800 clamp(22px,4.6vw,52px)/1.1 "Chakra Petch",sans-serif;letter-spacing:.06em;color:#ffd45c;text-shadow:0 3px 16px rgba(0,0,0,.85)}
+#finishFx .ff-line{margin-top:8px;font:700 clamp(12px,1.9vw,19px) "Chakra Petch",sans-serif;letter-spacing:.32em;text-transform:uppercase;color:#f4efe1;text-shadow:0 2px 12px rgba(0,0,0,.85)}
+#finishFx .ff-hint{position:absolute;bottom:12vh;left:0;right:0;text-align:center;font-size:clamp(10px,1.4vw,13px);letter-spacing:.26em;text-transform:uppercase;color:rgba(255,255,255,.72);opacity:0;animation:ffHint .5s ease .95s forwards}
+@keyframes ffIn{from{opacity:0}to{opacity:1}}
+@keyframes ffBandTop{to{transform:translateY(0)}}
+@keyframes ffBandBot{to{transform:translateY(0)}}
+@keyframes ffFlash{0%{opacity:0;transform:scale(.4)}22%{opacity:1}100%{opacity:0;transform:scale(1.6)}}
+@keyframes ffRaysIn{to{opacity:1}}
+@keyframes ffSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@keyframes ffPop{0%{transform:scale(.35) rotate(-7deg);opacity:0}62%{transform:scale(1.13) rotate(2deg);opacity:1}100%{transform:scale(1) rotate(0);opacity:1}}
+@keyframes ffFlag{0%,100%{transform:rotate(0) scale(1)}50%{transform:rotate(-12deg) scale(1.12)}}
+@keyframes ffFall{0%{transform:translate3d(0,-12vh,0) rotate(0);opacity:1}82%{opacity:1}100%{transform:translate3d(var(--dx,0px),118vh,0) rotate(var(--rot,720deg));opacity:0}}
+@keyframes ffHint{from{opacity:0}to{opacity:.72}}`;document.head.appendChild(st);
+}
+function finSkip(){if(FIN.active&&performance.now()-FIN.shownAt>320)finRevealCard()}
+function finRevealCard(){
+  if(!FIN.active)return;
+  FIN.active=false;FIN.hold=false;
+  document.body.classList.remove('cd-hud-off','intro-hud-off');
+  const el=FIN.el;FIN.el=null;
+  if(el){el.classList.add('out');setTimeout(()=>{try{el.remove()}catch(e){}},400)}
+  const p=FIN.pending;FIN.pending=null;
+  if(p)showCard(p.h,p.wide);
+}
+function finTick(now){
+  if(!FIN.active)return;
+  FIN.t=(now-FIN.shownAt)/1000;
+  if(FIN.t>=FIN.dur){finRevealCard();return}
+  requestAnimationFrame(finTick);
+}
+function startFinishCelebration(){
+  if(FIN.active||FIN.hold)return;
+  FIN.hold=true;FIN.pending=null;
+  /* Der Ergebnisaufbau laeuft synchron weiter. Steht danach kein Blatt an
+     (Etappenwechsel, Boxeneinfahrt), wird der Moment sofort verworfen. */
+  setTimeout(()=>{
+    if(!FIN.hold)return;
+    if(!FIN.pending){FIN.hold=false;return}
+    const m=FIN.pending.h.match(/<div class="big">([^<]*)<\/div>/),sub=m?m[1].replace(/&amp;/g,'&'):'';
+    try{finFxStyle()}catch(e){}
+    let el=document.getElementById('finishFx');if(el)el.remove();
+    el=document.createElement('div');el.id='finishFx';
+    const cols=['#ffd23f','#ff5a3c','#4fd8ff','#8fdc5a','#ff8fb3','#ffffff','#ffb02e'],conf=[];
+    for(let i=0;i<64;i++){
+      const l=(Math.random()*100).toFixed(1),d=(1.5+Math.random()*1.25).toFixed(2),dl=(Math.random()*.55).toFixed(2),dx=Math.round((Math.random()-.5)*260),rot=Math.round((Math.random()<.5?-1:1)*(480+Math.random()*900)),w=6+(Math.random()*7|0),h=10+(Math.random()*10|0);
+      conf.push('<i style="left:'+l+'%;width:'+w+'px;height:'+h+'px;background:'+cols[i%cols.length]+';animation-duration:'+d+'s;animation-delay:'+dl+'s;--dx:'+dx+'px;--rot:'+rot+'deg"></i>');
+    }
+    el.innerHTML='<div class="ff-rays"></div><div class="ff-flash"></div><div class="ff-band top"></div><div class="ff-band bot"></div><div class="ff-confetti">'+conf.join('')+'</div>'+
+      '<div class="ff-core"><div class="ff-flag">🏁</div><div class="ff-word">'+uiT('ZIEL!','FINISH!')+'</div><div class="ff-sub"'+(sub?'':' style="display:none"')+'></div><div class="ff-line">'+uiT('Etappe geschafft','Stage complete')+'</div></div>'+
+      '<div class="ff-hint">'+uiT('Tippen zum Überspringen','Tap to skip')+'</div>';
+    if(sub){const s=el.querySelector('.ff-sub');if(s)s.textContent=sub}
+    el.addEventListener('pointerdown',e=>{e.preventDefault();finSkip()});
+    document.body.appendChild(el);
+    FIN.el=el;FIN.active=true;FIN.t=0;FIN.shownAt=performance.now();
+    /* Renn-HUD ausblenden, damit die Szene und der Schriftzug frei wirken. */
+    document.body.classList.remove('play');document.body.classList.add('cd-hud-off','intro-hud-off');
+    try{sndEvent('cheer')}catch(e){}
+    requestAnimationFrame(finTick);
+  },0);
+}
+window.__finishSkip=finSkip;
+try{window.addEventListener('keydown',e=>{if(FIN.active&&(e.code==='Space'||e.code==='Enter'||e.code==='Escape')){e.preventDefault();finSkip()}},true)}catch(e){}
 function showCard(h, wide=false){
+  if(FIN.hold){FIN.pending={h,wide};return}
   const c=$('card');
   delete c.dataset.singleSetup;
   c.className = wide ? 'card cal-wide' : 'card';
@@ -11390,6 +11473,8 @@ function sndEvent(name,v){
         for(let k=0;k<5;k++)sndTone('sine',Math.random()<.5?150:190,Math.random()<.5?128:210,.18,.012,k*.45);
         break;
       case 'finish':[523.25,659.25,783.99,1046.5].forEach((f,i)=>{sndTone('triangle',f,f,.34,.13,i*.13);sndTone('sine',f*2,f*2,.22,.04,i*.13)});break;
+      /* Zieleinlauf: Jubel-Welle plus Konfetti-Knaller. */
+      case 'cheer':sndNoise(1.3,'bandpass',1500,700,.13,.5,.02);sndNoise(.5,'lowpass',900,260,.11,.7);for(let k=0;k<4;k++)sndNoise(.09,'bandpass',1600+Math.random()*900,500,.13+Math.random()*.06,1.2,.12+k*.17);sndTone('sine',1046.5,1046.5,.5,.07,.02);break;
     }
   }catch(e){}
 }
@@ -12198,6 +12283,8 @@ function finish(){
   window.__tutFin=true; // Tutorial: Etappe regulär beendet
   if(!resDay)sndEvent('finish');
   if(resDay){resDayEnd(true);return;}
+  /* Erst der Zieleinlauf-Feiemoment, das Ergebnisblatt folgt danach. */
+  if(!schoolActive)startFinishCelebration();
   if(!wmActive){
     if(schoolActive){schoolFinish(raceClock());return}
     state='end';if(au)au.g.gain.value=0;
@@ -25400,6 +25487,7 @@ function blurAmount(){
   return k*k*(3-2*k);
 }
 
+let finCamWas=false;
 function render3d(){
   if(wPts!==pts||(!endlessRun&&wBI!==BI)){if(!worldBuildPromise&&(worldBuildFailedPts!==pts||worldBuildFailedBiome!==BI))ensureTrackWorldBuilt().catch(e=>console.warn('3D-Streckenaufbau',e));return;}
   if(!ini){ca=car.a;ini=1}
@@ -25506,7 +25594,20 @@ function render3d(){
         if(introWallHits.length)cam3.position.copy(cameraFocus3).addScaledVector(cameraDir3,Math.max(12,introWallHits[0].distance-14));
       }
     }
-  }else cam3.lookAt(car.x+cx*(90-30*cb),y+3+Math.tan(pc)*42,car.y+cz*(90-30*cb));
+  }else if(state==='end'&&FIN.active){
+    /* Zieleinlauf: langsame Heldenfahrt von hinten zur Front-Seite des Autos. */
+    finCamWas=true;
+    const fu=Math.max(0,Math.min(1,FIN.t/Math.max(.1,FIN.dur))),fe=fu*fu*(3-2*fu),fang=-.55+2.7*fe,frad=92-40*fe,fht=34-15*fe;
+    const ffw=-Math.cos(fang)*frad,flat=Math.sin(fang)*frad;
+    const fpx=car.x+cx*ffw-cz*flat,fpz=car.y+cz*ffw+cx*flat;
+    cam3.position.set(fpx,y+fht,fpz);
+    const fgy=tH(fpx,fpz)+9;if(cam3.position.y<fgy)cam3.position.y=fgy;
+    cameraFocus3.set(car.x+cx*4,y+9,car.y+cz*4);
+    cam3.lookAt(cameraFocus3);
+  }else{
+    if(finCamWas){finCamWas=false;cameraReady=false;}
+    cam3.lookAt(car.x+cx*(90-30*cb),y+3+Math.tan(pc)*42,car.y+cz*(90-30*cb));
+  }
   /* Attract-Modus: Bildausschnitt im Menü nach links verschieben, damit der
      fahrende Wagen neben der mittigen Menükarte sichtbar bleibt.
      setViewOffset setzt intern cam3.aspect = fullWidth/fullHeight – mit dem
