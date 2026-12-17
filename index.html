@@ -17767,7 +17767,7 @@ function setupGrass(on){
     vec3 gp=ip+gR*position.x*gsx*gfd+vec3(0.0,position.y*gsy*gfd,0.0);
     gp.xz+=vec2(sin(uT*2.2+ip.x*.045+ip.z*.037),cos(uT*1.7+ip.z*.05))*position.y*gsy*.17*gfd;
     vec4 mvPosition=viewMatrix*vec4(gp,1.0);
-    gl_Position=projectionMatrix*mvPosition;`)};
+    gl_Position=projectionMatrix*mvPosition;`).replace('#include <worldpos_vertex>','vec4 worldPosition=vec4(gp,1.0);')};
   grassMat=gm;grassGeoShared=grassGeo();grassGeoShared.computeBoundingSphere();
   grassBase=groundBaseColorForBiome(BI);
   grass3=new T.Group();grass3.name='Grass-Frustum-Culling';S.add(grass3);
@@ -17896,6 +17896,7 @@ function addGrassChunk(key,gx,gz){
   const n=d.m.length/5,mesh=new T.InstancedMesh(grassGeoShared,grassMat,n),o=new T.Object3D();
   for(let i=0;i<n;i++){o.position.set(d.m[i*5+2],d.m[i*5+3],d.m[i*5+4]);o.scale.set(d.m[i*5],d.m[i*5+1],1);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)}
   if(d.c.length){mesh.setColorAt(0,new T.Color(1,1,1));const ca=mesh.instanceColor.array;for(let i=0;i<n*3;i++)ca[i]=d.c[i];mesh.instanceColor.needsUpdate=true}
+  mesh.receiveShadow=true;
   mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.name='Grass-View-Chunk';
   grass3.add(mesh);e.m=mesh;e.n=n;
 }
