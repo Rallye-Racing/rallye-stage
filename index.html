@@ -6048,25 +6048,26 @@ function genTrack(){
     rallyCrowdSpots.push({px:p.x,py:p.y,x:people[0].x,z:people[0].z,h:p.h,side,people,banner,bx,bz});
     rallyClearZones.push({x:p.x,z:p.y,h:p.h,side,half:124,min:HW+28,max:HW+225});
   }
-  /* Zusätzliche einzelne Zuschauer direkt an der Fahrbahn, verteilt über die
-     ganze Strecke. Sie weichen weg, sobald das Auto nahe genug ist. */
-  for(let ri=30;ri<pts.length-30;ri+=15){
+  /* Zuschauer direkt an der Fahrbahn: wenige einzelne Spots, dort aber dicht
+     gebündelt in großer Anzahl links und rechts. Sie weichen weg, sobald das
+     Auto nahe genug ist. */
+  for(let ri=34;ri<pts.length-34;ri+=44){
     const p=pts[ri];if(!p||p.cv||Math.random()>.72)continue;
     const ha=pts[Math.max(0,ri-6)]?.h??p.h,hb=pts[Math.min(pts.length-1,ri+6)]?.h??p.h;
     const turn=Math.abs(Math.atan2(Math.sin(hb-ha),Math.cos(hb-ha)));if(turn>.8)continue;
     for(const side of [-1,1]){
       if(BI.sea&&side===seaSd)continue;
-      if(Math.random()>.58)continue;
-      const people=[],count=1+(Math.random()*3|0);
+      if(Math.random()>.72)continue;
+      const people=[],count=12+(Math.random()*9|0);
       for(let j=0;j<count;j++){
-        const along=(Math.random()-.5)*12,off=HW+11+Math.random()*35;
+        const along=(j-(count-1)*.5)*4.0+(Math.random()-.5)*2.4,off=HW+11+Math.random()*29;
         const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off,z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
         if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
         people.push({x,z,along,off,seed:Math.random(),flee:true});
       }
-      if(!people.length)continue;
+      if(people.length<4)continue;
       rallyCrowdSpots.push({roadside:true,px:p.x,py:p.y,x:people[0].x,z:people[0].z,h:p.h,side,people,banner:false});
-      rallyClearZones.push({x:p.x,z:p.y,h:p.h,side,half:40,min:HW+2,max:HW+230});
+      rallyClearZones.push({x:p.x,z:p.y,h:p.h,side,half:56,min:HW+2,max:HW+230});
     }
   }
   // Breite Werbetafeln auf Stelzen wurden entfernt. Die Strecke erhält stattdessen
@@ -20545,7 +20546,7 @@ function updateRallyCrowdAnimation(){
           const vl=Math.hypot(vx,vz)||1;r.rdx=vx/vl;r.rdz=vz/vl;
         }
       }else{
-        if(r.runDist<r.runMax)r.runDist=Math.min(r.runMax,r.runDist+dt*(125+sd*70));
+        if(r.runDist<r.runMax)r.runDist=Math.min(r.runMax,r.runDist+dt*(34+sd*16));
         /* Am Ziel oder weit weg vom Auto: stehen bleiben, wo sie hingelaufen sind.
            Nicht zurücksetzen, sonst würden sie sichtbar an ihren Platz springen. */
         if(r.runDist>=r.runMax||cd>580)r.running=false;
@@ -20574,7 +20575,7 @@ function updateRallyCrowdAnimation(){
     r.curYaw+=wrapA(wantYaw-r.curYaw)*Math.min(1,dt*(running?10:4.5));
     if(running){
       /* Fluchtlauf mit echtem Bein- und Armschwung statt steifem Sprung. */
-      const rk=r.runK,rph=now*(11+sd*2.4)+sd*20;
+      const rk=r.runK,rph=now*(6.4+sd*1.6)+sd*20;
       const legSw=Math.sin(rph),legAmp=.72*rk;
       fig.position.set(bx,r.y+Math.abs(Math.sin(rph))*1.5*rk,bz);
       fig.rotation.set(.06*rk,r.curYaw,0);
