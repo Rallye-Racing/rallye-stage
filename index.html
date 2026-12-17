@@ -11128,7 +11128,7 @@ let sceneWarmUntil=0;
    Das Ergebnisblatt wird kurz zurueckgehalten, waehrend Konfetti, Zielflaggen
    und ein "ZIEL!"-Schriftzug erscheinen (in 3D mit einer langsamen Heldenfahrt
    der Kamera um das Auto). Tippen oder eine Taste ueberspringt den Moment. */
-const FIN={active:false,hold:false,t:0,dur:2.7,pending:null,el:null,shownAt:0};
+const FIN={active:false,hold:false,t:0,dur:2.7,pending:null,el:null,shownAt:0,rank:null};
 function finFxStyle(){
   if(document.getElementById('finishFxStyle'))return;
   const st=document.createElement('style');st.id='finishFxStyle';st.textContent=`
@@ -11145,6 +11145,7 @@ function finFxStyle(){
 #finishFx .ff-flag{font-size:clamp(34px,8vw,76px);line-height:1;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55));animation:ffFlag .7s ease-in-out .55s 2}
 #finishFx .ff-word{font:900 clamp(64px,17vw,200px)/.92 Bungee,Impact,sans-serif;letter-spacing:.04em;color:#fff5d6;text-shadow:0 6px 0 #a8680e,0 12px 36px rgba(0,0,0,.78),0 0 54px rgba(255,190,60,.7)}
 #finishFx .ff-sub{margin-top:4px;font:800 clamp(22px,4.6vw,52px)/1.1 "Chakra Petch",sans-serif;letter-spacing:.06em;color:#ffd45c;text-shadow:0 3px 16px rgba(0,0,0,.85)}
+#finishFx .ff-place{margin-top:4px;font:900 clamp(24px,5.2vw,58px)/1.05 Bungee,Impact,sans-serif;letter-spacing:.05em;color:#fff;text-shadow:0 3px 0 #a8680e,0 6px 18px rgba(0,0,0,.8),0 0 30px rgba(255,200,70,.55)}
 #finishFx .ff-line{margin-top:8px;font:700 clamp(12px,1.9vw,19px) "Chakra Petch",sans-serif;letter-spacing:.32em;text-transform:uppercase;color:#f4efe1;text-shadow:0 2px 12px rgba(0,0,0,.85)}
 #finishFx .ff-hint{position:absolute;bottom:12vh;left:0;right:0;text-align:center;font-size:clamp(10px,1.4vw,13px);letter-spacing:.26em;text-transform:uppercase;color:rgba(255,255,255,.72);opacity:0;animation:ffHint .5s ease .95s forwards}
 @keyframes ffIn{from{opacity:0}to{opacity:1}}
@@ -11176,13 +11177,13 @@ function finTick(now){
 }
 function startFinishCelebration(){
   if(FIN.active||FIN.hold)return;
-  FIN.hold=true;FIN.pending=null;
+  FIN.hold=true;FIN.pending=null;FIN.rank=null;
   /* Der Ergebnisaufbau laeuft synchron weiter. Steht danach kein Blatt an
      (Etappenwechsel, Boxeneinfahrt), wird der Moment sofort verworfen. */
   setTimeout(()=>{
     if(!FIN.hold)return;
     if(!FIN.pending){FIN.hold=false;return}
-    const m=FIN.pending.h.match(/<div class="big">([^<]*)<\/div>/),sub=m?m[1].replace(/&amp;/g,'&'):'';
+    const m=FIN.pending.h.match(/<div class="big">([^<]*)<\/div>/),sub=m?m[1].replace(/&amp;/g,'&'):'',rk=FIN.rank;
     try{finFxStyle()}catch(e){}
     let el=document.getElementById('finishFx');if(el)el.remove();
     el=document.createElement('div');el.id='finishFx';
@@ -11192,7 +11193,7 @@ function startFinishCelebration(){
       conf.push('<i style="left:'+l+'%;width:'+w+'px;height:'+h+'px;background:'+cols[i%cols.length]+';animation-duration:'+d+'s;animation-delay:'+dl+'s;--dx:'+dx+'px;--rot:'+rot+'deg"></i>');
     }
     el.innerHTML='<div class="ff-rays"></div><div class="ff-flash"></div><div class="ff-band top"></div><div class="ff-band bot"></div><div class="ff-confetti">'+conf.join('')+'</div>'+
-      '<div class="ff-core"><div class="ff-flag">🏁</div><div class="ff-word">'+uiT('ZIEL!','FINISH!')+'</div><div class="ff-sub"'+(sub?'':' style="display:none"')+'></div><div class="ff-line">'+uiT('Etappe geschafft','Stage complete')+'</div></div>'+
+      '<div class="ff-core"><div class="ff-flag">🏁</div><div class="ff-word">'+uiT('ZIEL!','FINISH!')+'</div><div class="ff-sub"'+(sub?'':' style="display:none"')+'></div>'+(rk?'<div class="ff-place">'+uiT('PLATZ '+rk,'POSITION '+rk)+'</div>':'')+'<div class="ff-line">'+uiT('Etappe geschafft','Stage complete')+'</div></div>'+
       '<div class="ff-hint">'+uiT('Tippen zum Überspringen','Tap to skip')+'</div>';
     if(sub){const s=el.querySelector('.ff-sub');if(s)s.textContent=sub}
     el.addEventListener('pointerdown',e=>{e.preventDefault();finSkip()});
@@ -12414,7 +12415,7 @@ function finish(){
            '<button class="btn sec" onclick="openWMCalendar()">📅 Saison-Kalender</button>'+
          '</div>';
       showCard(h);
-      say(ev.title+' beendet! Platz '+overallRank);
+      FIN.rank=overallRank;say(ev.title+' beendet! Platz '+overallRank);
       return;
     }
   }
@@ -12457,7 +12458,7 @@ function finish(){
        '<button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+
        '</div>';
     showCard(h);
-    say(dObj.name+' beendet! Platz '+myRank);
+    FIN.rank=myRank;say(dObj.name+' beendet! Platz '+myRank);
     return;
   }
 
@@ -12536,7 +12537,7 @@ function finish(){
     h+='<button class="btn" onclick="start()">🔄 Nochmal fahren</button><div class="btngrid"><button class="btn sec" onclick="openGarage()">🔧 Garage ('+coins+' €)</button>'+(mailboxUnlocked()?'<button class="btn sec" onclick="openMail()">📬 Postfach</button>':'')+'</div><button class="btn sec" onclick="menuCard()">Hauptmenü</button>';
   }
   showCard(h);
-  say('Ziel! Platz '+myRank);
+  FIN.rank=myRank;say('Ziel! Platz '+myRank);
 }
 
 window.showWMFinal=function(){
