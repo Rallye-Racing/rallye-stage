@@ -6033,10 +6033,10 @@ function genTrack(){
       for(let j=0;j<count;j++){
         const ii=Math.max(n.s+1,Math.min(n.e-1,Math.round(mid+(j-(count-1)*.5)*3.2/STEP)));
         const q=pts[ii];if(!q||q.cv)continue;
-        const off=HW+11+Math.random()*29;
+        const off=HW+15+Math.random()*25;
         const x=q.x-Math.sin(q.h)*side*off,z=q.y+Math.cos(q.h)*side*off;
         if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
-        people.push({x,z,along:(ii-mid)*STEP,off,seed:Math.random(),flee:true,ph:q.h});
+        people.push({x,z,along:(ii-mid)*STEP,off,seed:Math.random(),ph:q.h});
       }
       if(people.length<4)continue;
       rallyCrowdSpots.push({roadside:true,px:mp.x,py:mp.y,x:people[0].x,z:people[0].z,h:mp.h,side,people,banner:false});
@@ -13482,6 +13482,9 @@ function draw(){
         ctx.fillStyle=k%3===2?'#23261f':'#caa457';
         ctx.fillRect(-61+k*16,barY-3,15,6);
       }
+      }else{
+      let minA=Infinity,maxA=-Infinity;for(const p of g.people){const a=Number.isFinite(p.along)?p.along:0;if(a<minA)minA=a;if(a>maxA)maxA=a;}
+      if(Number.isFinite(minA)){const by=side*(HW+7.5);ctx.fillStyle='rgba(20,25,25,.28)';ctx.fillRect(minA-4,by-3.5,maxA-minA+8,7);ctx.fillStyle='#caa457';ctx.fillRect(minA-4,by-3.5,maxA-minA+8,6.5);}
       }
       for(const person of g.people){
         let px=person.along,py=side*person.off;
@@ -20257,6 +20260,25 @@ function addRallyCrowds(){
         pref.kneeL=w.getObjectByName('PitKneeL');pref.kneeR=w.getObjectByName('PitKneeR');
       });
     });
+  }
+
+  /* Absperrung direkt vor den Zuschauer-Gruppen am Fahrbahnrand. */
+  const edgeZones=groups.filter(g=>g.roadside);
+  if(edgeZones.length){
+    const rimData=[];
+    for(const g of edgeZones){
+      let minA=Infinity,maxA=-Infinity;
+      for(const p of g.people){const a=Number.isFinite(p.along)?p.along:0;if(a<minA)minA=a;if(a>maxA)maxA=a;}
+      if(!Number.isFinite(minA))continue;
+      const barOff=HW+7.5,step=RALLY_HAY_LEN*.72;
+      for(let along=minA-4;along<=maxA+4.01;along+=step){
+        const jit=(propRnd(g.px+along,g.py,3)-.5)*1.8;
+        const x=g.px+Math.cos(g.h)*along-Math.sin(g.h)*g.side*barOff-Math.sin(g.h)*jit;
+        const z=g.py+Math.sin(g.h)*along+Math.cos(g.h)*g.side*barOff+Math.cos(g.h)*jit;
+        rimData.push({x,z,y:tH(x,z),h:g.h});
+      }
+    }
+    addRallyBarrierProps(rimData);
   }
 
   // Natürliche Zuschauerbegrenzung: Strohballen und alte Reifen statt rot-weißer Bänder.
