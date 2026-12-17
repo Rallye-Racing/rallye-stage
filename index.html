@@ -17738,7 +17738,7 @@ function grassTex(){
     gr.addColorStop(0,'rgb(255,255,255)');gr.addColorStop(1,'rgb(255,255,255)');
     g.fillStyle=gr;g.beginPath();g.moveTo(bx-w,Z);g.quadraticCurveTo(bx+lean*.2-w*.5,Z-h*.6,tx,ty);g.quadraticCurveTo(bx+lean*.2+w*.5,Z-h*.6,bx+w,Z);g.closePath();g.fill();
   }
-  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
+  const t=new T.CanvasTexture(c);t.anisotropy=4;return t;
 }
 function grassGeo(){
   const g=new T.BufferGeometry();
@@ -17751,10 +17751,13 @@ function setupGrass(on){
   clearGrassChunks();
   if(grass3){S.remove(grass3);grass3=null}
   if(grassGeoShared){grassGeoShared.dispose();grassGeoShared=null}
-  if(grassMat){if(grassMat.map)grassMat.map.dispose();grassMat.dispose();grassMat=null}
+  if(grassMat){if(grassMat.map)grassMat.map.dispose();if(grassMat.alphaMap)grassMat.alphaMap.dispose();grassMat.dispose();grassMat=null}
   if(!on)return;
   /* Gras-Sprites werden in Weltzellen gebündelt; jede Zelle besitzt eine eigene Bounding-Sphere. */
-  const gm=new T.MeshLambertMaterial({color:'#fff',map:grassTex(),alphaTest:.27,side:T.DoubleSide});
+  /* Halme als Alpha-Maske statt als Farbkarte: Transparente Canvas-Pixel sind
+     im RGB-Kanal schwarz und färbten die Halmränder beim Filtern dunkel (Outline).
+     Die Farbe kommt jetzt allein aus der Instanzfarbe. */
+  const gm=new T.MeshLambertMaterial({color:'#fff',alphaMap:grassTex(),alphaTest:.27,side:T.DoubleSide});
   gm.onBeforeCompile=sh=>{sh.uniforms.uT=gu.t;sh.uniforms.uGR=gGrU;sh.vertexShader='uniform float uGR;uniform float uT;\n'+sh.vertexShader.replace('#include <project_vertex>',`
     vec3 ip=instanceMatrix[3].xyz;
     float gsx=length(instanceMatrix[0].xyz),gsy=length(instanceMatrix[1].xyz);
@@ -17762,7 +17765,7 @@ function setupGrass(on){
     float gfd=1.0-smoothstep(uGR-230.0,uGR-30.0,gdc);
     vec3 gR=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);gR.y=0.0;gR=normalize(gR);
     vec3 gp=ip+gR*position.x*gsx*gfd+vec3(0.0,position.y*gsy*gfd,0.0);
-    gp.xz+=vec2(sin(uT*2.2+ip.x*.045+ip.z*.037),cos(uT*1.7+ip.z*.05))*position.y*2.2*gfd;
+    gp.xz+=vec2(sin(uT*2.2+ip.x*.045+ip.z*.037),cos(uT*1.7+ip.z*.05))*position.y*gsy*.17*gfd;
     vec4 mvPosition=viewMatrix*vec4(gp,1.0);
     gl_Position=projectionMatrix*mvPosition;`)};
   grassMat=gm;grassGeoShared=grassGeo();grassGeoShared.computeBoundingSphere();
@@ -17879,7 +17882,7 @@ function grassChunkData(cgx,cgz){
       const hh=tH(x,z),tint=terrainVertexTint(x,z,hh,tCut,tSea);
       /* Auf steilen Hängen (dort zeigt das Gelände Fels-Textur) wächst kein Gras. */
       {const gx=(tH(x+6,z)-tH(x-6,z))/12,gz=(tH(x,z+6)-tH(x,z-6))/12;if(gx*gx+gz*gz>.36)continue}
-      m.push(9+gHf(ix,iz,k+3)*8,8+gHf(ix,iz,k+5)*10,x,hh-.6,z);
+      m.push(9+gHf(ix,iz,k+3)*8,4+gHf(ix,iz,k+5)*5.5,x,hh-.6,z);
       if(base){gcl.copy(base);gcl.r*=tint[0];gcl.g*=tint[1];gcl.b*=tint[2];c.push(gcl.r,gcl.g,gcl.b)}
     }
   }
