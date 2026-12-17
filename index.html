@@ -17901,7 +17901,7 @@ function grassChunkData(cgx,cgz){
       const x=(ix+gHf(ix,iz,k))*GC,z=(iz+gHf(iz,ix,k+7))*GC;
       const localChance=chance*(endlessRun&&altContinuousRun?endlessGrassPresenceAt(x,z):1);
       if(gHf(ix,iz,k+41)>localChance)continue;
-      if(M1.has(mk(x,z))||inPitGrassZone(x,z,2)||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,3))continue;
+      if(M1.has(mk(x,z))||inPitGrassZone(x,z,2)||(seaG&&seaAt(x,z)>.08)||(PL.length&&inPool(x,z))||inRallyClearZone(x,z,5)||inRiver(x,z,6))continue;
       const hh=tH(x,z),tint=terrainVertexTint(x,z,hh,tCut,tSea);
       /* Auf steilen Hängen (dort zeigt das Gelände Fels-Textur) wächst kein Gras. */
       {const gx=(tH(x+6,z)-tH(x-6,z))/12,gz=(tH(x,z+6)-tH(x,z-6))/12;if(gx*gx+gz*gz>.36)continue}
@@ -18033,8 +18033,15 @@ function mgeo(parts){
       C.push(r,g,b);UV.push(px*.5,pz*.5)}}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('normal',new T.Float32BufferAttribute(N,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));return g;
 }
+/* Prüft, ob ein Objekt mit Radius r auf der Fahrbahn oder in einem Fluss läge.
+   Wird von allen Platzierern (Streuung, Bäume, Deko, Häuser, Schilder) genutzt. */
+function propClear(x,y,r){const m=4+(r||0)*1.25;return !inRiver(x,y,m)&&rallyRoadClearance(x,y,HW+m)}
 function putI(geo,list,fy,fs,cast,v,pal,sm){
-  if(PL.length)list=list.filter(t=>t.keep||!inPool(t.x,t.y));if(!list.length)return;const m=inst(geo,VM(sm),list,fy,fs);
+  if(PL.length)list=list.filter(t=>t.keep||!inPool(t.x,t.y));
+  /* Sicherheitsnetz: kein Objekt (Baum, Busch, Fels, Blume) auf der Fahrbahn
+     oder im Fluss – auch nicht mit seinem Rand, gemessen am Objektradius. */
+  list=list.filter(t=>propClear(t.x,t.y,t.r));
+  if(!list.length)return;const m=inst(geo,VM(sm),list,fy,fs);
   // Der Aufrufer entscheidet: Bäume/Felsen werfen echte Schatten, Gras und
   // Kleindeko bleiben aus Performancegründen schattenfrei.
   const casts=cast===true||Number(cast)>0;
@@ -18085,19 +18092,20 @@ function scat(n,a,b,mm,clump){
       gN--;const ga=Math.random()*6.2832,gr=Math.pow(Math.random(),.65)*clump;
       x=gx+Math.cos(ga)*gr;y=gy+Math.sin(ga)*gr;
     }else{x=p.x-Math.sin(p.h)*off*s+(Math.random()-.5)*20;y=p.y+Math.cos(p.h)*off*s+(Math.random()-.5)*20;}
-    /* Auch der Abstand zu anderen Streckenabschnitten muss passen: sonst
-       landen Büsche, Felsen und Blumen in Kurven auf der Fahrbahn. */
-    if(roadClearance(x,y,ii)<=HW+6)continue;
+    /* Fahrbahn und Flüsse komplett freihalten – mit Reserve für die Größe
+       des Objekts (Radius mm[1]), damit auch Baumkronen, Büsche und Felsblöcke
+       nicht auf die Straße oder ins Wasser ragen. */
+    if(!rallyRoadClearance(x,y,HW+6+mm[1]*1.25))continue;
     if(!clump){const z=scatZone(x,y,_sl);if(Math.random()>Math.min(1,Math.max(0,(z-.34)/.26)))continue}
     const _r=mm[0]+Math.random()*(mm[1]-mm[0]);let _bad=false;
     {const cx=Math.floor(x/24),cy=Math.floor(y/24);for(let a_=-1;a_<=1&&!_bad;a_++)for(let b_=-1;b_<=1;b_++){const L=_grid.get((cx+a_)+','+(cy+b_));if(L)for(const q of L){const d=Math.min(22,(_r+q.r)*.5);if((q.x-x)*(q.x-x)+(q.y-y)*(q.y-y)<d*d){_bad=true;break}}}}
     if(_bad)continue;
-    if(!M1.has(mk(x,y))&&!(seaG&&seaAt(x,y)>.08)&&!inRallyClearZone(x,y,8)&&!inRiver(x,y,6)){const o={x,y,r:_r};out.push(o);const g=_gk(x,y);(_grid.get(g)||_grid.set(g,[]).get(g)).push(o)}}
+    if(!M1.has(mk(x,y))&&!(seaG&&seaAt(x,y)>.08)&&!inRallyClearZone(x,y,8)&&!inRiver(x,y,4+mm[1]*1.25)){const o={x,y,r:_r};out.push(o);const g=_gk(x,y);(_grid.get(g)||_grid.set(g,[]).get(g)).push(o)}}
   return out;
 }
 /* Wald-Standardbäume (drei Laub-/Nadelformen) auf eine Positionsliste setzen. */
 function stdTrees(list,b,fc){
-  addTreeColliders(list.filter(t=>!inPool(t.x,t.y)),.62,2,7);
+  addTreeColliders(list.filter(t=>!inPool(t.x,t.y)&&propClear(t.x,t.y,t.r)),.62,2,7);
   const T3=[[],[],[]];list.forEach(t=>{const r=Math.random();T3[r<.5?0:r<.8?1:2].push(t)});
   const groundTone=new T.Color((b&&b.g)||(BI&&BI.g)||'#5f9048'),groveBase=fc.clone().lerp(groundTone,.18);
   const fcs=[groveBase,groveBase.clone().offsetHSL(.018,.015,.045),groveBase.clone().offsetHSL(-.02,-.025,-.045)],TP=['#ffffff','#f4ffd6','#ffdcd0','#dfffe6','#d8d8d8'].map(s=>new T.Color(s));
@@ -18808,7 +18816,7 @@ function biomeTrees(st,b,fo,fc){
   const Cy=(ra,rb,h,n)=>new P.CylinderGeometry(ra,rb,h,n||6),Co=(r,h,n)=>new P.ConeGeometry(r,h,n||5),Ic=(r,d)=>new P.IcosahedronGeometry(r,d==null?1:d);
   const frac={volcano:.12,swamp:.85,jungle:1,coast:.17,desert:1,savanna:.4}[st];
   const trees=fo.filter(()=>rnd()<frac);
-  addTreeColliders(trees.filter(t=>!inPool(t.x,t.y)),.62,2,7);
+  addTreeColliders(trees.filter(t=>!inPool(t.x,t.y)&&propClear(t.x,t.y,t.r)),.62,2,7);
   const split=(arr,w)=>{const o=w.map(()=>[]);for(const t of arr){let r=rnd(),k=0;while(k<w.length-1&&r>w[k]){r-=w[k];k++}o[k].push(t)}return o};
   const put=(parts,list,fy,fs,cast,v,pal)=>putI(mgeo(parts),list,fy,fs,cast,v,pal,1);
   const frond=(n,len,droop,x0)=>{const o=[];for(let k=0;k<n;k++){const g=Co(.16,len,4);g.translate(0,len/2,0);g.rotateZ(-droop);g.rotateY(k/n*6.283+rnd()*.3);g.translate(x0,0,0);o.push(g)}return o};
@@ -20028,7 +20036,7 @@ function addScenicHouses(){
       const side=rnd()<.5?-1:1,off=offMin+rnd()*(offMax-offMin),along=(rnd()-.5)*90;
       const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off+(rnd()-.5)*24;
       const z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off+(rnd()-.5)*24;
-      if(!rallyRoadClearance(x,z,HW+48)||M1.has(mk(x,z))||M2.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.18)||inRallyClearZone(x,z,12))continue;
+      if(!rallyRoadClearance(x,z,HW+48)||M1.has(mk(x,z))||M2.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.18)||inRallyClearZone(x,z,12)||inRiver(x,z,20))continue;
       return {x,z,p,side};
     }
     return null;
@@ -20097,7 +20105,7 @@ function addBiomeLandmarks(){
       const side=rnd()<.5?-1:1,off=offMin+rnd()*(offMax-offMin),along=(rnd()-.5)*110;
       const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off;
       const z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-      if(!rallyRoadClearance(x,z,HW+48)||M1.has(mk(x,z))||M2.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.18)||inRallyClearZone(x,z,14))continue;
+      if(!rallyRoadClearance(x,z,HW+48)||M1.has(mk(x,z))||M2.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.18)||inRallyClearZone(x,z,14)||inRiver(x,z,16))continue;
       return {x,z,p,side};
     }
     return null;
@@ -20193,7 +20201,7 @@ function addBiomeSignatureProps(){
       const side=rnd()<.5?-1:1,off=min+rnd()*(max-min),along=(rnd()-.5)*90;
       const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off;
       const z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-      if(!rallyRoadClearance(x,z,HW+44)||M1.has(mk(x,z))||M2.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.15)||inRallyClearZone(x,z,14))continue;
+      if(!rallyRoadClearance(x,z,HW+44)||M1.has(mk(x,z))||M2.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.15)||inRallyClearZone(x,z,14)||inRiver(x,z,16))continue;
       return {x,z,p,side,pi};
     }
     return null;
@@ -20401,7 +20409,7 @@ function addMicroLandscapeProps(){
       const side=rnd()<.5?-1:1,off=minOff+rnd()*(maxOff-minOff),along=(rnd()-.5)*42;
       const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off;
       const z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-      if(!rallyRoadClearance(x,z,HW+9)||inPool(x,z)||(seaG&&seaAt(x,z)>.12)||inRallyClearZone(x,z,5))continue;
+      if(!rallyRoadClearance(x,z,HW+9)||inPool(x,z)||(seaG&&seaAt(x,z)>.12)||inRallyClearZone(x,z,5)||inRiver(x,z,8))continue;
       let near=false;for(const q of used){const dx=q.x-x,dz=q.z-z;if(dx*dx+dz*dz<minSpacing*minSpacing){near=true;break}}
       if(near)continue;
       out.push({x,z,ground:tH(x,z),side,scale:.72+rnd()*.62,yaw:rnd()*Math.PI*2,color:pal});used.push({x,z});
@@ -20604,7 +20612,7 @@ function addMicroLandscapeProps(){
       const side=rnd()<.5?-1:1,off=HW+120+rnd()*440,along=(rnd()-.5)*120;
       const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off;
       const z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-      if(!rallyRoadClearance(x,z,HW+55)||M1.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.25)||inRallyClearZone(x,z,5))continue;
+      if(!rallyRoadClearance(x,z,HW+55)||M1.has(mk(x,z))||inPool(x,z)||(seaG&&seaAt(x,z)>.25)||inRallyClearZone(x,z,5)||inRiver(x,z,12))continue;
       big.push({x,z,y:tH(x,z),s:15+rnd()*29,t:rnd(),yaw:rnd()*6.283});
     }
     if(big.length){
@@ -20705,6 +20713,7 @@ function addFences(iFrom,keep,iTo){
     // reicht damit nicht mehr bis an die Strecke, der Zaun ist immer umfahrbar.
     const side=Math.sin(i*.007+sd*2)>0?1:-1,off=HW+58,ax=p.x-Math.sin(p.h)*off*side,az=p.y+Math.cos(p.h)*off*side,bx=q.x-Math.sin(q.h)*off*side,bz=q.y+Math.cos(q.h)*off*side;
     if(inRallyClearZone((ax+bx)*.5,(az+bz)*.5,10))continue;
+    if(inRiver(ax,az,10)||inRiver(bx,bz,10)||inRiver((ax+bx)*.5,(az+bz)*.5,16))continue;
     if(!freeOfTrack(ax,az,bx,bz))continue;
     const ay=tH(ax,az),by=tH(bx,bz);
     // Morsche Felder (obere Latte fehlt) geben beim Durchfahren nach,
@@ -20858,7 +20867,8 @@ function addRallySigns(fromIdx=-Infinity){
   /* Bei einem erneuten Weltaufbau entsteht eine neue Szene. Dann muessen
      alle Schilder wieder hinein, auch wenn sie im alten Aufbau schon standen. */
   if(_rallySignWorld!==world){_rallySignWorld=world;for(const s of all)s.built=false}
-  const list=all.filter(s=>!s.built&&s.idx>=fromIdx);
+  /* Keine Schilder auf der Fahrbahn oder im Fluss. */
+  const list=all.filter(s=>!s.built&&s.idx>=fromIdx&&!inRiver(s.x,s.z,6)&&rallyRoadClearance(s.x,s.z,HW+4));
   if(!list.length)return;
   const tx=rallySignTextures(),o=new T.Object3D(),planeGeo=new T.PlaneGeometry(1,1),poleGeo=new T.CylinderGeometry(1.25,1.5,1,6);
   const units={},poles=[];
@@ -20903,9 +20913,11 @@ function addRallySigns(fromIdx=-Infinity){
 let rallyCrowdArmMesh=null,rallyCrowdArmRefs=[],rallyCrowdTorso=null,rallyCrowdHead=null,rallyCrowdPpl=[];
 function addRallyCrowds(){
   rallyCrowdArmMesh=null;rallyCrowdArmRefs=[];rallyCrowdTorso=null;rallyCrowdHead=null;rallyCrowdPpl=[];
-  const groups=typeof rallyCrowdSpots!=='undefined'?rallyCrowdSpots:[];
-  const flags=typeof rallySponsorFlags!=='undefined'?rallySponsorFlags:[];
-  const gates=typeof rallyArchGates!=='undefined'?rallyArchGates:[];
+  /* Nichts in Flüssen aufstellen: Gruppen, Fahnen und Tore mit Flusskontakt
+     werden übersprungen. */
+  const groups=(typeof rallyCrowdSpots!=='undefined'?rallyCrowdSpots:[]).filter(g=>!inRiver(g.x,g.z,10)&&!g.people.some(p=>inRiver(p.x,p.z,10)));
+  const flags=(typeof rallySponsorFlags!=='undefined'?rallySponsorFlags:[]).filter(f=>!inRiver(f.x,f.z,10));
+  const gates=(typeof rallyArchGates!=='undefined'?rallyArchGates:[]).filter(g=>!inRiver(g.left.x,g.left.z,8)&&!inRiver(g.right.x,g.right.z,8));
   const people=groups.flatMap(g=>g.people.map(p=>({g,p})));
   if(!people.length&&!flags.length&&!gates.length)return;
   const palette=['#d94f43','#e0b94e','#4e83b4','#eee5d4','#4c8b63','#b56b42','#73548b','#343d49'];
@@ -20948,6 +20960,7 @@ function addRallyCrowds(){
         const jit=(propRnd(g.px+along,g.py,3)-.5)*1.8;
         const x=g.px+Math.cos(g.h)*along-Math.sin(g.h)*g.side*barOff-Math.sin(g.h)*jit;
         const z=g.py+Math.sin(g.h)*along+Math.cos(g.h)*g.side*barOff+Math.cos(g.h)*jit;
+        if(inRiver(x,z,8))continue;
         rimData.push({x,z,y:tH(x,z),h:g.h});
       }
     }
@@ -20955,7 +20968,7 @@ function addRallyCrowds(){
   }
 
   // Natürliche Zuschauerbegrenzung: Strohballen und alte Reifen statt rot-weißer Bänder.
-  const crowdZones=groups.filter(g=>!g.roadside);
+  const crowdZones=groups.filter(g=>!g.roadside&&!inRiver(g.px-Math.sin(g.h)*g.side*(HW+154),g.py+Math.cos(g.h)*g.side*(HW+154),10));
   if(crowdZones.length){
     const rimData=[];
     for(const g of crowdZones){
@@ -20965,6 +20978,7 @@ function addRallyCrowds(){
       for(let k=0;k<13;k++){
         const along=(k-6)*9.4,jit=(propRnd(g.px+k,g.py,3)-.5)*2.2;
         const x=g.px+Math.cos(g.h)*along-Math.sin(g.h)*g.side*barOff-Math.sin(g.h)*jit,z=g.py+Math.sin(g.h)*along+Math.cos(g.h)*g.side*barOff+Math.cos(g.h)*jit;
+        if(inRiver(x,z,8))continue;
         rimData.push({x,z,y:tH(x,z),h:g.h});
       }
     }
@@ -21587,7 +21601,10 @@ async function build(){
    buildCrossSlope();
    offroadFx();
    cvk=new Float32Array(pts.length);for(const c of (typeof caves!=='undefined'?caves:[]))for(let i=Math.max(0,c.s-14);i<=Math.min(pts.length-1,c.e+14);i++)cvk[i]=Math.max(cvk[i],sm(c.s-12,c.s+2,i)*(1-sm(c.e-2,c.e+12,i)));
-   GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}
+   GR=new Map();pts.forEach((p,i)=>{const k=(Math.floor(p.x/CS)+500)*1000+Math.floor(p.y/CS)+500;(GR.get(k)||GR.set(k,[]).get(k)).push(i)});tcx=1e9;buildMasks();try{addRivers()}catch(e){console.warn('Flüsse',e);riverSegs=[];riverGrid.clear()}
+   /* Gemerkte 2D-Bäume, die jetzt in einem Fluss oder auf der Fahrbahn stehen, entfernen. */
+   {let w=0;for(const t of trees){if(!propClear(t.x,t.y,t.r))continue;trees[w++]=t}trees.length=w}
+   try{initSea();buildPools()}catch(e){console.warn('Biom-Setup',e);seaG=null;PL=[]}
    if(endlessRun)FI=0;}
   setRaceBuildProgress(24,uiT("Fahrbahn und Streckenhöhe aufbauen …","Building road surface and elevation …"));await nextBuildFrame();
   const desert=BI.n==='Wüste'||BI.n==='Küste'; // Wüste und Küste verwenden dieselbe Sand-Boden- und Fahrbahntextur.
@@ -21619,9 +21636,13 @@ async function build(){
   (typeof caves!=='undefined'?caves:[]).forEach(c=>cave(c,world));try{addSeaMesh();addPools()}catch(e){console.warn('Meer/Pools',e)}
   setRaceBuildProgress(37,uiT("Tunnel, Rampen und Landschaft vorbereiten …","Preparing tunnels, ramps and landscape …"));await nextBuildFrame();
   const tl=(typeof trees!=='undefined'&&trees)||[];
-  const base=tl.filter(t=>t.f).slice(0,18000),ot=tl.filter(t=>!t.f).slice(0,12000),fo=base.slice();
+  const base=tl.filter(t=>t.f).slice(0,18000),ot=tl.filter(t=>!t.f).slice(0,12000);
+  /* Bäume und Felsen aus der Streckenplanung können in Flüssen stehen (die
+     Flüsse entstehen erst später) – hier gegen Fluss und Fahrbahn filtern. */
+  const foOK=t=>propClear(t.x,t.y,t.r);
+  const fo=base.filter(foOK);
   // Die tatsächlich instanzierten Bäume und Felsbrocken bekommen dieselben physischen Collider wie die 2D-Bäume.
-  for(const t of base){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd;if(!M2.has(mk(x,y)))fo.push({x,y,r:t.r*(.75+Math.random()*.45)})}
+  for(const t of base){const a=Math.random()*6.28,dd=t.r*(1.2+Math.random()*2.2),x=t.x+Math.cos(a)*dd,y=t.y+Math.sin(a)*dd,nr=t.r*(.75+Math.random()*.45);if(!M2.has(mk(x,y))&&propClear(x,y,nr))fo.push({x,y,r:nr})}
 
   const fc=col((BI.fDeco&&BI.fDeco[0])||'#2f6e4a');
   const rock=new T.DodecahedronGeometry(1,0);rock.translate(0,.3,0);
@@ -21696,7 +21717,7 @@ async function build(){
   }
   buildBg();
   setRaceBuildProgress(80,uiT("Felsen und Bäume einfügen …","Adding rocks and trees …"));await nextBuildFrame();
-  const rockList=ot.filter(t=>!inPool(t.x,t.y));
+  const rockList=ot.filter(t=>!inPool(t.x,t.y)&&foOK(t));
   if(endlessRun){
     /* Felsbrocken färben sich nach dem Biom ihrer Lage. Vorher trugen alle
        Steine die Farbe des Startbioms – im Endlos-Lauf standen dadurch grüne
@@ -24372,7 +24393,10 @@ const beamMat=new T.MeshBasicMaterial({color:'#fff2c0',transparent:true,opacity:
 function pm(g,m,sx,sy,sz,x,y,z,par){const o=new T.Mesh(g,m);o.scale.set(sx,sy,sz);o.position.set(x,y,z);par.add(o);return o}
 function spotOk(i,used){if(!pts[i]||i<25||i>pts.length-35)return false;for(let j=i-14;j<=i+14;j+=2)if(pts[j]&&pts[j].cv)return false;return used.every(u=>Math.abs(u-i)>40)}
 function pick(used){for(let t=0;t<60;t++){const i=25+(Math.random()*(pts.length-60)|0);if(spotOk(i,used)){used.push(i);return i}}return -1}
-function place(g,i,lat,off){const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h);g.position.set(p.x-fz*lat+fx*off,rh[i]||0,p.y+fx*lat+fz*off);propG.add(g)}
+function place(g,i,lat,off){const p=pts[i],fx=Math.cos(p.h),fz=Math.sin(p.h),x=p.x-fz*lat+fx*off,z=p.y+fx*lat+fz*off;
+  /* Häuser, Zelte und Leuchtturm nicht in Flüssen oder auf der Fahrbahn abstellen. */
+  if(inRiver(x,z,16)||!rallyRoadClearance(x,z,HW+12))return false;
+  g.position.set(x,rh[i]||0,z);propG.add(g);return true}
 /* Dorfhaus (v151): Steinsockel, verputzte Wände, Fachwerk, Tür, Fenster mit
    Läden, Satteldach mit Überstand, Firstbalken und Schornstein. Alle Bauteile
    werden je Haus zu zwei Geometrien verschmolzen (Körper + Glas), damit acht
@@ -24560,6 +24584,8 @@ function waterfall(i,s){
   if(Math.max(cA,cB)<64)return;
   const side=(cA>=64&&(cB<64||cA>=cB))?1:-1;
   const base=spot(side*off,0);
+  /* Nicht in oder direkt an einem Fluss: Fels und Becken brauchen festen Boden. */
+  if(inRiver(base.x,base.z,48))return;
   const gy=Math.min(base.y,spot(side*off-52,34).y,spot(side*off+52,34).y,spot(side*off,78).y);
   const n=typeof BI!=='undefined'&&BI?BI.n:'Wald',mossy=n==='Dschungel'||n==='Wald'||n==='Herbstwald';
   const r0=mossy?'#8a8f7e':n==='Berge'?'#90948c':'#868b81';
