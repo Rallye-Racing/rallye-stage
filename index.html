@@ -6016,66 +6016,34 @@ function genTrack(){
   // 2D-Fallback und erster Frame: natürliche Hindernisse direkt als Collider indexieren.
   resetSolidColliders();addTreeColliders(trees,.72,8,7);addSolidList(caveRocks,.82,8,'Fels');buildSolidGrid();
   decor=[];
-  // Zuschauerbereiche auf geeigneten, relativ geraden Abschnitten.
-  // Um die Bereiche entsteht ein seitlicher Freiraum, damit Bäume, Büsche,
-  // Gras und gewöhnliche Strecken-Zäune die Sicht nicht verdecken.
+  // Zuschauer erscheinen nur an Schikanen: gebündelt links und rechts der
+  // Fahrbahn sowie teilweise direkt auf der Strecke. Sie laufen weg, sobald
+  // das Auto nahe kommt. Um die Bereiche entsteht seitlicher Freiraum, damit
+  // Bäume, Büsche und Gras die Sicht nicht verdecken.
   rallyCrowdSpots=[];rallyBannerSpots=[];rallySponsorFlags=[];rallyArchGates=[];rallySigns=[];rallyClearZones=[];
-  for(let ci=52,groupNo=0;ci<pts.length-52;ci+=52,groupNo++){
-    const p=pts[ci];if(!p||p.cv||Math.random()>.8)continue;
-    const ha=pts[Math.max(0,ci-8)]?.h??p.h,hb=pts[Math.min(pts.length-1,ci+8)]?.h??p.h;
-    const turn=Math.abs(Math.atan2(Math.sin(hb-ha),Math.cos(hb-ha)));if(turn>.58)continue;
-    const side=Math.random()<.5?-1:1;if(BI.sea&&side===seaSd)continue;
-    const people=[],count=9+(Math.random()*9|0),signOff=HW+136;
-    for(let j=0;j<count;j++){
-      const along=(j-(count-1)*.5)*8.4+(Math.random()-.5)*3.5,off=HW+82+Math.random()*24;
-      const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off,z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-      if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
-      people.push({x,z,along,off,seed:Math.random()});
-    }
-    /* Ein paar Zuschauer stehen vor den Strohballen direkt am Wegrand und
-       rennen zur Seite, wenn das Auto zu nahe kommt. */
-    const frontCount=2+(Math.random()*4|0);
-    for(let j=0;j<frontCount;j++){
-      const along=(Math.random()-.5)*(count*7.8),off=HW+13+Math.random()*31;
-      const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off,z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-      if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
-      people.push({x,z,along,off,seed:Math.random(),flee:true,alongRun:true});
-    }
-    if(people.length<5)continue;
-    const bp=rallySidePoint(p,side,signOff,54,HW+42);
-    const bx=bp?bp.x:p.x-Math.sin(p.h)*side*signOff,bz=bp?bp.z:p.y+Math.cos(p.h)*side*signOff;
-    const banner=(groupNo%3===0)&&!!bp&&!(BI.sea&&landP&&ctx.isPointInPath(landP,bx,bz));
-    rallyCrowdSpots.push({px:p.x,py:p.y,x:people[0].x,z:people[0].z,h:p.h,side,people,banner,bx,bz});
-    rallyClearZones.push({x:p.x,z:p.y,h:p.h,side,half:124,min:HW+28,max:HW+225});
-  }
-  /* Zuschauer direkt an der Fahrbahn: wenige einzelne Spots, dort aber dicht
-     gebündelt in großer Anzahl links und rechts. Sie weichen weg, sobald das
-     Auto nahe genug ist. */
-  for(let ri=34;ri<pts.length-34;ri+=44){
-    const p=pts[ri];if(!p||p.cv||Math.random()>.72)continue;
-    const ha=pts[Math.max(0,ri-6)]?.h??p.h,hb=pts[Math.min(pts.length-1,ri+6)]?.h??p.h;
-    const turn=Math.abs(Math.atan2(Math.sin(hb-ha),Math.cos(hb-ha)));if(turn>.8)continue;
-    for(const side of [-1,1]){
-      if(BI.sea&&side===seaSd)continue;
-      if(Math.random()>.72)continue;
-      const people=[],count=12+(Math.random()*9|0);
-      for(let j=0;j<count;j++){
-        const along=(j-(count-1)*.5)*4.0+(Math.random()-.5)*2.4,off=HW+11+Math.random()*29;
-        const x=p.x+Math.cos(p.h)*along-Math.sin(p.h)*side*off,z=p.y+Math.sin(p.h)*along+Math.cos(p.h)*side*off;
-        if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
-        people.push({x,z,along,off,seed:Math.random(),flee:true});
-      }
-      if(people.length<4)continue;
-      rallyCrowdSpots.push({roadside:true,px:p.x,py:p.y,x:people[0].x,z:people[0].z,h:p.h,side,people,banner:false});
-      rallyClearZones.push({x:p.x,z:p.y,h:p.h,side,half:56,min:HW+2,max:HW+230});
-    }
-  }
-  /* In Schikanen stehen einzelne Zuschauer-Gruppen direkt auf der Fahrbahn,
-     an der Innenseite der beiden Bögen. Sie laufen weg, sobald das Auto nahe kommt. */
   for(const n of notes){
     if(!n.chic||!n.dir)continue;
-    if(Math.random()>.72)continue;
     const mid=n.mid||Math.round((n.s+n.e)*.5);
+    const mp=pts[mid];if(!mp||mp.cv)continue;
+    /* Gebündelte Gruppen links und rechts neben der Schikane. */
+    for(const side of [-1,1]){
+      if(BI.sea&&side===seaSd)continue;
+      if(Math.random()>.88)continue;
+      const people=[],count=10+(Math.random()*8|0);
+      for(let j=0;j<count;j++){
+        const ii=Math.max(n.s+1,Math.min(n.e-1,Math.round(mid+(j-(count-1)*.5)*3.2/STEP)));
+        const q=pts[ii];if(!q||q.cv)continue;
+        const off=HW+11+Math.random()*29;
+        const x=q.x-Math.sin(q.h)*side*off,z=q.y+Math.cos(q.h)*side*off;
+        if(BI.sea&&landP&&ctx.isPointInPath(landP,x,z))continue;
+        people.push({x,z,along:(ii-mid)*STEP,off,seed:Math.random(),flee:true,ph:q.h});
+      }
+      if(people.length<4)continue;
+      rallyCrowdSpots.push({roadside:true,px:mp.x,py:mp.y,x:people[0].x,z:people[0].z,h:mp.h,side,people,banner:false});
+      rallyClearZones.push({x:mp.x,z:mp.y,h:mp.h,side,half:64,min:HW+2,max:HW+230});
+    }
+    /* Ein Teil der Zuschauer steht direkt auf der Fahrbahn, an der Innenseite
+       der beiden Bögen. */
     const arcs=[
       {a:Math.max(n.s+4,Math.round(n.s+(mid-n.s)*.56)),b:Math.min(mid-3,Math.round(n.s+(mid-n.s)*.9)),side:n.dir},
       {a:Math.max(mid+2,Math.round(mid+(n.e-mid)*.3)),b:Math.min(n.e-2,Math.round(mid+(n.e-mid)*.72)),side:-n.dir}
