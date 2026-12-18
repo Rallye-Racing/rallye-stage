@@ -22723,8 +22723,47 @@ const SH_LEN=62,SH_WID=35;
 const sh=new T.Mesh(new T.PlaneGeometry(1,1,10,6),new T.MeshBasicMaterial({color:0x18201c,map:shTex,transparent:true,opacity:.9,depthWrite:false,side:T.DoubleSide}));
 sh.frustumCulled=false;sh.position.y=.18;car3.add(sh);
 const _wAxle=new T.Vector3(0,0,1),_wSpinQ=new T.Quaternion();
-let lanciaSteerVisual=0,lanciaSteerInput=0;
+const _wRollAxis=new T.Vector3(1,0,0),_wRollQ=new T.Quaternion(),_wYawQ=new T.Quaternion(),_wYawE=new T.Euler();
+let lanciaSteerVisual=0,lanciaSteerInput=0,lanciaRollCalibrated=false;
 const DRV={yaw:0,slip:0};
+/* Misst pro Rad die Lage relativ zur Fit-Basis (Fahrzeugachsen) und die Verschiebung
+   je Einheit Federweg. Damit neigt das Wanken in Kurven nur die Karosserie, während
+   die Räder per Gegenrotation und Höhenausgleich auf der Fahrbahn bleiben. */
+function calibrateLanciaRollComp(){
+  if(!lanciaFitGroup||lanciaWheelPivots.length!==4)return false;
+  const fit=lanciaFitGroup,rx=fit.rotation.x,rz=fit.rotation.z;
+  fit.rotation.x=0;fit.rotation.z=0;fit.updateWorldMatrix(true,true);
+  const invFit=new T.Matrix4().copy(fit.matrixWorld).invert(),pM=new T.Matrix4();
+  const s=fit.scale.y||1,cw=new T.Vector3(),q=new T.Vector3(),colY=new T.Vector3(),colZ=new T.Vector3();
+  let ok=true;
+  for(const w of lanciaWheelPivots){
+    const host=w.suspensionObject||w.node,parent=host&&host.parent;
+    if(!parent||!w.node){ok=false;break;}
+    // Für die Messung Rad in Ruhelage versetzen, damit Federung, Wanken und Lenkung
+    // einer früheren Neu-Kalibrierung nicht in die Werte einfließen.
+    const oldY=host.position.y,oldZ=host.position.z,oldNodeQ=w.node.quaternion.clone(),oldPivotQ=w.steerPivot?w.steerPivot.quaternion.clone():null;
+    if(Number.isFinite(w.suspensionBaseY))host.position.y=w.suspensionBaseY;
+    if(Number.isFinite(w.suspensionBaseZ))host.position.z=w.suspensionBaseZ;
+    w.node.quaternion.copy(w.base);
+    if(w.steerPivot){_wYawE.set(0,w.neutralSteer||0,0);w.steerPivot.quaternion.setFromEuler(_wYawE);}
+    parent.updateWorldMatrix(true,false);
+    w.node.updateWorldMatrix(true,true);
+    const box=new T.Box3().setFromObject(w.node,true);
+    w.node.quaternion.copy(oldNodeQ);
+    if(w.steerPivot)w.steerPivot.quaternion.copy(oldPivotQ);
+    host.position.y=oldY;host.position.z=oldZ;
+    if(box.isEmpty()){ok=false;break;}
+    box.getCenter(cw);q.copy(cw).applyMatrix4(invFit);
+    pM.multiplyMatrices(invFit,parent.matrixWorld);colY.setFromMatrixColumn(pM,1);colZ.setFromMatrixColumn(pM,2);
+    // Fit ist um 180 Grad gedreht: seitliche Fahrzeugachse zeigt gegen die lokale Z-Achse.
+    // rollP: Radmitte relativ zur Fit-Basis; rollA/rollB: Federweg- und Querachsen des Radträgers.
+    w.rollP={y:s*q.y,z:-s*q.z};
+    w.rollA={y:s*colY.y,z:-s*colY.z};
+    w.rollB={y:s*colZ.y,z:-s*colZ.z};
+  }
+  fit.rotation.x=rx;fit.rotation.z=rz;fit.updateWorldMatrix(true,true);
+  lanciaRollCalibrated=ok;return ok;
+}
 function carFx(){
   updateCarLivery();
   engineVisuals.forEach((g,i)=>g.visible=i===(equipped.engine|0));
@@ -22744,17 +22783,24 @@ function carFx(){
   if(lanciaModelReady&&lanciaWheelPivots.length){
     // Signed forward speed also reverses wheel direction when backing up.
     lanciaWheelSpin=(lanciaWheelSpin+forwardSpeed*frameDt/4.15)%(Math.PI*2);
-    const localAxle=_wAxle,spinQ=_wSpinQ;
+    const localAxle=_wAxle,spinQ=_wSpinQ,leanQ=_wRollQ.setFromAxisAngle(_wRollAxis,MFX.roll||0);
     for(const w of lanciaWheelPivots){
       // GLB left/right pivots mirror their axle directions; compensate so
       // all four tires roll in the same world-space direction.
       spinQ.setFromAxisAngle(localAxle,lanciaWheelSpin*w.spinSign+(w.pitSpin||0));
-      w.node.quaternion.copy(w.base).multiply(spinQ);
-      // Only front wheels steer. neutralSteer removes the baked-in ~15° toe
-      // angle from the source GLB; the animated input is added on top of that
-      // correction. Rear wheels are never steered.
+      // Die Karosserie neigt sich in Kurven um die Längsachse (lanciaFitGroup).
+      // Die Räder drehen gegen: Vorderräder am Lenk-Drehpunkt, Hinterräder am Rad selbst.
+      // So bleiben sie aufrecht und heben nicht mit der Karosserie vom Boden ab.
       if(w.front&&w.steerPivot){
-        w.steerPivot.rotation.set(0,(w.neutralSteer||0)+lanciaSteerVisual,0);
+        // Only front wheels steer. neutralSteer removes the baked-in ~15° toe
+        // angle from the source GLB; the animated input is added on top of that
+        // correction. Rear wheels are never steered.
+        _wYawE.set(0,(w.neutralSteer||0)+lanciaSteerVisual,0);
+        _wYawQ.setFromEuler(_wYawE);
+        w.steerPivot.quaternion.copy(leanQ).multiply(_wYawQ);
+        w.node.quaternion.copy(w.base).multiply(spinQ);
+      }else{
+        w.node.quaternion.copy(leanQ).multiply(w.base).multiply(spinQ);
       }
     }
   }
@@ -22763,9 +22809,12 @@ function carFx(){
   if(lanciaModelReady&&lanciaFitGroup&&lanciaWheelPivots.length){
     const now=performance.now()*.001,pace=Math.min(1,sp/920),rough=BI.asphalt?.42:BI.ice?.62:1,air=Math.max(0,Math.min(1,(car.z||0)/135));
     const bodyBounce=(Math.sin(now*(6+pace*4))*.007+Math.sin(now*(11+pace*7)+.7)*.003)*rough*(.22+pace);
+    const lean=MFX.roll||0;
     lanciaFitGroup.position.y=lanciaFitBaseY+bodyBounce;
-    lanciaFitGroup.rotation.x=Math.sin(now*2.7)*.0025*rough*pace;
+    lanciaFitGroup.rotation.x=Math.sin(now*2.7)*.0025*rough*pace+lean;
     lanciaFitGroup.rotation.z=Math.max(-1,Math.min(1,st))*-.013+Math.sin(now*3.4)*.0015*rough*pace;
+    if(!lanciaRollCalibrated)calibrateLanciaRollComp();
+    const cosLean=Math.cos(lean),sinLean=Math.sin(lean);
     // Alle Upgrades sind direkte Kinder des Fit-/Karosserieträgers. Sie erben
     // dadurch dieselbe GLB-Ausrichtung (inkl. 180°-Nase), Nick-/Wankbewegung
     // und Federung automatisch. Der inverse Mount-Scale hält ihre in
@@ -22774,7 +22823,20 @@ function carFx(){
       const axleLoad=(w.front?1:-.62)*st*.0045*pace;
       const bump=Math.sin(now*(8+pace*7)+w.phase)*(.004+pace*.009)*rough;
       const droop=-air*.018;
-      w.suspensionObject.position.y=w.suspensionBaseY-bodyBounce+bump+axleLoad+droop;
+      // Höhen- und Querausgleich für das Wanken: Die Radmitte bleibt an ihrem Platz,
+      // statt mit der Karosserie einseitig abzuheben, einzutauchen oder seitlich zu wandern.
+      let rollComp=0,rollCompZ=0;
+      if(w.rollP&&w.rollA&&w.rollB){
+        const det=w.rollA.y*w.rollB.z-w.rollA.z*w.rollB.y;
+        if(Math.abs(det)>1e-8){
+          // Benötigte Verschiebung vor der Wankdrehung, damit die Radmitte an ihrem Platz bleibt.
+          const dY=w.rollP.y*(cosLean-1)+w.rollP.z*sinLean,dZ=-w.rollP.y*sinLean+w.rollP.z*(cosLean-1);
+          rollComp=(dY*w.rollB.z-w.rollB.y*dZ)/det;
+          rollCompZ=(w.rollA.y*dZ-w.rollA.z*dY)/det;
+        }
+      }
+      w.suspensionObject.position.y=w.suspensionBaseY-bodyBounce+bump+axleLoad+droop+rollComp;
+      w.suspensionObject.position.z=(Number.isFinite(w.suspensionBaseZ)?w.suspensionBaseZ:0)+rollCompZ;
     }
   }
   for(let wi=0;wi<WH.length;wi++){
@@ -23218,7 +23280,7 @@ function loadLanciaMainVehicle(){
               while(neutralSteer>Math.PI/2)neutralSteer-=Math.PI;
               while(neutralSteer< -Math.PI/2)neutralSteer+=Math.PI;
             }
-            lanciaWheelPivots.push({node:o,base,baseY:o.position.y,spinSign,front,neutralSteer,steerPivot:null,suspensionObject:o,suspensionBaseY:o.position.y,phase:lanciaWheelPivots.length*1.73});
+            lanciaWheelPivots.push({node:o,base,baseY:o.position.y,spinSign,front,neutralSteer,steerPivot:null,suspensionObject:o,suspensionBaseY:o.position.y,suspensionBaseZ:o.position.z,phase:lanciaWheelPivots.length*1.73});
             const tireColor=rallyTireColor(equipped.tires);
             const accentMat=new T.MeshStandardMaterial({color:tireColor,emissive:tireColor,emissiveIntensity:.17,metalness:.08,roughness:.46,flatShading:true});
             for(const side of [-1,1]){
@@ -23283,9 +23345,9 @@ function loadLanciaMainVehicle(){
           node.position.set(0,0,0);
           pivot.add(node);
           w.steerPivot=pivot;
-          w.suspensionObject=pivot;w.suspensionBaseY=pivot.position.y;
+          w.suspensionObject=pivot;w.suspensionBaseY=pivot.position.y;w.suspensionBaseZ=pivot.position.z;
         }
-        for(const w of lanciaWheelPivots){if(!w.suspensionObject)w.suspensionObject=w.node;w.suspensionBaseY=w.suspensionObject.position.y;}
+        for(const w of lanciaWheelPivots){if(!w.suspensionObject)w.suspensionObject=w.node;w.suspensionBaseY=w.suspensionObject.position.y;w.suspensionBaseZ=w.suspensionObject.position.z;}
         // Export-Transforms erst nach dem Anlegen der Lenker-Pivots anwenden,
         // damit die Radpositionen exakt zur exportierten Parent-Hierarchie passen.
         applyRallyStageAlignmentExport();
@@ -23377,6 +23439,7 @@ function loadLanciaMainVehicle(){
             w.suspensionBaseY=host.position.y;
           }
           lanciaFitGroup.updateMatrixWorld(true);
+          lanciaRollCalibrated=false;
         };
         setTimeout(levelLanciaWheelContacts,0);
         // Upgrades müssen im selben lokalen Koordinatensystem wie das GLB sitzen:
@@ -23879,6 +23942,7 @@ function rebuildGaragePreviewModel(){
     if(pivot)pivot.rotation.set(0,w.neutralSteer||0,0);
     const suspension=w.suspensionObject&&nodeMap.get(w.suspensionObject);
     if(suspension&&Number.isFinite(w.suspensionBaseY))suspension.position.y=w.suspensionBaseY;
+    if(suspension&&Number.isFinite(w.suspensionBaseZ))suspension.position.z=w.suspensionBaseZ;
   }
 
   // Die Vorschau verwendet dieselbe unter fit verschachtelte Upgrade-Hierarchie
@@ -25546,7 +25610,8 @@ function mfxUpdate(){
   MFX.pitch+=(pitT-MFX.pitch)*Math.min(1,dt*5);
   MFX.travel+=Math.max(0,fs)*dt;
 }
-function mfxCar(){car3.rotation.z+=MFX.pitch;car3.rotation.x+=MFX.roll}
+/* Karosserie-Wanken (MFX.roll) läuft über lanciaFitGroup in carFx, damit die Räder am Boden bleiben. */
+function mfxCar(){car3.rotation.z+=MFX.pitch;if(!lanciaModelReady)car3.rotation.x+=MFX.roll}
 function mfxCam(){
   // Die Racecam bleibt vollständig ruhig: kein Camera-Roll, kein Positions-Jitter.
   // Der dezente geschwindigkeitsabhängige FOV-Effekt bleibt davon unabhängig erhalten.
